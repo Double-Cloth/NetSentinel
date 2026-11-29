@@ -32,6 +32,15 @@ def check_models():
 
     # 检查现有图源的配套产物，不以 XML 有效代替 PlantUML 渲染校验。
     sources = list(MODELS.glob("*.puml"))
+    required_sources = {
+        "analysis-classes", "activity-import", "activity-analysis",
+        "activity-disposition", "state-task", "state-alert",
+        "sequence-automatic-analysis", "sequence-manual-analysis",
+        "use-cases", "deployment-v01",
+    }
+    missing_sources = required_sources - {source.stem for source in sources}
+    if missing_sources:
+        errors.append(f"缺少必需模型：{', '.join(sorted(missing_sources))}")
     for source in sources:
         text = source.read_text(encoding="utf-8")
         if text.count("@startuml") != 1 or text.count("@enduml") != 1:
@@ -47,12 +56,44 @@ def check_models():
         "state-task": {"queued", "running", "committing", "succeeded", "failed"},
         "state-alert": {"open", "acknowledged", "closed", "false_positive"},
     }
+    required_transitions = {
+        "state-task": {
+            ("[*]", "queued"), ("queued", "running"), ("queued", "failed"),
+            ("running", "committing"), ("running", "failed"),
+            ("committing", "succeeded"), ("committing", "failed"),
+            ("failed", "[*]"), ("succeeded", "[*]"),
+        },
+        "state-alert": {
+            ("[*]", "open"), ("open", "acknowledged"),
+            ("acknowledged", "closed"), ("acknowledged", "false_positive"),
+            ("acknowledged", "acknowledged"),
+        },
+    }
     for name, expected in expected_states.items():
         source = (MODELS / f"{name}.puml").read_text(encoding="utf-8")
-        transitions = re.findall(r"^([\w]+|\[\*\]) --> ([\w]+|\[\*\])", source, re.M)
+        transitions = re.findall(r"^(\w+|\[\*\]) --> (\w+|\[\*\])", source, re.M)
         states = {state for pair in transitions for state in pair} - {"[*]"}
         if states != expected:
             errors.append(f"{name} 的状态集合与需求规约不一致")
+        if set(transitions) != required_transitions[name]:
+            errors.append(f"{name} 缺少关键转换或包含不允许的终态转换")
+        for line in source.splitlines():
+            label = line.replace(r"\n", " ")
+            if re.match(r"^\w+ --> \w+", line) and not re.search(r": .+\[.+\]\s*/\s*.+", label):
+                errors.append(f"{name} 的业务转换须标明事件、守卫与动作：{line}")
+
+    manual_source = MODELS / "sequence-manual-analysis.puml"
+    if manual_source.is_file():
+        source = manual_source.read_text(encoding="utf-8")
+        participants = set(re.findall(
+            r'^(?:participant|database)\s+(?:"[^"]+"\s+as\s+)?(\w+)\s*$', source, re.M
+        ))
+        if not {"Web", "API", "Worker", "Engine", "Repository", "Outbox"} <= participants:
+            errors.append("UC-13 手动顺序图缺少必要参与者")
+        if not all(token in source for token in (
+            "UC-13", "CSRF", "Idempotency-Key", "IDEMPOTENCY_CONFLICT", "COMMIT", "ROLLBACK"
+        )):
+            errors.append("UC-13 手动顺序图缺少权限、幂等或事务异常路径标记")
 
     matrix = ROOT / "Documentation/Requirements/追溯矩阵_v0.md"
     lines = matrix.read_text(encoding="utf-8").splitlines()
@@ -65,7 +106,9 @@ def check_models():
     }
     required_behaviors = {
         "FR-04": {"activity-import", "sequence-automatic-analysis"},
-        "FR-13": {"activity-analysis", "sequence-automatic-analysis", "state-task"},
+        "FR-13": {
+            "activity-analysis", "sequence-automatic-analysis", "sequence-manual-analysis", "state-task"
+        },
         "FR-19": {"activity-disposition", "state-alert"},
     }
     seen = []

@@ -1,0 +1,82 @@
+@startuml
+skinparam defaultFontName Microsoft YaHei
+title UC-13 手动复核：受理、异步分析与结果查询
+actor "admin / analyst" as User
+participant Web
+participant "后端 API" as API
+database "Repository / SQLite" as Repository
+participant Worker
+participant "独立 Engine" as Engine
+participant "Outbox 投递器（v0.3）" as Outbox
+
+User -> Web : 选择 ready 数据集与显式规则版本
+Web -> API : 提交复核（Cookie、CSRF、Idempotency-Key）
+API -> API : 验证会话、角色、Origin 与 CSRF
+alt 认证或权限校验失败
+  API --> Web : 401 / 403，保留表单并提示恢复
+else 校验通过
+  API -> Repository : 按操作者、操作及键查询请求摘要
+  alt 同键同请求已受理
+    Repository --> API : 原任务及原受理响应
+    API --> Web : 返回原任务，不重复创建
+  else 同键不同请求
+    API --> Web : 409 IDEMPOTENCY_CONFLICT
+  else 新请求
+    API -> Repository : 校验 ready、显式版本及语义兼容
+    alt 输入或版本不可用
+      API --> Web : 422 或 409，返回明确原因
+    else 快照有效
+      API -> Repository : 单事务保存不可变快照、queued、幂等响应及审计
+      note right of Repository
+        唯一约束处理并发同键请求，按请求摘要返回原结果或冲突
+        创建事务失败则回滚，不返回成功受理
+      end note
+      Repository --> API : 提交成功，返回 task_id
+      API --> Web : 202，任务引用与 queued
+    end
+  end
+end
+
+== 仅对已受理任务异步执行 ==
+Worker -> Repository : 条件领取 queued，记录 running
+alt 领取后无法读取或执行快照
+  Worker -> Repository : 记录 failed 与阶段原因，不发布正式结果
+else 输入有效
+  Repository --> Worker : 固定快照及有序事件
+  Worker -> Engine : Run（不可变规则、有序输入、配额、接收器）
+  Engine -> Worker : 接收器逐条输出 Finding
+  Worker -> Repository : 写任务专属 staging，正式列表不可见
+  Engine --> Worker : 完成指标或错误
+  alt 引擎失败或超限
+    Worker -> Repository : 丢弃 staging，记录 failed
+  else 全部成功
+    Worker -> Repository : 封存 staging，进入 committing
+    group 单个发布事务
+      Worker -> Repository : 按指纹新增或复用告警，写证据、关联、审计与 succeeded
+      opt v0.3 启用通知且为新的 high / critical 告警
+        Worker -> Repository : 写唯一 Outbox 记录
+      end
+      Worker -> Repository : COMMIT
+    end
+    alt 提交成功
+      opt v0.3 通知
+        Outbox -> Repository : 读取已提交的待发送记录并异步投递
+      end
+    else 提交失败
+      Worker -> Repository : ROLLBACK；另行记录 failed，正式结果不可见
+    end
+  end
+end
+
+Web -> API : 按 task_id 查询任务及告警证据（Cookie）
+API -> API : 验证读取权限
+API -> Repository : 读取真实阶段、终态及已发布结果
+Repository --> API : 状态、统计、错误或完整告警证据
+API --> Web : 展示真实结果；终态停止轮询
+note over Web, API
+  提交超时后使用同一幂等键与原请求重试，找回原任务
+  查询失败保留任务引用并提供重试；读取接口同样校验权限
+  引擎不访问数据库、网络、文件系统或用户会话
+  手动复核及 v0.3 通知为分析设计，不代表已经实现
+end note
+@enduml
