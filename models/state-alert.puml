@@ -1,13 +1,16 @@
 @startuml
 skinparam defaultFontName Microsoft YaHei
-[*] --> open : 首次正式发布
-open --> acknowledged : 认领并记录负责人
-acknowledged --> closed : 有权处置且填写理由
-acknowledged --> false_positive : 有权处置且填写理由
-acknowledged --> acknowledged : admin 转派并填写理由
-note right of acknowledged
-认领、转派及处置均校验 row_version
-终态只允许管理员或原负责人追加备注
-重跑保留状态、负责人及处置历史
+[*] --> open : 首次发布 [指纹不存在且事务成功] / 冻结命中与证据
+open --> acknowledged : 认领 [admin 或 analyst 且版本匹配]\n / 同事务记录负责人、历史与审计
+acknowledged --> closed : 关闭 [admin 或当前负责人且理由完整、版本匹配]\n / 同事务更新状态、历史与审计
+acknowledged --> false_positive : 标记误报 [admin 或当前负责人且理由完整、版本匹配]\n / 同事务更新状态、历史与审计
+acknowledged --> acknowledged : 转派 [admin 且理由完整、版本匹配]\n / 同事务更新负责人、历史与审计
+note left of acknowledged
+所有写操作先验证会话、角色、Origin 与 CSRF
+版本不符返回 409；无对象权限或缺少理由时拒绝，不改变状态
+事务失败回滚状态、历史与审计；同键同请求重试返回原结果
+closed / false_positive 只允许 admin 或原负责人追加备注
+追加备注不改变状态；终态不能重新处置
+重跑 [已有指纹] / 复用原告警，保持状态、负责人及处置历史
 end note
 @enduml

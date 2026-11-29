@@ -1,15 +1,19 @@
 @startuml
 skinparam defaultFontName Microsoft YaHei
-[*] --> queued
-queued --> running : 原子领取
-running --> committing : 引擎完成并暂存
-running --> failed : 超限、运行失败或恢复
-committing --> succeeded : 结果与终态原子发布
-committing --> failed : 回滚或恢复
+[*] --> queued : 受理 [权限与快照有效] / 固定快照并入队
+queued --> running : 领取 [仍为 queued] / 原子领取并记录启动
+queued --> failed : 领取校验 [快照不可执行] / 记录失败阶段与原因
+running --> committing : 引擎完成 [全部成功] / 封存暂存结果
+running --> failed : 执行异常 [超限或运行失败] / 丢弃暂存并记录错误
+running --> failed : 重启恢复 [遗留 running] / 记录 PROCESS_INTERRUPTED
+committing --> succeeded : 发布 [事务提交成功] / 结果、审计与终态同时可见
+committing --> failed : 发布异常 [事务失败] / 回滚正式结果并记录错误
+committing --> failed : 重启恢复 [遗留 committing] / 清理暂存并记录中断
 failed --> [*]
 succeeded --> [*]
 note right of failed
 重启保留 queued，遗留 running 或 committing 标记失败
+queued 校验失败不是取消接口，写库失败时不伪报已持久化 failed
 重试创建新执行记录，保留原终态
 end note
 @enduml
