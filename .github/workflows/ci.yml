@@ -49,6 +49,8 @@ jobs:
               print(f"\nGo 模块 {'、'.join(modules) or '尚未接入'}", file=summary)
               print(f"\nWeb 模块 {'已接入' if frontend else '尚未接入'}", file=summary)
           PY
+      - name: 检查分析模型与需求追溯
+        run: python3 models/check_models.py
       - name: 检查 Markdown
         uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0
 

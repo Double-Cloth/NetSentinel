@@ -127,6 +127,8 @@ go build ./...
 
 ## 文档导航
 
+第 12 周分析建模的图源、SVG、20 张 CRC 卡、24 条需求到模型的追溯及真实评审证据见 [models 导航](models/README.md)。文档 CI 自动执行 `python models/check_models.py` 检查模型结构和追溯引用；本轮补充由 [#66](https://github.com/Double-Cloth/NetSentinel/issues/66) 跟踪。
+
 | 文档 | 阅读内容 |
 | --- | --- |
 | [项目实施指导](Documentation/NetSentinel_项目实施指导.md) | 原始目标、范围、团队与课程交付约束 |

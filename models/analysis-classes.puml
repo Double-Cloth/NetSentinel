@@ -1,19 +1,85 @@
 @startuml
 skinparam defaultFontName Microsoft YaHei
+skinparam classAttributeIconSize 0
+' 分析职责，不要求实现为同名方法或与数据库逐字段对应。
+' 不可变对象的操作只构造或读取新值，不修改已发布内容。
+hide empty members
 package "身份与审计" {
-  class User
-  class Session
-  class AuditRecord
+  class User {
+    id : Identifier
+    role : Role
+    enabled : Boolean
+    authenticate(credentials)
+    authorize(action)
+  }
+  class Session {
+    token_hash : Digest
+    expires_at_us : UTCMicros
+    validate()
+    revoke()
+  }
+  class AuditRecord {
+    actor_id : Identifier
+    action : String
+    object_ref : Identifier
+    occurred_at_us : UTCMicros
+    append(redacted_changes)
+    query(criteria)
+  }
   User "1" -- "0..*" Session
   AuditRecord --> "0..1" User : 操作者
 }
 package "自动采集" {
-  class LogSource
-  class CollectionAttempt
-  class SourceFile
-  class Dataset
-  class NormalizedEvent
-  class ParseIssue
+  class LogSource {
+    source_ref : AuthorizationRef
+    parser_config : ParserConfig
+    interval_seconds : Integer
+    committed_cursor : Cursor
+    row_version : Integer
+    configure(expected_version)
+    claim_due_attempt()
+  }
+  class CollectionAttempt {
+    source_row_version : Integer
+    start_cursor : Cursor
+    status : CollectionStatus
+    phase : CollectionPhase
+    valid_ignored_error_lines : Statistics
+    collect_complete_lines()
+    publish_batch_or_diagnostics()
+    fail_without_advancing_cursor()
+  }
+  class SourceFile {
+    generation_id : Identifier
+    format : LogFormat
+    storage_ref : ControlledRef
+    hash : Digest
+    locate(line_no)
+  }
+  class Dataset {
+    id : Identifier
+    digest : Digest
+    parser_snapshot : ParserConfig
+    status : DatasetStatus
+    publish_ready(ordered_events)
+    read_ordered_events()
+  }
+  class NormalizedEvent {
+    event_id : Identifier
+    event_index : Integer
+    event_time_us : UTCMicros
+    kind : String
+    fields : TypedFields
+    raw_ref : RawRef
+    validate()
+    field(name)
+  }
+  class ParseIssue {
+    line_no : Integer
+    code : String
+    record(redacted_reason)
+    locate_raw_line()
+  }
   LogSource "1" -- "0..*" SourceFile : 文件代次
   LogSource "1" -- "0..*" CollectionAttempt
   CollectionAttempt --> "0..1" Dataset : 就绪批次
@@ -25,13 +91,60 @@ package "自动采集" {
   ParseIssue --> SourceFile
 }
 package "规则与执行" {
-  class Rule
-  class RuleVersion
-  class RuleEngine
-  class WindowState
-  class AnalysisTask
-  class Finding
-  class Evidence
+  class Rule {
+    id : Identifier
+    draft_revision : Integer
+    enabled : Boolean
+    edit_draft(expected_revision)
+    publish_new_version()
+    set_enabled(value)
+  }
+  class RuleVersion {
+    version : Integer
+    spec : RuleSpec
+    spec_hash : Digest
+    engine_semantics_version : String
+    compile()
+    compare(other_version)
+  }
+  class RuleEngine {
+    compiled_rules : ImmutableRules
+    run(ordered_input, sink, budget)
+    validate_spec(spec)
+  }
+  class WindowState {
+    group : TypedGroup
+    queue : EventReferences
+    armed : Boolean
+    evict_before(left_boundary)
+    consume(event)
+  }
+  class AnalysisTask {
+    snapshot : ImmutableSnapshot
+    status : TaskStatus
+    phase : TaskPhase
+    stats : RunStatistics
+    claim()
+    stage(findings)
+    publish_results_atomically()
+    fail(phase, code)
+  }
+  class Finding {
+    fingerprint : Digest
+    result_digest : Digest
+    reason_code : String
+    window_start_us : UTCMicros
+    window_end_us : UTCMicros
+    seal()
+    explain()
+  }
+  class Evidence {
+    event_id : Identifier
+    ordinal : Integer
+    stage_id : String
+    raw_ref : RawRef
+    locate_event()
+  }
   Rule "1" -- "0..*" RuleVersion
   AnalysisTask --> Dataset : 固定输入
   AnalysisTask --> "1..*" RuleVersion : 固定规则
@@ -45,10 +158,37 @@ package "规则与执行" {
   Evidence --> NormalizedEvent
 }
 package "告警与通知" {
-  class Alert
-  class DispositionRecord
-  class NotificationConfig
-  class NotificationDelivery
+  class Alert {
+    fingerprint : Digest
+    status : AlertStatus
+    assignee : Identifier
+    row_version : Integer
+    claim(expected_version)
+    transfer(expected_version, reason)
+    dispose(expected_version, reason)
+    append_note(reason)
+  }
+  class DispositionRecord {
+    actor_id : Identifier
+    action : String
+    reason : String
+    before_after_state : StateChange
+    append_with_audit()
+  }
+  class NotificationConfig {
+    revision : Integer
+    enabled : Boolean
+    secret_ref : ControlledRef
+    update(expected_revision)
+  }
+  class NotificationDelivery {
+    status : DeliveryStatus
+    attempts : Integer
+    next_attempt_at_us : UTCMicros
+    enqueue_with_alert()
+    deliver()
+    retry_with_limit()
+  }
   Alert --> Finding : 冻结证据
   AnalysisTask "1..*" -- "0..*" Alert : 发布或复用
   Alert --> "0..1" User : 负责人
