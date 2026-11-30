@@ -21,6 +21,17 @@ func TestAdvancedStrictCompileAndCanonicalSnapshots(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var typed rule.Spec
+		if err := json.Unmarshal(raw, &typed); err != nil {
+			t.Fatal(err)
+		}
+		typedJSON, err := json.Marshal(typed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rule.Compile(rule.Snapshot{Spec: typedJSON, SemanticsVersion: rule.SemanticsVersion}); err != nil {
+			t.Fatal("公开 Spec 序列化应生成合法规则", err)
+		}
 		var object map[string]any
 		if err := json.Unmarshal(compiled.JSON(), &object); err != nil {
 			t.Fatal(err)

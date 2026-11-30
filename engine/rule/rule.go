@@ -26,8 +26,8 @@ type Spec struct {
 	Severity      string         `json:"severity"`
 	GroupBy       []string       `json:"group_by"`
 	WindowSeconds int64          `json:"window_seconds"`
-	Where         predicate.Node `json:"where"`
-	Threshold     int            `json:"threshold"`
+	Where         predicate.Node `json:"where,omitzero"`
+	Threshold     int            `json:"threshold,omitempty"`
 	DistinctField string         `json:"distinct_field,omitempty"`
 	Stages        []Stage        `json:"stages,omitempty"`
 }
@@ -172,16 +172,7 @@ func Compile(snapshot Snapshot) (CompiledRule, error) {
 			return CompiledRule{}, err
 		}
 	}
-	var canonicalValue any = spec
-	if spec.Type == "sequence" {
-		canonicalValue = map[string]any{"schema_version": spec.SchemaVersion, "rule_id": spec.RuleID, "name": spec.Name,
-			"source": spec.Source, "type": spec.Type, "severity": spec.Severity, "group_by": spec.GroupBy,
-			"window_seconds": spec.WindowSeconds, "stages": spec.Stages}
-		if spec.Description != "" {
-			canonicalValue.(map[string]any)["description"] = spec.Description
-		}
-	}
-	canonical, err := CanonicalJSON(canonicalValue)
+	canonical, err := CanonicalJSON(spec)
 	if err != nil {
 		return CompiledRule{}, err
 	}
