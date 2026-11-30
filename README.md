@@ -34,6 +34,7 @@ engine/                 独立 Go module，仅依赖标准库
 backend/                Go HTTP 服务，进程装配与业务包分离
   cmd/server/           迁移、管理员初始化、服务与健康检查
   internal/             配置、API、SQLite 仓储与身份会话
+    parser/             有界 SSH/Nginx 解析、行诊断与稳定事件排序
   migrations/           内嵌编号 SQL 与迁移摘要
   testdata/logs/        确定性 SSH/Nginx 原始日志测试夹具
 frontend/src/           React + TypeScript，app/features/shared 分层
@@ -47,7 +48,7 @@ DESIGN.md               中文界面、视觉 token 与交互规范
 
 基础代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、HTTP 健康检查、请求标识，以及真实服务状态工作台。根目录规则约束后续实现，模块可通过现有 CI 独立检查。
 
-当前 Web 支持基础登录、刷新恢复会话、退出登录和真实健康检查。采集、解析、自动任务与告警页面仍按 v0.1.0 工作包开发。Distinct、Sequence、规则治理、完整 RBAC、人工处置及通知在后续增量交付。
+当前 Web 支持基础登录、刷新恢复会话、退出登录和真实健康检查。后端内部已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。解析尚未接入 API、持久化或 Web；采集、自动任务与告警页面仍按 v0.1.0 工作包开发。Distinct、Sequence、规则治理、完整 RBAC、人工处置及通知在后续增量交付。
 
 ## 本地启动
 
