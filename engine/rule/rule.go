@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -25,8 +26,16 @@ type Spec struct {
 	Severity      string         `json:"severity"`
 	GroupBy       []string       `json:"group_by"`
 	WindowSeconds int64          `json:"window_seconds"`
-	Where         predicate.Node `json:"where"`
-	Threshold     int            `json:"threshold"`
+	Where         predicate.Node `json:"where,omitzero"`
+	Threshold     int            `json:"threshold,omitempty"`
+	DistinctField string         `json:"distinct_field,omitempty"`
+	Stages        []Stage        `json:"stages,omitempty"`
+}
+
+type Stage struct {
+	StageID  string         `json:"stage_id"`
+	MinCount int            `json:"min_count"`
+	Where    predicate.Node `json:"where"`
 }
 
 type Snapshot struct {
@@ -42,12 +51,14 @@ type Config struct {
 	WindowSeconds                        int64
 	Threshold, Version                   int
 	SpecHash                             string
+	DistinctField                        string
 }
 
 type CompiledRule struct {
 	config  Config
 	matcher predicate.Matcher
 	json    []byte
+	finish  predicate.Matcher
 }
 
 func (c CompiledRule) Config() Config {
@@ -56,8 +67,9 @@ func (c CompiledRule) Config() Config {
 	return config
 }
 
-func (c CompiledRule) JSON() []byte             { return append([]byte(nil), c.json...) }
-func (c CompiledRule) Match(e event.Event) bool { return c.matcher != nil && c.matcher(e) }
+func (c CompiledRule) JSON() []byte                   { return append([]byte(nil), c.json...) }
+func (c CompiledRule) Match(e event.Event) bool       { return c.matcher != nil && c.matcher(e) }
+func (c CompiledRule) MatchFinish(e event.Event) bool { return c.finish != nil && c.finish(e) }
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
@@ -83,10 +95,10 @@ func Compile(snapshot Snapshot) (CompiledRule, error) {
 	if spec.Source != "ssh" && spec.Source != "nginx" {
 		return fail("RULE_SCHEMA_INVALID", "/source", "来源不受支持")
 	}
-	if spec.Type != "count" {
-		return fail("RULE_TYPE_UNSUPPORTED", "/type", "当前基础版本支持 count")
+	if spec.Type != "count" && spec.Type != "distinct" && spec.Type != "sequence" {
+		return fail("RULE_TYPE_UNSUPPORTED", "/type", "检测器类型不受支持")
 	}
-	if spec.Threshold < 1 || spec.Threshold > 10000 || spec.WindowSeconds < 1 || spec.WindowSeconds > 86400 {
+	if spec.WindowSeconds < 1 || spec.WindowSeconds > 86400 {
 		return fail("RULE_LIMIT_EXCEEDED", "", "阈值或窗口超出范围")
 	}
 	switch spec.Severity {
@@ -106,9 +118,59 @@ func Compile(snapshot Snapshot) (CompiledRule, error) {
 		}
 		seen[field] = true
 	}
-	matcher, err := predicate.Compile(&spec.Where, spec.Source)
-	if err != nil {
-		return CompiledRule{}, err
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(snapshot.Spec, &fields); err != nil {
+		return fail("RULE_SCHEMA_INVALID", "", "规则根节点无效")
+	}
+	var matcher, finish predicate.Matcher
+	var err error
+	if spec.Type == "sequence" {
+		for _, forbidden := range []string{"where", "threshold", "distinct_field"} {
+			if _, exists := fields[forbidden]; exists {
+				return fail("RULE_SCHEMA_INVALID", "/"+forbidden, "sequence 不接受该字段")
+			}
+		}
+		if len(spec.Stages) != 2 || spec.Stages[0].StageID != "start" || spec.Stages[1].StageID != "finish" || spec.Stages[1].MinCount != 1 {
+			return fail("RULE_SCHEMA_INVALID", "/stages", "需要 start 和 finish 两个有序阶段，finish 次数固定为 1")
+		}
+		if spec.Stages[0].MinCount < 1 || spec.Stages[0].MinCount > 10000 {
+			return fail("RULE_LIMIT_EXCEEDED", "/stages/0/min_count", "阶段次数超出范围")
+		}
+		for i := range spec.Stages {
+			compiled, compileErr := predicate.Compile(&spec.Stages[i].Where, spec.Source)
+			if compileErr != nil {
+				if validation, ok := compileErr.(*predicate.Error); ok {
+					return CompiledRule{}, &predicate.Error{Code: validation.Code, Path: fmt.Sprintf("/stages/%d", i) + validation.Path, Message: validation.Message}
+				}
+				return CompiledRule{}, compileErr
+			}
+			if i == 0 {
+				matcher = compiled
+			} else {
+				finish = compiled
+			}
+		}
+	} else {
+		if _, exists := fields["stages"]; exists {
+			return fail("RULE_SCHEMA_INVALID", "/stages", "count/distinct 不接受阶段")
+		}
+		if spec.Threshold < 1 || spec.Threshold > 10000 {
+			return fail("RULE_LIMIT_EXCEEDED", "/threshold", "阈值超出范围")
+		}
+		if spec.Type == "count" {
+			if _, exists := fields["distinct_field"]; exists {
+				return fail("RULE_SCHEMA_INVALID", "/distinct_field", "count 不接受去重字段")
+			}
+		} else {
+			typ := event.FieldType(spec.Source, spec.DistinctField)
+			if typ != "string" && typ != "integer" {
+				return fail("RULE_FIELD_UNKNOWN", "/distinct_field", "去重字段需要来源支持的字符串或整数")
+			}
+		}
+		matcher, err = predicate.Compile(&spec.Where, spec.Source)
+		if err != nil {
+			return CompiledRule{}, err
+		}
 	}
 	canonical, err := CanonicalJSON(spec)
 	if err != nil {
@@ -119,9 +181,13 @@ func Compile(snapshot Snapshot) (CompiledRule, error) {
 	if (snapshot.Version > 0 && snapshot.SpecHash == "") || (snapshot.SpecHash != "" && snapshot.SpecHash != hash) {
 		return fail("RULE_HASH_MISMATCH", "/spec_hash", "规则摘要与快照不一致")
 	}
+	threshold := spec.Threshold
+	if spec.Type == "sequence" {
+		threshold = spec.Stages[0].MinCount
+	}
 	return CompiledRule{config: Config{
 		RuleID: spec.RuleID, Name: spec.Name, Source: spec.Source, Type: spec.Type,
 		Severity: spec.Severity, GroupBy: spec.GroupBy, WindowSeconds: spec.WindowSeconds,
-		Threshold: spec.Threshold, Version: snapshot.Version, SpecHash: hash,
-	}, matcher: matcher, json: canonical}, nil
+		Threshold: threshold, Version: snapshot.Version, SpecHash: hash, DistinctField: spec.DistinctField,
+	}, matcher: matcher, finish: finish, json: canonical}, nil
 }

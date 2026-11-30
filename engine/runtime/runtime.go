@@ -29,10 +29,11 @@ func DefaultOptions() RunOptions {
 }
 
 type RuleStats struct {
-	EvaluatedEvents     int `json:"evaluated_events"`
-	MatchedEvents       int `json:"matched_events"`
-	SkippedMissingGroup int `json:"skipped_missing_group"`
-	Findings            int `json:"findings"`
+	EvaluatedEvents        int `json:"evaluated_events"`
+	MatchedEvents          int `json:"matched_events"`
+	SkippedMissingGroup    int `json:"skipped_missing_group"`
+	SkippedMissingDistinct int `json:"skipped_missing_distinct,omitempty"`
+	Findings               int `json:"findings"`
 }
 
 type RunStats struct {
@@ -57,8 +58,14 @@ func (e *Error) Unwrap() error { return e.Cause }
 type execution struct {
 	compiled rule.CompiledRule
 	config   rule.Config
-	count    *detector.Count
+	detector statefulDetector
 	stats    *RuleStats
+}
+
+type statefulDetector interface {
+	Push(context.Context, event.Event, string, []any) (*finding.Finding, error)
+	State() (int, int, int)
+	Prune(int64)
 }
 
 // Run 的接收器可以先暂存结果，调用方在成功后统一发布。
@@ -80,12 +87,21 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 	executions := make([]execution, 0, len(ordered))
 	for _, compiled := range ordered {
 		config := compiled.Config()
-		if config.Type != "count" || stats.Rules[config.RuleID] != nil {
+		if (config.Type != "count" && config.Type != "distinct" && config.Type != "sequence") || stats.Rules[config.RuleID] != nil {
 			return stats, fail("ENGINE_CONFIG_INVALID", "initializing", fmt.Errorf("规则无效或 ID 重复"))
 		}
 		ruleStats := &RuleStats{}
 		stats.Rules[config.RuleID] = ruleStats
-		executions = append(executions, execution{compiled: compiled, config: config, count: detector.NewCount(config), stats: ruleStats})
+		var state statefulDetector
+		switch config.Type {
+		case "count":
+			state = detector.NewCount(config)
+		case "distinct":
+			state = detector.NewDistinct(config)
+		case "sequence":
+			state = detector.NewSequence(compiled)
+		}
+		executions = append(executions, execution{compiled: compiled, config: config, detector: state, stats: ruleStats})
 	}
 	seen := map[string]bool{}
 	seenBytes := 0
@@ -122,7 +138,7 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 				continue
 			}
 			run.stats.EvaluatedEvents++
-			if !run.compiled.Match(e) {
+			if !run.compiled.Match(e) && !run.compiled.MatchFinish(e) {
 				continue
 			}
 			run.stats.MatchedEvents++
@@ -138,11 +154,18 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 				run.stats.SkippedMissingGroup++
 				continue
 			}
+			if run.config.Type == "distinct" {
+				value, ok := e.Field(run.config.DistinctField)
+				if !ok || value == "" {
+					run.stats.SkippedMissingDistinct++
+					continue
+				}
+			}
 			key, err := rule.CanonicalJSON(values)
 			if err != nil {
 				return stats, err
 			}
-			result, err := run.count.Push(ctx, e, string(key), values)
+			result, err := run.detector.Push(ctx, e, string(key), values)
 			if err != nil {
 				return stats, fail("ENGINE_DETECTION_FAILED", "detecting", err)
 			}
@@ -174,7 +197,7 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 func checkBudget(runs []execution, options RunOptions, now int64, seenBytes int, stats *RunStats) error {
 	groups, refs, bytes := 0, 0, seenBytes
 	for _, run := range runs {
-		g, r, b := run.count.State()
+		g, r, b := run.detector.State()
 		groups += g
 		refs += r
 		bytes += b
@@ -182,8 +205,8 @@ func checkBudget(runs []execution, options RunOptions, now int64, seenBytes int,
 	if groups > options.MaxGroups || refs > options.MaxBufferedRefs || bytes > options.MaxStateBytes {
 		groups, refs, bytes = 0, 0, seenBytes
 		for _, run := range runs {
-			run.count.Prune(now)
-			g, r, b := run.count.State()
+			run.detector.Prune(now)
+			g, r, b := run.detector.State()
 			groups += g
 			refs += r
 			bytes += b

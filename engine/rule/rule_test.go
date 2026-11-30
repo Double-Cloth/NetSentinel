@@ -30,7 +30,7 @@ func TestStrictCompile(t *testing.T) {
 		{"浮点阈值", strings.Replace(raw, `"threshold": 5`, `"threshold": 5.0`, 1), "RULE_SCHEMA_INVALID"},
 		{"错误值类型", strings.Replace(raw, `"value": "ssh.auth_failed"`, `"value": 5`, 1), "RULE_VALUE_TYPE"},
 		{"未知字段类型", strings.Replace(raw, `"field": "kind"`, `"field": "http.status"`, 1), "RULE_FIELD_UNKNOWN"},
-		{"不支持检测器", strings.Replace(raw, `"type": "count"`, `"type": "distinct"`, 1), "RULE_TYPE_UNSUPPORTED"},
+		{"不支持检测器", strings.Replace(raw, `"type": "count"`, `"type": "unknown"`, 1), "RULE_TYPE_UNSUPPORTED"},
 		{"重复分组", strings.Replace(raw, `"source_host", "src_ip"`, `"src_ip", "src_ip"`, 1), "RULE_FIELD_UNKNOWN"},
 		{"窗口超限", strings.Replace(raw, `"window_seconds": 300`, `"window_seconds": 86401`, 1), "RULE_LIMIT_EXCEEDED"},
 		{"额外根值", raw + `{}`, "RULE_SCHEMA_INVALID"},
