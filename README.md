@@ -48,8 +48,6 @@ DESIGN.md               中文界面、视觉 token 与交互规范
 
 基础代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、HTTP 健康检查、请求标识，以及真实服务状态工作台。根目录规则约束后续实现，模块可通过现有 CI 独立检查。
 
-独立引擎已补齐 Distinct 引用计数、两阶段 Sequence 消费语义及八条候选规则夹具；接口与产品流程后续接入。算法、历史 Count 兼容和真实验证范围见 [WP-09 交付记录](Documentation/Implementation/WP-09_三类检测与规则夹具.md)，合并状态以 #15/#16 的实现 PR 为准。
-
 当前 Web 支持基础登录、刷新恢复会话、退出登录和真实健康检查。后端内部已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。解析尚未接入 API、持久化或 Web；采集、自动任务与告警页面仍按 v0.1.0 工作包开发。Distinct、Sequence、规则治理、完整 RBAC、人工处置及通知在后续增量交付。
 
 ## 本地启动
@@ -129,6 +127,8 @@ go build ./...
 [SRS v1.0 发布候选](Documentation/Requirements/SRS_v1.0.md)、[追溯矩阵 v0](Documentation/Requirements/追溯矩阵_v0.md)、[用例图](Documentation/Requirements/用例图.md)、[变更管理](Documentation/Requirements/变更管理.md)及[评审与发布记录](Documentation/Requirements/评审与发布记录.md)对应 Issue #6。按用户 2026-11-25 最新指令，第 11 周任务以其他成员批准 PR、CI 通过并合入 main 为完成条件，不再要求教师签字。来源冲突与技术待办保留供成员评审及后续实现跟踪；`srs-v1.0.0` Release 作为合并后的归档，不作为额外完成门槛。候选需求不代表产品能力已实现。
 
 ## 文档导航
+
+独立引擎已补齐 Distinct 引用计数、两阶段 Sequence 消费语义及八条候选规则夹具；接口与产品流程后续接入。算法、历史 Count 兼容和真实验证范围见 [WP-09 交付记录](Documentation/Implementation/WP-09_三类检测与规则夹具.md)，合并状态以 #15/#16 的实现 PR 为准。
 
 第 12 周分析建模的图源、SVG、20 张 CRC 卡、24 条需求到模型的追溯及真实评审证据见 [models 导航](models/README.md)。属性与追溯补充 [#66](https://github.com/Double-Cloth/NetSentinel/issues/66) 已获批准合并；再次复核的手动交互、状态异常路径和逐项验收由 [#68](https://github.com/Double-Cloth/NetSentinel/issues/68) 跟踪。文档 CI 自动执行 `python models/check_models.py` 检查模型结构、关键转换和追溯引用。
 
