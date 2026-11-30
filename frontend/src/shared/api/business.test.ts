@@ -1,0 +1,46 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { requestAPI, jsonRequest, datetimeValue } from './business'
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('业务 API', () => {
+  it('写入使用同源 Cookie、CSRF 与 JSON', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { id: 'user' } })))
+    vi.stubGlobal('fetch', fetch)
+    await expect(requestAPI('/users', jsonRequest('POST', { role: 'auditor' }), 'csrf')).resolves.toEqual({ id: 'user' })
+    const [url, options] = fetch.mock.calls[0]
+    expect(url).toBe('/api/v1/users')
+    expect(options.credentials).toBe('same-origin')
+    expect(options.headers.get('X-CSRF-Token')).toBe('csrf')
+    expect(options.headers.get('Content-Type')).toBe('application/json')
+  })
+  it('multipart 保留浏览器生成的 boundary', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { reused: false } })))
+    vi.stubGlobal('fetch', fetch)
+    await requestAPI('/datasets', { method: 'POST', body: new FormData() }, 'csrf')
+    expect(fetch.mock.calls[0][1].headers.has('Content-Type')).toBe(false)
+  })
+  it('409 保留状态、服务消息和请求标识', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: '版本冲突' }, request_id: 'request' }), { status: 409 })))
+    await expect(requestAPI('/users')).rejects.toMatchObject({ status: 409, message: '版本冲突', requestId: 'request' })
+  })
+  it('拒绝无效响应', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>proxy error</html>')))
+    await expect(requestAPI('/users')).rejects.toMatchObject({ message: '服务响应格式无效，请重试。' })
+  })
+  it('区分取消与网络失败', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    await expect(requestAPI('/users')).rejects.toMatchObject({ status: 0 })
+    const controller = new AbortController(); controller.abort('cancelled')
+    await expect(requestAPI('/users', { signal: controller.signal })).rejects.toBe('cancelled')
+  })
+  it('401 通知登录入口，时间筛选保留 UTC 口径', async () => {
+    const dispatchEvent = vi.fn()
+    vi.stubGlobal('window', { dispatchEvent })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })))
+    await expect(requestAPI('/users')).rejects.toMatchObject({ status: 401 })
+    expect(dispatchEvent.mock.calls[0][0].type).toBe('netsentinel:session-expired')
+    expect(datetimeValue('1796032800000000')).toBe('2026-11-30T10:00:00')
+    expect(datetimeValue('invalid')).toBe('')
+  })
+})
