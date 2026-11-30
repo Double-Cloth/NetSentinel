@@ -52,7 +52,7 @@ jobs:
       - name: 检查分析模型与需求追溯
         run: python3 models/check_models.py
       - name: 检查 Markdown
-        uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
 
   go:
     name: Go / ${{ matrix.module }}
@@ -154,11 +154,13 @@ jobs:
         run: |
           python3 - <<'PY'
           import http.cookiejar
+          import hashlib
           import json
           import secrets
           import subprocess
           import urllib.error
           import urllib.request
+          from pathlib import Path
 
           origin = "http://127.0.0.1:8088"
           username = "smoke_admin"
@@ -176,6 +178,38 @@ jobs:
               assert session["user"]["username"] == username
           with browser.open(origin + "/api/v1/auth/me", timeout=5) as response:
               assert json.load(response)["data"] == session
+          boundary = secrets.token_hex(16)
+          raw = Path("backend/testdata/logs/ssh_r001_hit.log").read_bytes()
+          config = json.dumps({"format": "ssh_rfc3339", "source_host": "server-node-01"}).encode()
+          upload_body = (
+              f'--{boundary}\r\nContent-Disposition: form-data; name="config"\r\n\r\n'.encode()
+              + config
+              + f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="synthetic.log"\r\n\r\n'.encode()
+              + raw + f'\r\n--{boundary}--\r\n'.encode()
+          )
+          upload_headers = {
+              "Origin": origin, "X-CSRF-Token": session["csrf_token"],
+              "Content-Type": f"multipart/form-data; boundary={boundary}",
+          }
+          dataset_id = None
+          for expected_status in (201, 200):
+              upload = urllib.request.Request(origin + "/api/v1/datasets", data=upload_body, headers=upload_headers)
+              with browser.open(upload, timeout=15) as response:
+                  assert response.status == expected_status
+                  imported = json.load(response)["data"]
+                  assert imported["reused"] == (expected_status == 200)
+                  dataset = imported["dataset"]
+                  assert dataset["status"] == "ready" and dataset["valid_lines"] == 5
+                  if dataset_id is not None:
+                      assert dataset["id"] == dataset_id
+                  dataset_id = dataset["id"]
+          with browser.open(origin + f"/api/v1/datasets/{dataset_id}/events?limit=2", timeout=5) as response:
+              page = json.load(response)["data"]
+              assert page["has_more"] and len(page["items"]) == 2
+              assert [item["event_index"] for item in page["items"]] == [1, 2]
+          with browser.open(origin + f"/api/v1/datasets/{dataset_id}/lines/1", timeout=5) as response:
+              line = json.load(response)["data"]
+              assert hashlib.sha256(line["text"].encode()).hexdigest() == line["raw_hash"]
           logout = urllib.request.Request(origin + "/api/v1/auth/logout", method="POST", headers={
               "Origin": origin, "X-CSRF-Token": session["csrf_token"],
           })
@@ -187,6 +221,12 @@ jobs:
               assert error.code == 401
           else:
               raise AssertionError("logout left a valid session")
+          try:
+              browser.open(origin + "/api/v1/datasets", timeout=5).close()
+          except urllib.error.HTTPError as error:
+              assert error.code == 401
+          else:
+              raise AssertionError("anonymous dataset query succeeded")
           PY
       - name: 输出运行记录
         if: always()
