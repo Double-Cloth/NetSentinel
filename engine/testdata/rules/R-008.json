@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "rule_id": "R-008",
+  "name": "HTTP 拒绝访问路径探测",
+  "source": "nginx",
+  "type": "distinct",
+  "severity": "medium",
+  "group_by": [
+    "source_host",
+    "src_ip"
+  ],
+  "window_seconds": 120,
+  "where": {
+    "all": [
+      {
+        "field": "kind",
+        "op": "eq",
+        "value": "http.access"
+      },
+      {
+        "field": "http.status",
+        "op": "in",
+        "value": [
+          401,
+          403
+        ]
+      }
+    ]
+  },
+  "threshold": 10,
+  "distinct_field": "http.path"
+}

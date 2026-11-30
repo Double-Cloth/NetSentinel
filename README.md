@@ -27,10 +27,10 @@ engine/                 独立 Go module，仅依赖标准库
   event/                统一事件、类型化字段、输入校验
   predicate/            有界表达式、类型检查与预编译正则
   rule/                 严格 JSON、规范化、快照摘要、不可变编译结果
-  detector/             Count 闭合窗口与阈值周期
+  detector/             Count、Distinct 闭合窗口与两阶段 Sequence
   finding/              解释、全部证据、逻辑指纹与结果摘要
   runtime/              迭代器、接收器、配额、取消与运行统计
-  testdata/rules/        R-001 确定性规则样例
+  testdata/rules/        R-001—R-008 确定性候选规则样例
 backend/                Go HTTP 服务，进程装配与业务包分离
   cmd/server/           迁移、管理员初始化、服务与健康检查
   internal/             配置、API、SQLite 仓储与身份会话
@@ -132,6 +132,8 @@ go build ./...
 [SRS v1.0 发布候选](Documentation/Requirements/SRS_v1.0.md)、[追溯矩阵 v0](Documentation/Requirements/追溯矩阵_v0.md)、[用例图](Documentation/Requirements/用例图.md)、[变更管理](Documentation/Requirements/变更管理.md)及[评审与发布记录](Documentation/Requirements/评审与发布记录.md)对应 Issue #6。按用户 2026-11-25 最新指令，第 11 周任务以其他成员批准 PR、CI 通过并合入 main 为完成条件，不再要求教师签字。来源冲突与技术待办保留供成员评审及后续实现跟踪；`srs-v1.0.0` Release 作为合并后的归档，不作为额外完成门槛。候选需求不代表产品能力已实现。
 
 ## 文档导航
+
+独立引擎已补齐 Distinct 引用计数、两阶段 Sequence 消费语义及八条候选规则夹具；接口与产品流程后续接入。算法、历史 Count 兼容和真实验证范围见 [WP-09 交付记录](Documentation/Implementation/WP-09_三类检测与规则夹具.md)，合并状态以 #15/#16 的实现 PR 为准。
 
 第 12 周分析建模的图源、SVG、20 张 CRC 卡、24 条需求到模型的追溯及真实评审证据见 [models 导航](models/README.md)。属性与追溯补充 [#66](https://github.com/Double-Cloth/NetSentinel/issues/66) 已获批准合并；再次复核的手动交互、状态异常路径和逐项验收由 [#68](https://github.com/Double-Cloth/NetSentinel/issues/68) 跟踪。文档 CI 自动执行 `python models/check_models.py` 检查模型结构、关键转换和追溯引用。
 

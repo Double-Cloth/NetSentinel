@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "rule_id": "R-005",
+  "name": "SSH 无效用户密集尝试",
+  "source": "ssh",
+  "type": "count",
+  "severity": "medium",
+  "group_by": [
+    "source_host",
+    "src_ip"
+  ],
+  "window_seconds": 300,
+  "where": {
+    "all": [
+      {
+        "field": "kind",
+        "op": "eq",
+        "value": "ssh.auth_failed"
+      },
+      {
+        "field": "ssh.invalid_user",
+        "op": "eq",
+        "value": true
+      }
+    ]
+  },
+  "threshold": 10
+}
