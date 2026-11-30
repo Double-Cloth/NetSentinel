@@ -197,10 +197,10 @@ func sessionFor(user User, token string) Session {
 	mac.Write([]byte("csrf-v1"))
 	permissions := []string{"auth.me", "auth.logout"}
 	if user.Role.Valid() {
-		permissions = append(permissions, "datasets.read")
+		permissions = append(permissions, "datasets.read", "audit.read")
 	}
 	if user.Role == Admin {
-		permissions = append(permissions, "datasets.import")
+		permissions = append(permissions, "datasets.import", "users.manage")
 	}
 	return Session{User: user, Permissions: permissions, CSRFToken: base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}
 }

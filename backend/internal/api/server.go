@@ -63,6 +63,8 @@ func New(deps Dependencies) http.Handler {
 		switch r.URL.Path {
 		case "/api/v1/auth/login", "/api/v1/auth/me", "/api/v1/auth/logout":
 			status = handleAuth(w, r, deps, &result)
+		case "/api/v1/audit-logs":
+			status = handleAudit(w, r, deps, &result)
 		case "/api/v1/health/live", "/api/v1/health/ready":
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				status = http.StatusMethodNotAllowed
@@ -90,7 +92,9 @@ func New(deps Dependencies) http.Handler {
 			}
 			result.Data = health
 		default:
-			if r.URL.Path == "/api/v1/datasets" || strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") {
+			if r.URL.Path == "/api/v1/users" || strings.HasPrefix(r.URL.Path, "/api/v1/users/") {
+				status = handleUsers(w, r, deps, &result)
+			} else if r.URL.Path == "/api/v1/datasets" || strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") {
 				status = handleDatasets(w, r, deps, &result)
 			} else {
 				status = http.StatusNotFound
