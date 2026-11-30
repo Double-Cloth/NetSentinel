@@ -48,7 +48,7 @@ DESIGN.md               中文界面、视觉 token 与交互规范
 
 基础代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、HTTP 健康检查、请求标识，以及真实服务状态工作台。根目录规则约束后续实现，模块可通过现有 CI 独立检查。
 
-当前 Web 支持基础登录、刷新恢复会话、退出登录和真实健康检查。后端内部已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。解析尚未接入 API、持久化或 Web；采集、自动任务与告警页面仍按 v0.1.0 工作包开发。Distinct、Sequence、规则治理、完整 RBAC、人工处置及通知在后续增量交付。
+当前 Web 支持基础登录、刷新恢复会话、退出登录和真实健康检查。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 补录、定时采集、自动任务与告警仍待实现。Distinct、Sequence、规则治理、完整 RBAC、人工处置及通知在后续增量交付。
 
 ## 本地启动
 
@@ -87,6 +87,11 @@ npm run dev
 | `POST /api/v1/auth/login` | 校验同源请求与用户名密码，建立会话 |
 | `GET /api/v1/auth/me` | 使用会话 Cookie 查询当前用户、权限与 CSRF token |
 | `POST /api/v1/auth/logout` | 校验 Origin 和 CSRF 后撤销会话，返回 204 |
+| `POST /api/v1/datasets` | admin 经 Origin 和 CSRF 校验补录文件，原子发布或复用已有输入 |
+| `GET /api/v1/datasets` | 三角色认证分页查询不可变数据集 |
+| `GET /api/v1/datasets/{id}/events` | 分页查询有序事件，支持时间、IP、用户名筛选 |
+| `GET /api/v1/datasets/{id}/lines` | 分页查看原行位置、分类与诊断 |
+| `GET /api/v1/datasets/{id}/lines/{line_no}` | 查询经大小与摘要校验的原始行 |
 
 响应使用 `data` / `error` 与 `request_id`，原始目录及内部错误只保留在服务端。
 

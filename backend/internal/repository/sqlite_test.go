@@ -2,12 +2,57 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/migrations"
 	"modernc.org/sqlite"
 )
+
+func TestUpgradeIdentityDatabasePreservesUserAndSession(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "upgrade.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	raw, err := migrations.Files.ReadFile("0001_identity.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`CREATE TABLE schema_migrations(name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO schema_migrations VALUES(?,?,?)`, "0001_identity.sql", fmt.Sprintf("%x", sha256.Sum256(raw)), time.Now().UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at) VALUES('old','admin','hash','admin',0);
+		INSERT INTO sessions VALUES('existing-token','old',100,0)`); err != nil {
+		t.Fatal(err)
+	}
+	if store.Ready(ctx) == nil {
+		t.Fatal("旧版本不能错误地就绪")
+	}
+	for range 2 {
+		if err := store.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var token, username string
+	if err := store.DB.QueryRow(`SELECT token_hash, username FROM sessions JOIN users ON users.id = sessions.user_id`).Scan(&token, &username); err != nil || token != "existing-token" || username != "admin" {
+		t.Fatal("升级丢失身份数据", err)
+	}
+	if err := store.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestWALWriterRollbackAndCommitVisibility(t *testing.T) {
 	ctx := context.Background()

@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
 
@@ -20,6 +22,7 @@ type Dependencies struct {
 	Logger         *slog.Logger
 	Auth           *auth.Service
 	PublicOrigin   string
+	Datasets       *dataset.Service
 }
 
 type Health struct {
@@ -87,8 +90,12 @@ func New(deps Dependencies) http.Handler {
 			}
 			result.Data = health
 		default:
-			status = http.StatusNotFound
-			result.Error = &APIError{Code: "NOT_FOUND", Message: "请求的接口不存在"}
+			if r.URL.Path == "/api/v1/datasets" || strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") {
+				status = handleDatasets(w, r, deps, &result)
+			} else {
+				status = http.StatusNotFound
+				result.Error = &APIError{Code: "NOT_FOUND", Message: "请求的接口不存在"}
+			}
 		}
 		w.WriteHeader(status)
 		if r.Method != http.MethodHead && status != http.StatusNoContent {
