@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "rule_id": "R-006",
+  "name": "HTTP 敏感路径访问",
+  "source": "nginx",
+  "type": "count",
+  "severity": "high",
+  "group_by": [
+    "source_host",
+    "src_ip"
+  ],
+  "window_seconds": 60,
+  "where": {
+    "all": [
+      {
+        "field": "kind",
+        "op": "eq",
+        "value": "http.access"
+      },
+      {
+        "field": "http.path",
+        "op": "in",
+        "value": [
+          "/.env",
+          "/.git/config",
+          "/wp-login.php",
+          "/phpmyadmin/",
+          "/phpmyadmin/index.php"
+        ]
+      }
+    ]
+  },
+  "threshold": 1
+}
