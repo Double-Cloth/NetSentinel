@@ -48,7 +48,7 @@ DESIGN.md               中文界面、视觉 token 与交互规范
 
 基础代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、HTTP 健康检查、请求标识，以及真实服务状态工作台。根目录规则约束后续实现，模块可通过现有 CI 独立检查。
 
-当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 补录、定时采集、自动任务与告警仍待实现。规则治理、完整业务 RBAC、人工处置及通知在后续增量交付。
+当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 已接入四格式补录、数据集与事件筛选、解析诊断和原文，工作台展示最近输入，见[Web 补录与证据查询](Documentation/Implementation/WP-06_Web补录与证据查询.md)。定时采集、自动任务与告警仍待实现。规则治理、完整业务 RBAC、人工处置及通知在后续增量交付。
 
 ## 本地启动
 

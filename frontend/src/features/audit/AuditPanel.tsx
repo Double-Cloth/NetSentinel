@@ -20,8 +20,8 @@ export function AuditPanel({ search, onSearch }: { search: string; onSearch: (se
       <div className="field"><label htmlFor="audit-action">动作</label><input id="audit-action" name="action" defaultValue={params.get('action') ?? ''} placeholder="例如 users.create" /></div>
       <div className="field"><label htmlFor="audit-object">对象 ID</label><input id="audit-object" name="object_id" defaultValue={params.get('object_id') ?? ''} /></div>
       <div className="field"><label htmlFor="audit-object-type">对象类型</label><input id="audit-object-type" name="object_type" defaultValue={params.get('object_type') ?? ''} /></div>
-      <div className="field"><label htmlFor="audit-from">起始时间（UTC）</label><input id="audit-from" name="from_us" type="datetime-local" step="1" defaultValue={datetimeValue(params.get('from_us'))} /></div>
-      <div className="field"><label htmlFor="audit-to">结束时间（UTC）</label><input id="audit-to" name="to_us" type="datetime-local" step="1" defaultValue={datetimeValue(params.get('to_us'))} /></div>
+      <div className="field field-time"><label htmlFor="audit-from">起始时间（UTC）</label><input id="audit-from" name="from_us" type="datetime-local" step="1" defaultValue={datetimeValue(params.get('from_us'))} /></div>
+      <div className="field field-time"><label htmlFor="audit-to">结束时间（UTC）</label><input id="audit-to" name="to_us" type="datetime-local" step="1" defaultValue={datetimeValue(params.get('to_us'))} /></div>
       <button type="submit">筛选审计</button><button type="button" onClick={() => onSearch('')}>清除筛选</button>
     </form></search>
     <section className="panel" aria-label="审计记录">

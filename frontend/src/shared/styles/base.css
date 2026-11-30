@@ -87,6 +87,7 @@ legend { padding: 0 4px; }
 .pagination { margin-top: 24px; }
 .filter-form { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; margin-block: 24px; }
 .filter-form .field { flex: 1 1 160px; }
+.filter-form .field-time { flex: 1 0 240px; }
 .data-table th, .data-table td { width: auto; max-width: 340px; overflow-wrap: anywhere; }
 .data-table { margin-top: 16px; }
 .data-table button { min-width: max-content; }
@@ -94,6 +95,12 @@ details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--accent); }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 code { font-family: ui-monospace, Consolas, monospace; }
+.view-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.raw-line { padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+.recent-list { list-style: none; padding: 0; margin-bottom: 0; }
+.recent-list li { display: grid; gap: 4px; padding-block: 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.recent-list li:last-child { border-bottom: 0; }
+.recent-list span { color: var(--muted); font-size: 14px; }
 @media (max-width: 760px) {
   .topbar { height: 64px; padding-right: 16px; }
   .brand { width: auto; padding: 0 20px; font-size: 21px; }
