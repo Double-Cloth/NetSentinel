@@ -33,7 +33,7 @@ export function errorMessage(error: unknown): string {
   return '请求失败，请重试。'
 }
 
-export function useAPI<T>(path: string) {
+export function useAPI<T>(path: string, pollWhen?: (data: T) => boolean) {
   const [revision, setRevision] = useState(0)
   const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string }>({ path, revision })
   useEffect(() => {
@@ -44,8 +44,13 @@ export function useAPI<T>(path: string) {
     )
     return () => controller.abort()
   }, [path, revision])
+  useEffect(() => {
+    if (state.path !== path || !state.data || state.error || !pollWhen?.(state.data)) return
+    const timer = window.setInterval(() => { if (!document.hidden) setRevision(value => value + 1) }, 2000)
+    return () => window.clearInterval(timer)
+  }, [path, state.data, state.error, state.path, pollWhen])
   const current = state.path === path && state.revision === revision
-  return { data: current ? state.data : undefined, error: current ? state.error : undefined,
+  return { data: state.path === path && (current || pollWhen) ? state.data : undefined, error: current ? state.error : undefined,
     loading: !current || (!state.data && !state.error), reload: () => setRevision(value => value + 1) }
 }
 

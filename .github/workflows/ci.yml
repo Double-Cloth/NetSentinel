@@ -150,7 +150,7 @@ jobs:
         run: |
           curl --fail --silent http://127.0.0.1:8088/api/v1/health/ready | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["data"]["status"] == "ok"; assert all(value == "ready" for value in result["data"]["checks"].values())'
           curl --fail --silent http://127.0.0.1:8088/rules | python3 -c 'import sys; assert "<div id=\"root\"></div>" in sys.stdin.read()'
-      - name: 验证 Compose 登录和注销
+      - name: 验证 Compose 三角色、补录与分析告警
         run: |
           python3 - <<'PY'
           import http.cookiejar
@@ -158,6 +158,7 @@ jobs:
           import json
           import secrets
           import subprocess
+          import time
           import urllib.error
           import urllib.request
           from pathlib import Path
@@ -210,6 +211,64 @@ jobs:
           with browser.open(origin + f"/api/v1/datasets/{dataset_id}/lines/1", timeout=5) as response:
               line = json.load(response)["data"]
               assert hashlib.sha256(line["text"].encode()).hexdigest() == line["raw_hash"]
+          def get(client, path):
+              with client.open(origin + "/api/v1" + path, timeout=10) as response:
+                  return json.load(response)["data"]
+
+          def post(client, token, path, data, key=None):
+              headers = {"Origin": origin, "Content-Type": "application/json", "X-CSRF-Token": token}
+              if key:
+                  headers["Idempotency-Key"] = key
+              request = urllib.request.Request(origin + "/api/v1" + path, data=json.dumps(data).encode(), headers=headers)
+              with client.open(request, timeout=10) as response:
+                  return json.load(response)["data"]
+
+          def completed(client, task_id):
+              deadline = time.monotonic() + 30
+              while time.monotonic() < deadline:
+                  task = get(client, "/tasks/" + task_id)
+                  assert task["status"] != "failed", task
+                  if task["status"] == "succeeded":
+                      return task
+                  time.sleep(0.2)
+              raise AssertionError("analysis did not finish")
+
+          tasks = get(browser, f"/tasks?dataset_id={dataset_id}")["items"]
+          assert len(tasks) == 1 and tasks[0]["origin"] == "automatic"
+          automatic = completed(browser, tasks[0]["id"])
+          assert automatic["new_alerts"] == 1 and automatic["processed_events"] == 5
+          alerts = get(browser, "/alerts")["items"]
+          assert len(alerts) == 1
+          alert_id = alerts[0]["id"]
+          evidence = get(browser, f"/alerts/{alert_id}/evidence")["items"]
+          assert len(evidence) == 5
+          assert [item["event"]["event_index"] for item in evidence] == [1, 2, 3, 4, 5]
+          for role in ("analyst", "auditor"):
+              member_name = "smoke_" + role
+              member_password = secrets.token_urlsafe(24)
+              post(browser, session["csrf_token"], "/users", {
+                  "username": member_name, "password": member_password, "role": role,
+              })
+              member = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+              member_session = post(member, "", "/auth/login", {"username": member_name, "password": member_password})
+              assert member_session["user"]["role"] == role
+              assert len(get(member, f"/alerts/{alert_id}/evidence")["items"]) == 5
+              if role == "analyst":
+                  key = secrets.token_hex(16)
+                  path = f'/tasks/{automatic["id"]}/rerun'
+                  rerun = post(member, member_session["csrf_token"], path, {}, key)
+                  assert post(member, member_session["csrf_token"], path, {}, key)["id"] == rerun["id"]
+                  result = completed(member, rerun["id"])
+                  assert result["snapshot_hash"] == automatic["snapshot_hash"]
+                  assert result["new_alerts"] == 0 and result["reused_alerts"] == 1
+              else:
+                  try:
+                      post(member, member_session["csrf_token"], "/tasks", {"dataset_id": dataset_id}, secrets.token_hex(16))
+                  except urllib.error.HTTPError as error:
+                      assert error.code == 403
+                  else:
+                      raise AssertionError("auditor created an analysis task")
+          assert len(get(browser, "/alerts")["items"]) == 1
           logout = urllib.request.Request(origin + "/api/v1/auth/logout", method="POST", headers={
               "Origin": origin, "X-CSRF-Token": session["csrf_token"],
           })

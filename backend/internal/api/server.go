@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
@@ -23,6 +24,7 @@ type Dependencies struct {
 	Auth           *auth.Service
 	PublicOrigin   string
 	Datasets       *dataset.Service
+	Analysis       *analysis.Service
 }
 
 type Health struct {
@@ -92,7 +94,9 @@ func New(deps Dependencies) http.Handler {
 			}
 			result.Data = health
 		default:
-			if r.URL.Path == "/api/v1/users" || strings.HasPrefix(r.URL.Path, "/api/v1/users/") {
+			if r.URL.Path == "/api/v1/tasks" || strings.HasPrefix(r.URL.Path, "/api/v1/tasks/") || r.URL.Path == "/api/v1/alerts" || strings.HasPrefix(r.URL.Path, "/api/v1/alerts/") || r.URL.Path == "/api/v1/rules" || strings.HasPrefix(r.URL.Path, "/api/v1/rules/") {
+				status = handleAnalysis(w, r, deps, &result)
+			} else if r.URL.Path == "/api/v1/users" || strings.HasPrefix(r.URL.Path, "/api/v1/users/") {
 				status = handleUsers(w, r, deps, &result)
 			} else if r.URL.Path == "/api/v1/datasets" || strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") {
 				status = handleDatasets(w, r, deps, &result)
