@@ -20,6 +20,9 @@ type FindingSink interface {
 	Write(context.Context, finding.Finding) error
 }
 
+// MaxRulesPerRun 是一次运行可接受的规则数上限。
+const MaxRulesPerRun = 100
+
 type RunOptions struct {
 	MaxEvents, MaxGroups, MaxBufferedRefs, MaxStateBytes, MaxFindings, MaxEvidenceRefs int
 }
@@ -74,7 +77,7 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 	defer func() { stats.Elapsed = time.Since(start) }()
 	stats.Rules = map[string]*RuleStats{}
 	fail := func(code, phase string, cause error) error { return &Error{Code: code, Phase: phase, Cause: cause} }
-	if input == nil || sink == nil || len(rules) == 0 || len(rules) > 100 {
+	if input == nil || sink == nil || len(rules) == 0 || len(rules) > MaxRulesPerRun {
 		return stats, fail("ENGINE_CONFIG_INVALID", "initializing", fmt.Errorf("输入、输出或规则数量无效"))
 	}
 	for _, limit := range []int{options.MaxEvents, options.MaxGroups, options.MaxBufferedRefs, options.MaxStateBytes, options.MaxFindings, options.MaxEvidenceRefs} {

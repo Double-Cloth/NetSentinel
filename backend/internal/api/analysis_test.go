@@ -147,7 +147,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	read("admin", draftPath, 200)
 	read("admin", "/rules/drafts", 200)
 	write("auditor", "/tasks", `{}`, "denied-key", 403)
-	write("admin", "/rules", `{}`, "unsupported-key", 501)
+	write("admin", "/rules", `{}`, "", 422)
 	request("admin", "POST", "/tasks", []byte(`{}`), "application/json", "csrf-key", false, 403)
 	write("admin", "/tasks", `{}`, "", 422)
 	raw, err := os.ReadFile("../../testdata/logs/ssh_r001_hit.log")
@@ -217,4 +217,67 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	read("auditor", "/alerts/"+alert.ID+"/evidence?severity=medium", 422)
 	read("auditor", "/tasks/missing", 404)
 	read("auditor", "/rules/R-001/versions/1", 200)
+	{
+		const publishPath = "/rules/R-001/publish"
+		const publish = `{"draft_revision":2,"row_version":1}`
+		write("analyst", publishPath, publish, "", 403)
+		write("auditor", publishPath, publish, "", 403)
+		request("admin", "POST", publishPath, []byte(publish), "application/json", "", false, 403)
+		write("admin", publishPath, `{"draft_revision":1,"row_version":1}`, "", 409)
+		w := write("admin", publishPath, publish, "", 201)
+		var published struct{ Data analysis.PublishedRule }
+		if err := json.Unmarshal(w.Body.Bytes(), &published); err != nil || published.Data.Snapshot.Version != 2 || published.Data.RowVersion != 2 ||
+			!published.Data.Enabled || published.Data.PublishedBy == nil || *published.Data.PublishedBy != clients["admin"].session.User.ID ||
+			published.Data.PublishedByUsername == nil || *published.Data.PublishedByUsername != "admin" {
+			t.Fatal("发布元数据错误", w.Body, err)
+		}
+		write("admin", publishPath, `{"draft_revision":2,"row_version":2}`, "", 409)
+		current := decodeTask(write("analyst", "/tasks", input, "task-published-v2", 202))
+		if current.Snapshot.Rule.Version != 2 {
+			t.Fatal("默认复核未冻结最新发布版本", current)
+		}
+		const enabledPath = "/rules/R-001/enabled"
+		disabled := []byte(`{"enabled":false,"row_version":2}`)
+		request("admin", "PATCH", enabledPath, disabled, "application/json", "", false, 403)
+		request("analyst", "PATCH", enabledPath, disabled, "application/json", "", true, 403)
+		request("admin", "PATCH", enabledPath, disabled, "application/json", "", true, 200)
+		request("admin", "PATCH", enabledPath, disabled, "application/json", "", true, 409)
+		if reply := write("analyst", "/tasks", input, "task-with-disabled", 422); !bytes.Contains(reply.Body.Bytes(), []byte("NO_MATCHING_RULES")) {
+			t.Fatal("无适用规则时缺少明确错误", reply.Body)
+		}
+		archived := fmt.Sprintf(`{"dataset_id":%q,"rules":[{"rule_id":"R-001","version":1}]}`, datasetID)
+		pinned := decodeTask(write("analyst", "/tasks", archived, "task-pinned-v1", 202))
+		if pinned.SnapshotHash != manual.SnapshotHash {
+			t.Fatal("显式复核历史版本未保留原规则", pinned)
+		}
+		write("analyst", "/tasks", archived, "task-published-v2", 409)
+		w = read("auditor", "/rules?source=ssh&type=count&enabled=true", 200)
+		if !bytes.Contains(w.Body.Bytes(), []byte(`"data":[]`)) {
+			t.Fatal("已停用规则仍被筛出", w.Body)
+		}
+		ret := read("auditor", "/rules/R-001", 200)
+		if bytes.Contains(ret.Body.Bytes(), []byte(`"draft":`)) {
+			t.Fatal("审计者获得未发布草稿")
+		}
+		read("auditor", "/rules/R-001/versions?limit=1&offset=1", 200)
+		read("auditor", "/rules/R-001/versions/1", 200)
+		read("analyst", "/rules/R-001/versions/2", 200)
+		read("auditor", "/rules/R-001/versions/3", 404)
+		read("auditor", "/rules?enabled=invalid", 422)
+	}
+	// 已有合法规则 ID 可能与静态入口同名，每一步均存在无歧义路径。
+	for _, id := range []string{"sandbox", "drafts", "validate"} {
+		raw := bytes.ReplaceAll(spec, []byte("R-001"), []byte(id))
+		write("admin", "/rules", string(raw), "", 201)
+		prefix := "/rules/" + id
+		read("admin", prefix+"/draft", 200)
+		write("admin", prefix+"/publish", `{"draft_revision":1,"row_version":0}`, "", 201)
+		latest := read("auditor", prefix+"/versions?limit=1", 200)
+		version := read("auditor", prefix+"/versions/1", 200)
+		if !bytes.Contains(latest.Body.Bytes(), []byte(`"rule_id":"`+id+`"`)) || !bytes.Contains(version.Body.Bytes(), []byte(`"rule_id":"`+id+`"`)) {
+			t.Fatal("规则名与静态路径冲突", id)
+		}
+		request("admin", "PATCH", prefix+"/enabled", []byte(`{"enabled":false,"row_version":1}`), "application/json", "", true, 200)
+	}
+	write("analyst", "/rules/sandbox", `{}`, "", 501)
 }

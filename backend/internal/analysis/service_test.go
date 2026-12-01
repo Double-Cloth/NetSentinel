@@ -64,6 +64,19 @@ func count(t *testing.T, store *repository.Store, table string) int {
 	return result
 }
 
+func seededRule(t *testing.T, store *repository.Store) rule.Snapshot {
+	t.Helper()
+	var entry rule.Snapshot
+	var raw string
+	err := store.DB.QueryRow(`SELECT spec_json,version,spec_hash,engine_semantics_version FROM rule_versions WHERE rule_id='R-001' AND version=1`).
+		Scan(&raw, &entry.Version, &entry.SpecHash, &entry.SemanticsVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.Spec = json.RawMessage(raw)
+	return entry
+}
+
 func TestAutomaticAnalysisAndReplay(t *testing.T) {
 	s, datasets, store := setup(t)
 	ctx := context.Background()
@@ -83,7 +96,7 @@ func TestAutomaticAnalysisAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	compiled, err := rule.Compile(rule.Snapshot{Spec: fixture, SemanticsVersion: rule.SemanticsVersion})
-	if err != nil || compiled.Config().SpecHash != s.fixed.SpecHash {
+	if err != nil || compiled.Config().SpecHash != seededRule(t, store).SpecHash {
 		t.Fatal("固定发布版偏离既有 R-001", err)
 	}
 	if worked, err := s.processNext(ctx); !worked || err != nil {
@@ -284,7 +297,7 @@ func TestPartialRunQuotaAndPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Create(ctx, "admin", "nginx", "nginx-key", nginx.Dataset.ID, ""); !errors.Is(err, ErrInput) {
+	if _, err := s.Create(ctx, "admin", "nginx", "nginx-key", nginx.Dataset.ID, ""); !errors.Is(err, ErrNoMatchingRules) {
 		t.Fatal("来源不兼容未拒绝", err)
 	}
 	if count(t, store, "analysis_tasks") != 1 {
@@ -294,7 +307,7 @@ func TestPartialRunQuotaAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 输入配额失败保存实际统计，正式结果保持原值。
-	snapshot := s.snapshot(d)
+	snapshot := s.snapshot(d, []rule.Snapshot{seededRule(t, store)})
 	snapshot.Options.MaxEvents = 4
 	tx, err := store.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -343,7 +356,7 @@ func TestPartialEngineRunDoesNotPublish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot := s.snapshot(imported.Dataset)
+	snapshot := s.snapshot(imported.Dataset, []rule.Snapshot{seededRule(t, store)})
 	snapshot.Options.MaxEvents = 6
 	tx, err := store.DB.BeginTx(ctx, nil)
 	if err != nil {

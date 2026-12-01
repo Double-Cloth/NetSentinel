@@ -301,6 +301,12 @@ func (s *Service) process(ctx context.Context, j job) error {
 	if errors.Is(err, analysis.ErrQueueFull) {
 		return problem("SOURCE_QUEUE_FULL")
 	}
+	if errors.Is(err, analysis.ErrRuleLimit) {
+		return problem("RULE_LIMIT_EXCEEDED")
+	}
+	if errors.Is(err, analysis.ErrEngineVersion) {
+		return problem("ENGINE_VERSION_UNAVAILABLE")
+	}
 	var parseError *parser.Error
 	if errors.As(err, &parseError) {
 		if parseError.Code == "LINE_TOO_LONG" {

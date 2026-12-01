@@ -2,7 +2,6 @@ package analysis
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -20,25 +19,23 @@ type RuleValidation struct {
 
 type Draft struct {
 	RuleValidation
-	Revision  int64           `json:"draft_revision"`
-	Spec      json.RawMessage `json:"spec"`
-	UpdatedAt int64           `json:"updated_at_us"`
+	Revision   int64           `json:"draft_revision"`
+	RowVersion int64           `json:"row_version"`
+	Spec       json.RawMessage `json:"spec"`
+	UpdatedAt  int64           `json:"updated_at_us"`
 }
 
-func ValidateCount(raw json.RawMessage) (RuleValidation, error) {
-	compiled, err := compileCount(raw)
+func ValidateRule(raw json.RawMessage) (RuleValidation, error) {
+	compiled, err := compileDraft(raw)
 	return compiled.RuleValidation, err
 }
 
-func compileCount(raw json.RawMessage) (Draft, error) {
+func compileDraft(raw json.RawMessage) (Draft, error) {
 	compiled, err := rule.Compile(rule.Snapshot{Spec: raw, SemanticsVersion: rule.SemanticsVersion})
 	if err != nil {
 		return Draft{}, err
 	}
 	config := compiled.Config()
-	if config.Type != "count" {
-		return Draft{}, &predicate.Error{Code: "RULE_TYPE_UNSUPPORTED", Path: "/type", Message: "此版本的规则草稿仅支持 Count"}
-	}
 	return Draft{
 		RuleValidation: RuleValidation{config.RuleID, config.SpecHash, rule.SemanticsVersion},
 		Spec:           compiled.JSON(),
@@ -52,7 +49,7 @@ type DraftSummary struct {
 }
 
 func (s *Service) Drafts(ctx context.Context, limit, offset int) (drafts []DraftSummary, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT rule_id,revision,updated_at FROM count_drafts ORDER BY updated_at DESC,rule_id LIMIT ? OFFSET ?`, limit, offset)
+	rows, err := s.db.QueryContext(ctx, `SELECT rule_id,revision,updated_at FROM rule_drafts ORDER BY updated_at DESC,rule_id LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -69,11 +66,20 @@ func (s *Service) Drafts(ctx context.Context, limit, offset int) (drafts []Draft
 }
 
 func (s *Service) Draft(ctx context.Context, id string) (Draft, error) {
+	return readDraft(ctx, s.db, id)
+}
+
+type ruleReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func readDraft(ctx context.Context, db ruleReader, id string) (Draft, error) {
 	var draft Draft
 	var raw string
 	draft.RuleID, draft.SemanticsVersion = id, rule.SemanticsVersion
-	err := s.db.QueryRowContext(ctx, `SELECT revision,spec_json,spec_hash,updated_at FROM count_drafts WHERE rule_id=?`, id).
-		Scan(&draft.Revision, &raw, &draft.Hash, &draft.UpdatedAt)
+	err := db.QueryRowContext(ctx, `SELECT d.revision,d.spec_json,d.spec_hash,d.updated_at,COALESCE(s.row_version,0)
+		FROM rule_drafts d LEFT JOIN rule_states s ON s.rule_id=d.rule_id WHERE d.rule_id=?`, id).
+		Scan(&draft.Revision, &raw, &draft.Hash, &draft.UpdatedAt, &draft.RowVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -84,7 +90,7 @@ func (s *Service) Draft(ctx context.Context, id string) (Draft, error) {
 var ErrDraftVersion = errors.New("草稿已被更新，请重新载入版本后保留原编辑继续")
 
 func (s *Service) SaveDraft(ctx context.Context, id string, revision int64, raw json.RawMessage, actor, requestID string) (Draft, error) {
-	draft, err := compileCount(raw)
+	draft, err := compileDraft(raw)
 	if err != nil {
 		return draft, err
 	}
@@ -96,20 +102,16 @@ func (s *Service) SaveDraft(ctx context.Context, id string, revision int64, raw 
 		return Draft{}, err
 	}
 	defer tx.Rollback()
-	var allowed bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND enabled=1)`, actor).Scan(&allowed); err != nil {
+	if err := requireRuleAdmin(ctx, tx, actor); err != nil {
 		return Draft{}, err
-	}
-	if !allowed {
-		return Draft{}, ErrPermission
 	}
 	draft.UpdatedAt = time.Now().UnixMicro()
 	var result sql.Result
 	if revision == 0 {
-		result, err = tx.ExecContext(ctx, `INSERT INTO count_drafts(rule_id,revision,spec_json,spec_hash,updated_at) VALUES(?,1,?,?,?) ON CONFLICT(rule_id) DO NOTHING`,
+		result, err = tx.ExecContext(ctx, `INSERT INTO rule_drafts(rule_id,revision,spec_json,spec_hash,updated_at) VALUES(?,1,?,?,?) ON CONFLICT(rule_id) DO NOTHING`,
 			id, string(draft.Spec), draft.Hash, draft.UpdatedAt)
 	} else {
-		result, err = tx.ExecContext(ctx, `UPDATE count_drafts SET revision=revision+1,spec_json=?,spec_hash=?,updated_at=? WHERE rule_id=? AND revision=?`,
+		result, err = tx.ExecContext(ctx, `UPDATE rule_drafts SET revision=revision+1,spec_json=?,spec_hash=?,updated_at=? WHERE rule_id=? AND revision=?`,
 			string(draft.Spec), draft.Hash, draft.UpdatedAt, id, revision)
 	}
 	if err != nil {
@@ -123,13 +125,23 @@ func (s *Service) SaveDraft(ctx context.Context, id string, revision int64, raw 
 		return Draft{}, ErrDraftVersion
 	}
 	draft.Revision = revision + 1
-	change, err := json.Marshal(map[string]any{"draft_revision": draft.Revision, "spec_hash": draft.Hash})
-	if err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT row_version FROM rule_states WHERE rule_id=?),0)`, id).Scan(&draft.RowVersion); err != nil {
 		return Draft{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
-		VALUES(?,?,'rule.draft.save','rule',?,?,?,'success',?)`, rand.Text(), actor, id, requestID, string(change), draft.UpdatedAt); err != nil {
+	change := map[string]any{"draft_revision": draft.Revision, "spec_hash": draft.Hash}
+	if err := audit(ctx, tx, actor, "rule.draft.save", "rule", id, requestID, change, "success"); err != nil {
 		return Draft{}, err
 	}
 	return draft, tx.Commit()
+}
+
+func requireRuleAdmin(ctx context.Context, tx *sql.Tx, actor string) error {
+	var allowed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND enabled=1)`, actor).Scan(&allowed); err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrPermission
+	}
+	return nil
 }

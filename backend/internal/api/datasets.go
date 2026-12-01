@@ -125,6 +125,10 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	case errors.Is(err, analysis.ErrQueueFull):
 		w.Header().Set("Retry-After", "5")
 		return fail(429, "ANALYSIS_QUEUE_FULL", "分析队列已满，本次补录未发布，请稍后重试")
+	case errors.Is(err, analysis.ErrRuleLimit):
+		return fail(422, "RULE_LIMIT_EXCEEDED", err.Error()+"，请管理员调整此来源启用的规则后重试")
+	case errors.Is(err, analysis.ErrEngineVersion):
+		return fail(409, "ENGINE_VERSION_UNAVAILABLE", err.Error())
 	case errors.As(err, &maxError):
 		return fail(413, "INPUT_LIMIT_EXCEEDED", "文件超过 4 MiB 或请求过大")
 	case errors.As(err, &parseError):

@@ -100,6 +100,10 @@ func failure(code string) *Failure {
 		phase, message = "pull", "执行被中断，可从上次提交的断点重试"
 	case "SOURCE_QUEUE_FULL":
 		phase, message = "commit", "分析队列已满，本次批次未提交"
+	case "RULE_LIMIT_EXCEEDED":
+		phase, message = "commit", "此来源启用的规则超过单次分析上限，请管理员调整后重试"
+	case "ENGINE_VERSION_UNAVAILABLE":
+		phase, message = "commit", "当前引擎不支持选中的规则语义版本，请检查发布版本后重试"
 	default:
 		phase, message = "commit", "批次或断点保存失败，请重试"
 	}

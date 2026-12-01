@@ -4,8 +4,34 @@ export interface PublishedRule {
   rule_id: string
   name: string
   source: string
-  snapshot: { version: number; spec_hash: string; engine_semantics_version: string; spec: unknown }
+  type: RuleKind
+  enabled: boolean
+  row_version: number
+  published_by: string | null
+  published_by_username: string | null
+  published_at_us: number
+  draft_revision: number | null
+  snapshot: { version: number; spec_hash: string; engine_semantics_version: string; spec: RuleSpec }
 }
+export type RuleKind = 'count' | 'distinct' | 'sequence'
+export const ruleKinds: Record<RuleKind, string> = { count: 'Count', distinct: 'Distinct', sequence: 'Sequence' }
+export interface RuleSpec {
+  schema_version: number
+  rule_id: string
+  name: string
+  description?: string
+  source: string
+  type: RuleKind
+  severity: string
+  group_by: string[]
+  window_seconds: number
+  where?: unknown
+  threshold?: number
+  distinct_field?: string
+  stages?: { stage_id: string; where: unknown; min_count: number }[]
+}
+export interface DraftSummary { rule_id: string; draft_revision: number }
+export interface Draft extends DraftSummary { spec: RuleSpec; row_version: number }
 export interface Task {
   id: string
   dataset_id: string
@@ -19,7 +45,7 @@ export interface Task {
   reused_alerts: number
   error_code?: string
   snapshot_hash: string
-  snapshot: { dataset_id: string; dataset_digest: string; parser_version: string; rule: PublishedRule['snapshot']; engine_build: string }
+  snapshot: { dataset_id: string; dataset_digest: string; parser_version: string; rule?: PublishedRule['snapshot']; rules?: PublishedRule['snapshot'][]; engine_build: string }
   stats: { input_events?: number; findings?: number; evidence_refs?: number; engine_elapsed_ns?: number }
 }
 export interface Alert {

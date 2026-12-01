@@ -123,6 +123,19 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 	if _, err := service.Update(ctx, source.ID, input, 1, "admin", "stale"); !errors.Is(err, ErrVersion) {
 		t.Fatal(err)
 	}
+	// 启用采集后再发布，下一次调度应冻结此时的最新版本。
+	spec, err := os.ReadFile("../../../engine/testdata/rules/R-001.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := analyses.SaveDraft(ctx, "R-001", 0, spec, "admin", "save-rule")
+	if err != nil {
+		t.Fatal(err)
+	}
+	published, err := analyses.Publish(ctx, "R-001", draft.Revision, draft.RowVersion, "admin", "publish-rule")
+	if err != nil || published.Snapshot.Version != 2 {
+		t.Fatal(published, err)
+	}
 	first := run("scheduled")
 	if first.Status != "succeeded" || first.Valid != 5 || first.BatchID == nil {
 		t.Fatalf("首次调度失败: %+v code=%+v", first, first.Error)
@@ -139,6 +152,9 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(alerts.Items) == 1 {
+			if alerts.Items[0].Finding.RuleVersion != 2 {
+				t.Fatal("实际采集批次未使用调度时的发布版", alerts.Items[0])
+			}
 			evidence, err := analyses.Evidence(ctx, alerts.Items[0].ID, analysis.Filter{Limit: 10})
 			if err != nil || len(evidence.Items) != 5 {
 				t.Fatal(evidence, err)
