@@ -1,0 +1,9 @@
+services:
+  api:
+    environment:
+      NETSENTINEL_SOURCES_DIR: /sources
+    volumes:
+      - type: bind
+        source: ${NETSENTINEL_SOURCES_HOST_DIR:?请指定授权来源配置目录}
+        target: /sources
+        read_only: true

@@ -199,7 +199,7 @@ func datasetFilter(r *http.Request) (dataset.Filter, error) {
 	f := dataset.Filter{Limit: 50}
 	allowed := map[string]bool{}
 	if r.URL.Path == "/api/v1/datasets" {
-		allowed = map[string]bool{"limit": true, "offset": true, "source": true}
+		allowed = map[string]bool{"limit": true, "offset": true, "source": true, "log_source_id": true}
 	} else if strings.HasSuffix(r.URL.Path, "/events") {
 		allowed = map[string]bool{"limit": true, "offset": true, "source": true, "src_ip": true, "username": true, "from_us": true, "to_us": true}
 	} else if strings.HasSuffix(r.URL.Path, "/lines") {
@@ -218,6 +218,8 @@ func datasetFilter(r *http.Request) (dataset.Filter, error) {
 			f.Offset, err = strconv.Atoi(value)
 		case "source":
 			f.Source = value
+		case "log_source_id":
+			f.LogSourceID = value
 		case "src_ip":
 			f.IP = value
 		case "username":

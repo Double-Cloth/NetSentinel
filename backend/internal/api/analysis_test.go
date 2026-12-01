@@ -16,6 +16,7 @@ import (
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
@@ -69,7 +70,11 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	go func() { defer close(done); service.Run(workerCtx, logger) }()
 	defer func() { cancel(); <-done }()
 	const origin = "https://netsentinel.example"
-	handler := New(Dependencies{Auth: identity, Analysis: service, Datasets: datasets, PublicOrigin: origin, Logger: logger})
+	collector, err := collection.NewService(store.DB, datasets, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(Dependencies{Auth: identity, Analysis: service, Datasets: datasets, Collection: collector, PublicOrigin: origin, Logger: logger})
 	request := func(role, method, path string, body []byte, contentType, key string, csrf bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, origin+"/api/v1"+path, bytes.NewReader(body))
@@ -108,6 +113,39 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 			return 200
 		}())
 	}
+	read("", "/log-sources", 401)
+	read("auditor", "/log-sources", 200)
+	read("auditor", "/log-sources/options", 403)
+	read("analyst", "/log-sources/options", 403)
+	read("admin", "/log-sources/options", 200)
+	write("auditor", "/log-sources", `{}`, "source-denied", 403)
+	request("admin", "POST", "/log-sources", []byte(`{}`), "application/json", "source-denied", false, 403)
+	write("admin", "/log-sources", `{"source_ref":"unknown","address":"192.0.2.1"}`, "source-invalid", 422)
+	write("admin", "/log-sources", `{"source_ref":"unknown","name":"host","format":"ssh_rfc3339","interval_seconds":30}`, "source-missing", 422)
+
+	spec, err := os.ReadFile("../analysis/r001.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("auditor", "/rules/validate", string(spec), "", 403)
+	write("analyst", "/rules/validate", string(spec), "", 200)
+	unknown := bytes.Replace(spec, []byte(`"threshold": 5`), []byte(`"threshold": 5,"field/extra":true`), 1)
+	responseValidation := write("analyst", "/rules/validate", string(unknown), "", 422)
+	if !bytes.Contains(responseValidation.Body.Bytes(), []byte(`"/field~1extra"`)) {
+		t.Fatal(responseValidation.Body.String())
+	}
+	draftPath := "/rules/R-001/draft"
+	draftBody := fmt.Appendf(nil, `{"draft_revision":0,"spec":%s}`, spec)
+	request("analyst", "PUT", draftPath, draftBody, "application/json", "", true, 403)
+	request("admin", "PUT", draftPath, draftBody, "application/json", "", false, 403)
+	request("admin", "PUT", draftPath, draftBody, "application/json", "", true, 200)
+	request("admin", "PUT", draftPath, draftBody, "application/json", "", true, 409)
+	changed := bytes.Replace(spec, []byte(`"threshold": 5`), []byte(`"threshold": 10`), 1)
+	second := fmt.Appendf(nil, `{"draft_revision":1,"spec":%s}`, changed)
+	request("admin", "PUT", draftPath, second, "application/json", "", true, 200)
+	read("auditor", draftPath, 403)
+	read("admin", draftPath, 200)
+	read("admin", "/rules/drafts", 200)
 	write("auditor", "/tasks", `{}`, "denied-key", 403)
 	write("admin", "/rules", `{}`, "unsupported-key", 501)
 	request("admin", "POST", "/tasks", []byte(`{}`), "application/json", "csrf-key", false, 403)

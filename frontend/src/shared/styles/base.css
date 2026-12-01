@@ -73,6 +73,8 @@ tbody tr:last-child > * { border-bottom: 0; }
 .skip-link { position: fixed; left: 16px; top: -80px; z-index: 10; padding: 8px 16px; background: var(--background); }
 .skip-link:focus { top: 8px; }
 .account-name { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.rule-validation { overflow-wrap: anywhere; }
+.field textarea[aria-invalid='true'], .field input[aria-invalid='true'], .field select[aria-invalid='true'] { border-color: var(--danger); }
 .business-form { max-width: 560px; display: grid; gap: 16px; }
 .field { display: grid; gap: 4px; min-width: 0; }
 .field input, .field select, .field textarea { width: 100%; min-height: 48px; font: inherit; font-size: 16px; color: var(--text); background: var(--background); border: 1px solid #767676; border-radius: 6px; padding: 8px 12px; }

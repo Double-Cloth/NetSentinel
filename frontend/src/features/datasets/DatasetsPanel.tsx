@@ -15,16 +15,17 @@ export function DatasetsPanel({ session, search, onNavigate, go }: DatasetNaviga
   const query = useAPI<Page<Dataset>>(`/datasets?${params}`)
   const offset = Number(params.get('offset') ?? 0)
   return <>
-    <p className="page-description">查看不可变日志快照、事件和原文。定时自动采集仍在开发，补录用于授权文件的补充分析与测试。</p>
+    <p className="page-description">查看定时采集批次、补录快照、事件和原文。</p>
+    {params.has('log_source_id') && <p>当前仅显示选定日志源的采集批次。 <a href="/datasets" onClick={event => onNavigate(event, '/datasets')}>查看全部数据集</a></p>}
     <search><form key={search} className="filter-form" method="get" action="/datasets" aria-label="筛选数据集" onSubmit={event => {
-      event.preventDefault(); const source = new FormData(event.currentTarget).get('source'); go(`/datasets${source ? `?source=${source}` : ''}`)
+      event.preventDefault(); const source = new FormData(event.currentTarget).get('source'); const next = new URLSearchParams(); if (source) next.set('source', String(source)); const id = params.get('log_source_id'); if (id) next.set('log_source_id', id); go('/datasets' + (next.size ? '?' + next : ''))
     }}><div className="field"><label htmlFor="dataset-source">日志来源</label><select id="dataset-source" name="source" defaultValue={params.get('source') ?? ''}><option value="">全部来源</option><option value="ssh">SSH</option><option value="nginx">Nginx</option></select></div><button type="submit">筛选数据集</button></form></search>
     <section className="panel" aria-labelledby="datasets-heading">
       <div className="section-heading"><h2 id="datasets-heading">数据集列表</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新数据集</button></div>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
         {query.data.items.length === 0 ? <p>暂无符合条件的数据集。{session.permissions.includes('datasets.import') ? '可在下方补录授权日志。' : '请联系管理员配置日志来源或补录。'}</p> : <div className="table-scroll" role="region" aria-label="数据集列表" tabIndex={0}><table className="data-table"><thead><tr><th scope="col">来源主机 / 格式</th><th scope="col">状态</th><th scope="col">有效 / 异常 / 忽略</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead><tbody>
-          {query.data.items.map(dataset => <tr key={dataset.id}><th scope="row">{dataset.source_host}<br /><span className="muted">{formats[dataset.format] ?? dataset.format}</span></th><td>{dataset.status === 'ready' ? '就绪' : '无有效事件'}</td><td>{dataset.valid_lines} / {dataset.error_lines} / {dataset.ignored_lines}</td><td>{formatTime(dataset.created_at_us)}</td><td><a href={`/datasets/${dataset.id}`} onClick={event => onNavigate(event, `/datasets/${dataset.id}`)}>查看详情</a></td></tr>)}
+          {query.data.items.map(dataset => <tr key={dataset.id}><th scope="row">{dataset.source_host}<br /><span className="muted">{formats[dataset.format] ?? dataset.format} · {dataset.batch ? '定时采集' : '手工补录'}</span></th><td>{dataset.status === 'ready' ? '就绪' : '无有效事件'}</td><td>{dataset.valid_lines} / {dataset.error_lines} / {dataset.ignored_lines}</td><td>{formatTime(dataset.created_at_us)}</td><td><a href={`/datasets/${dataset.id}`} onClick={event => onNavigate(event, `/datasets/${dataset.id}`)}>查看详情</a></td></tr>)}
         </tbody></table></div>}
         <Pagination offset={offset} count={query.data.items.length} pageSize={query.data.limit} hasMore={query.data.has_more} onPage={value => { params.set('offset', String(value)); go(`/datasets?${params}`) }} />
       </>}

@@ -146,7 +146,7 @@ func (s *Service) snapshot(d dataset.Dataset) Snapshot {
 	return Snapshot{DatasetID: d.ID, DatasetDigest: d.Digest, ParserVersion: d.ParserVersion, Rule: s.fixed, EngineBuild: s.build, OrderingVersion: "event-time-line-v1", Options: options}
 }
 
-// EnqueueReady 由补录发布事务调用。意图和不可变输入共同提交，重试复用唯一意图。
+// EnqueueReady 由数据集发布事务调用。意图和不可变输入共同提交，重试复用唯一意图。
 func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Dataset) error {
 	if d.Status != "ready" || !strings.HasPrefix(d.Format, "ssh_") {
 		return nil

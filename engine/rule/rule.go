@@ -6,8 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/Double-Cloth/NetSentinel/engine/event"
@@ -71,6 +74,25 @@ func (c CompiledRule) JSON() []byte                   { return append([]byte(nil
 func (c CompiledRule) Match(e event.Event) bool       { return c.matcher != nil && c.matcher(e) }
 func (c CompiledRule) MatchFinish(e event.Event) bool { return c.finish != nil && c.finish(e) }
 
+// structuralErrorPath 提供严格解码错误的字段位置，无法定位时使用根指针。
+func structuralErrorPath(raw []byte, err error) string {
+	var typeError *json.UnmarshalTypeError
+	if errors.As(err, &typeError) && typeError.Field != "" {
+		return "/" + strings.ReplaceAll(typeError.Field, ".", "/")
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return ""
+	}
+	known := []string{"schema_version", "rule_id", "name", "description", "source", "type", "severity", "group_by", "window_seconds", "where", "threshold", "distinct_field", "stages"}
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		if !slices.Contains(known, strings.ToLower(key)) {
+			return "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
+		}
+	}
+	return ""
+}
+
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 func Compile(snapshot Snapshot) (CompiledRule, error) {
@@ -87,7 +109,7 @@ func Compile(snapshot Snapshot) (CompiledRule, error) {
 	decoder.DisallowUnknownFields()
 	var spec Spec
 	if err := decoder.Decode(&spec); err != nil {
-		return fail("RULE_SCHEMA_INVALID", "", "规则结构或字段类型无效")
+		return fail("RULE_SCHEMA_INVALID", structuralErrorPath(snapshot.Spec, err), "规则结构或字段类型无效")
 	}
 	if spec.SchemaVersion != 1 || !identifier.MatchString(spec.RuleID) || strings.TrimSpace(spec.Name) == "" || len(spec.Name) > 256 || len(spec.Description) > 8192 {
 		return fail("RULE_SCHEMA_INVALID", "", "规则身份、名称或结构版本无效")

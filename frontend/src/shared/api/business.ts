@@ -18,8 +18,8 @@ export async function requestAPI<T>(path: string, options: RequestInit = {}, csr
     throw new ApiError('无法连接服务，请重试。已填写内容仍保留。', 0)
   }
   if (response.status === 401) window.dispatchEvent(new Event(sessionExpired))
-  const body = await response.json().catch(() => null) as { data?: T; error?: { message?: string }; request_id?: string } | null
-  if (!response.ok) throw new ApiError(body?.error?.message ?? '请求失败，请重试。', response.status, body?.request_id)
+  const body = await response.json().catch(() => null) as { data?: T; error?: { message?: string; details?: { path: string; message: string }[] }; request_id?: string } | null
+  if (!response.ok) throw new ApiError(body?.error?.message ?? '请求失败，请重试。', response.status, body?.request_id, body?.error?.details)
   if (!body || body.data === undefined || body.data === null) throw new ApiError('服务响应格式无效，请重试。', response.status, body?.request_id)
   return body.data
 }
@@ -33,17 +33,18 @@ export function errorMessage(error: unknown): string {
   return '请求失败，请重试。'
 }
 
-export function useAPI<T>(path: string, pollWhen?: (data: T) => boolean) {
+export function useAPI<T>(path: string, pollWhen?: (data: T) => boolean, enabled = true) {
   const [revision, setRevision] = useState(0)
   const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string }>({ path, revision })
   useEffect(() => {
+    if (!enabled) return
     const controller = new AbortController()
     requestAPI<T>(path, { signal: controller.signal }).then(
       data => { if (!controller.signal.aborted) setState({ path, revision, data }) },
       error => { if (!controller.signal.aborted) setState({ path, revision, error: errorMessage(error) }) },
     )
     return () => controller.abort()
-  }, [path, revision])
+  }, [path, revision, enabled])
   useEffect(() => {
     if (state.path !== path || !state.data || state.error || !pollWhen?.(state.data)) return
     const timer = window.setInterval(() => { if (!document.hidden) setRevision(value => value + 1) }, 2000)

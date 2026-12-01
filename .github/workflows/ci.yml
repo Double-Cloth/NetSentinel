@@ -139,23 +139,45 @@ jobs:
     needs: [go, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: netsentinel-ci
+      COMPOSE_FILE: compose.yml:deploy/compose.sources.yml
     steps:
       - name: 检出代码
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 构建并启动
-        run: docker compose up --build -d --wait
+      - name: 启动隔离的只读合成日志源
+        run: |
+          fixture="$RUNNER_TEMP/netsentinel-collection"
+          export NETSENTINEL_SOURCES_HOST_DIR="$fixture/sources"
+          printf 'NETSENTINEL_SOURCES_HOST_DIR=%s\n' "$NETSENTINEL_SOURCES_HOST_DIR" >> "$GITHUB_ENV"
+          install -d -m 700 "$fixture" "$fixture/keys"
+          install -d -m 755 "$fixture/export" "$fixture/sources"
+          ssh-keygen -q -t ed25519 -N '' -f "$fixture/keys/host"
+          ssh-keygen -q -t ed25519 -N '' -f "$fixture/keys/client"
+          touch "$fixture/export/ssh.log"
+          printf 'synthetic-1\n' > "$fixture/export/generation"
+          docker compose create --build
+          docker build -t netsentinel-ci-sftp backend/testdata/sftp
+          docker run --detach --name netsentinel-ci-sftp --network netsentinel-ci_default \
+            --mount "type=bind,source=$fixture/keys,target=/keys,readonly" \
+            --mount "type=bind,source=$fixture/export,target=/srv/fixture/export,readonly" netsentinel-ci-sftp
+          address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' netsentinel-ci-sftp)"
+          python3 backend/testdata/sftp/configure.py "$fixture" "$address"
+      - name: 启动 Compose
+        run: docker compose up --no-build -d --wait
       - name: 验证就绪与路由
         run: |
           curl --fail --silent http://127.0.0.1:8088/api/v1/health/ready | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["data"]["status"] == "ok"; assert all(value == "ready" for value in result["data"]["checks"].values())'
           curl --fail --silent http://127.0.0.1:8088/rules | python3 -c 'import sys; assert "<div id=\"root\"></div>" in sys.stdin.read()'
-      - name: 验证 Compose 三角色、补录与分析告警
+      - name: 验证 Compose 三角色、补录、定时采集与分析告警
         run: |
           python3 - <<'PY'
           import http.cookiejar
           import hashlib
           import json
+          import os
           import secrets
           import subprocess
           import time
@@ -269,6 +291,54 @@ jobs:
                   else:
                       raise AssertionError("auditor created an analysis task")
           assert len(get(browser, "/alerts")["items"]) == 1
+
+          # 从空源启动并等待下一次计划拉取。
+          csrf = session["csrf_token"]
+          assert get(browser, "/log-sources/options")[0]["source_ref"] == "synthetic-source"
+          source = post(browser, csrf, "/log-sources", {
+              "source_ref": "synthetic-source", "name": "server-node-01",
+              "format": "ssh_rfc3339", "interval_seconds": 30, "enabled": True,
+          }, secrets.token_hex(16))
+          source_path = "/log-sources/" + source["id"]
+
+          def until(fetch, predicate, seconds):
+              deadline = time.monotonic() + seconds
+              result = None
+              while time.monotonic() < deadline:
+                  result = fetch()
+                  if predicate(result):
+                      return result
+                  time.sleep(0.25)
+              raise AssertionError(f"未观察到预期状态，最后结果为 {result}")
+
+          def source_state():
+              state = get(browser, source_path)
+              assert not state["last_error"], state
+              return state
+
+          assert until(source_state, lambda state: state["last_success_at_us"] is not None, 15)["next_offset"] == 0
+          fixture = Path(os.environ["RUNNER_TEMP"]) / "netsentinel-collection"
+          start = time.monotonic()
+          with (fixture / "export" / "ssh.log").open("ab") as file:
+              file.write(raw)
+          datasets_path = "/datasets?log_source_id=" + source["id"]
+          batch = until(lambda: get(browser, datasets_path)["items"], bool, 45)[0]
+          assert batch["batch"]["generation"] == "synthetic-1"
+          assert batch["batch"]["start_offset"] == 0 and batch["batch"]["end_offset"] == len(raw)
+          assert source_state()["next_offset"] == len(raw)
+          collected_tasks = get(browser, "/tasks?dataset_id=" + batch["id"])["items"]
+          assert len(collected_tasks) == 1 and collected_tasks[0]["origin"] == "automatic"
+          collected_task = completed(browser, collected_tasks[0]["id"])
+          assert collected_task["new_alerts"] == 1 and collected_task["total_events"] == 5
+          collected_alerts = get(browser, "/alerts?dataset_id=" + batch["id"])["items"]
+          assert len(collected_alerts) == 1
+          collected_evidence = get(browser, "/alerts/" + collected_alerts[0]["id"] + "/evidence")["items"]
+          assert len(collected_evidence) == 5
+          for ordinal in range(1, 6):
+              line = get(browser, "/datasets/" + batch["id"] + "/lines/" + str(ordinal))
+              assert hashlib.sha256(line["text"].encode()).hexdigest() == line["raw_hash"]
+          print(f"合成日志追加至告警与证据可查耗时 {time.monotonic()-start:.2f}s")
+
           logout = urllib.request.Request(origin + "/api/v1/auth/logout", method="POST", headers={
               "Origin": origin, "X-CSRF-Token": session["csrf_token"],
           })
@@ -289,10 +359,14 @@ jobs:
           PY
       - name: 输出运行记录
         if: always()
-        run: docker compose ps -a && docker compose logs --no-color
+        run: |
+          docker compose ps -a && docker compose logs --no-color
+          if docker inspect netsentinel-ci-sftp >/dev/null 2>&1; then docker logs netsentinel-ci-sftp; fi
       - name: 停止服务
         if: always()
-        run: docker compose down
+        run: |
+          if docker inspect netsentinel-ci-sftp >/dev/null 2>&1; then docker rm -f netsentinel-ci-sftp; fi
+          docker compose down --volumes
 
   ci:
     name: CI 结果

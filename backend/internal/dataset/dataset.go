@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"time"
 
@@ -35,7 +36,16 @@ type Input struct {
 	Timezone   string `json:"timezone,omitempty"`
 }
 
+type Batch struct {
+	SourceID    string `json:"source_id"`
+	Generation  string `json:"generation"`
+	StartOffset int64  `json:"start_offset"`
+	EndOffset   int64  `json:"end_offset"`
+	FirstLine   int64  `json:"first_line"`
+}
+
 type Dataset struct {
+	Batch         *Batch `json:"batch,omitempty"`
 	ID            string `json:"id"`
 	Digest        string `json:"digest"`
 	Format        string `json:"format"`
@@ -100,11 +110,27 @@ func scanDataset(row scanner) (Dataset, error) {
 
 // Import 先持久化原文，再将全部解析结果和审计置于同一事务；不暴露 importing 中间态。
 func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, requestID string) (ImportResult, error) {
-	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	default:
-		return ImportResult{}, ErrBusy
+	return s.publish(ctx, input, raw, nil, actorID, requestID, nil)
+}
+
+// PublishBatch 让采集方在数据集发布事务内提交断点及采集记录。
+func (s *Service) PublishBatch(ctx context.Context, input Input, raw []byte, batch Batch, finish func(context.Context, *sql.Tx, Dataset) error) error {
+	if finish == nil || batch.StartOffset < 0 || batch.EndOffset <= batch.StartOffset || batch.FirstLine < 1 ||
+		batch.EndOffset-batch.StartOffset != int64(len(raw)) || len(raw) == 0 || raw[len(raw)-1] != '\n' {
+		return ErrIntegrity
+	}
+	_, err := s.publish(ctx, input, raw, &batch, "", "", finish)
+	return err
+}
+
+func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *Batch, actorID, requestID string, finish func(context.Context, *sql.Tx, Dataset) error) (ImportResult, error) {
+	if batch == nil {
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+		default:
+			return ImportResult{}, ErrBusy
+		}
 	}
 	if len(raw) > MaxBytes {
 		return ImportResult{}, &parser.Error{Code: "INPUT_LIMIT_EXCEEDED", Pointer: "/file"}
@@ -113,10 +139,12 @@ func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, 
 		return ImportResult{}, &parser.Error{Code: "CONFIG_INVALID", Pointer: "/config"}
 	}
 	id, fileID := rand.Text(), rand.Text()
-	parsed, err := parser.Parse(ctx, bytes.NewReader(raw), parser.Config{
-		Format: input.Format, SourceHost: input.SourceHost, Year: input.Year, Timezone: input.Timezone,
-		DatasetID: id, FileID: fileID, AllowFinalLine: true, MaxBytes: MaxBytes,
-	})
+	config := parser.Config{Format: input.Format, SourceHost: input.SourceHost, Year: input.Year, Timezone: input.Timezone,
+		DatasetID: id, FileID: fileID, AllowFinalLine: batch == nil, MaxBytes: MaxBytes}
+	if batch != nil {
+		config.FirstLine = batch.FirstLine
+	}
+	parsed, err := parser.Parse(ctx, bytes.NewReader(raw), config)
 	if err != nil {
 		return ImportResult{}, err
 	}
@@ -124,11 +152,12 @@ func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, 
 		Input         Input  `json:"input"`
 		RawHash       string `json:"raw_hash"`
 		ParserVersion string `json:"parser_version"`
-	}{input, hash(raw), parser.Version})
+		Batch         *Batch `json:"batch,omitempty"`
+	}{input, hash(raw), parser.Version, batch})
 	if err != nil {
 		return ImportResult{}, err
 	}
-	d := Dataset{ID: id, Digest: hash(identity), Format: input.Format, SourceHost: input.SourceHost,
+	d := Dataset{Batch: batch, ID: id, Digest: hash(identity), Format: input.Format, SourceHost: input.SourceHost,
 		ParserVersion: parser.Version, Year: input.Year, Timezone: input.Timezone, Status: "failed",
 		TotalLines: len(parsed.Lines), ValidLines: parsed.Valid, IgnoredLines: parsed.Ignored,
 		ErrorLines: parsed.ErrorLines, CreatedAt: time.Now().UTC().UnixMicro()}
@@ -150,12 +179,14 @@ func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, 
 		return ImportResult{}, err
 	}
 	defer tx.Rollback()
-	var allowed int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id = ? AND role = 'admin' AND enabled = 1`, actorID).Scan(&allowed); err != nil {
-		return ImportResult{}, err
-	}
-	if allowed != 1 {
-		return ImportResult{}, ErrPermission
+	if batch == nil {
+		var allowed int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id = ? AND role = 'admin' AND enabled = 1`, actorID).Scan(&allowed); err != nil {
+			return ImportResult{}, err
+		}
+		if allowed != 1 {
+			return ImportResult{}, ErrPermission
+		}
 	}
 	insert, err := tx.ExecContext(ctx, `INSERT INTO datasets (`+columns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(digest) DO NOTHING`, d.ID, d.Digest, d.Format, d.SourceHost, d.ParserVersion, d.Year, d.Timezone,
@@ -169,6 +200,9 @@ func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, 
 	}
 	reused := n == 0
 	if reused {
+		if batch != nil {
+			return ImportResult{}, ErrIntegrity
+		}
 		d, err = scanDataset(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM datasets WHERE digest = ?`, d.Digest))
 		if err != nil {
 			return ImportResult{}, err
@@ -206,19 +240,29 @@ func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, 
 			}
 		}
 	}
+	if batch != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO collection_batches VALUES(?,?,?,?,?,?)`, id, batch.SourceID, batch.Generation, batch.StartOffset, batch.EndOffset, batch.FirstLine); err != nil {
+			return ImportResult{}, err
+		}
+		if err := finish(ctx, tx, d); err != nil {
+			return ImportResult{}, err
+		}
+	}
 	if s.onReady != nil {
 		if err := s.onReady(ctx, tx, d); err != nil {
 			return ImportResult{}, err
 		}
 	}
-	action := "dataset.import"
-	if reused {
-		action = "dataset.reuse"
-	}
-	change, _ := json.Marshal(map[string]any{"digest": d.Digest, "status": d.Status, "total_lines": d.TotalLines})
-	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
-		VALUES (?,?,?,'dataset',?,?,?,'success',?)`, rand.Text(), actorID, action, d.ID, requestID, string(change), time.Now().UTC().UnixMicro()); err != nil {
-		return ImportResult{}, err
+	if batch == nil {
+		action := "dataset.import"
+		if reused {
+			action = "dataset.reuse"
+		}
+		change, _ := json.Marshal(map[string]any{"digest": d.Digest, "status": d.Status, "total_lines": d.TotalLines})
+		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+			VALUES (?,?,?,'dataset',?,?,?,'success',?)`, rand.Text(), actorID, action, d.ID, requestID, string(change), time.Now().UTC().UnixMicro()); err != nil {
+			return ImportResult{}, err
+		}
 	}
 	// Commit 错误可能需要人工恢复，保留原文以免误删已提交对象。
 	keep = !reused
@@ -286,6 +330,36 @@ func (s *Service) readRaw(name, digest string, size int64) ([]byte, error) {
 	return raw, nil
 }
 
+var rawObjectName = regexp.MustCompile("^[A-Z2-7]{26}[.]raw$")
+
+// RecoverRaw 在单实例启动时清理由中断事务留下的未引用原文对象。
+func (s *Service) RecoverRaw(ctx context.Context) error {
+	entries, err := os.ReadDir(s.directory)
+	if err != nil {
+		return err
+	}
+	removed := false
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !rawObjectName.MatchString(entry.Name()) {
+			continue
+		}
+		var referenced bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM source_files WHERE storage_name=?)`, entry.Name()).Scan(&referenced); err != nil {
+			return err
+		}
+		if !referenced {
+			if err := os.Remove(filepath.Join(s.directory, entry.Name())); err != nil {
+				return err
+			}
+			removed = true
+		}
+	}
+	if removed {
+		return syncDirectory(s.directory)
+	}
+	return nil
+}
+
 func (s *Service) Get(ctx context.Context, id string) (Dataset, error) {
-	return scanDataset(s.db.QueryRowContext(ctx, `SELECT `+columns+` FROM datasets WHERE id = ?`, id))
+	return scanDatasetWithBatch(s.db.QueryRowContext(ctx, `SELECT `+columnsWithBatch+` FROM datasets LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE datasets.id = ?`, id))
 }

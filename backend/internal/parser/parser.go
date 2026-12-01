@@ -164,6 +164,18 @@ func Parse(ctx context.Context, input io.Reader, cfg Config) (Result, error) {
 	return result, nil
 }
 
+// ValidateSource 校验 Web 和采集共同使用的格式、身份与时间参数。
+func ValidateSource(format, host string, year int, timezone string) error {
+	if format != "ssh_rfc3164" && (year != 0 || timezone != "") {
+		return &Error{Code: "CONFIG_INVALID", Pointer: "/config"}
+	}
+	_, err := validate(Config{
+		Format: format, SourceHost: host, Year: year, Timezone: timezone,
+		DatasetID: "validation", FileID: "validation", FirstLine: 1, MaxBytes: 1, MaxLineBytes: 1, MaxLines: 1,
+	})
+	return err
+}
+
 func validate(cfg Config) (*time.Location, error) {
 	fail := func(pointer string) (*time.Location, error) {
 		return nil, &Error{Code: "CONFIG_INVALID", Pointer: pointer}

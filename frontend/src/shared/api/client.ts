@@ -5,7 +5,7 @@ export interface Health {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly requestId?: string) {
+  constructor(message: string, public readonly status: number, public readonly requestId?: string, public readonly details?: { path: string; message: string }[]) {
     super(message)
     this.name = 'ApiError'
   }
