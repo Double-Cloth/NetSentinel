@@ -60,9 +60,10 @@ type Service struct {
 	db        *sql.DB
 	directory string
 	slots     chan struct{}
+	onReady   func(context.Context, *sql.Tx, Dataset) error
 }
 
-func NewService(db *sql.DB, dataDir string) (*Service, error) {
+func NewService(db *sql.DB, dataDir string, onReady ...func(context.Context, *sql.Tx, Dataset) error) (*Service, error) {
 	directory := filepath.Join(dataDir, "raw")
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
@@ -70,7 +71,14 @@ func NewService(db *sql.DB, dataDir string) (*Service, error) {
 	if err := syncDirectory(dataDir); err != nil {
 		return nil, err
 	}
-	return &Service{db: db, directory: directory, slots: make(chan struct{}, 2)}, nil
+	s := &Service{db: db, directory: directory, slots: make(chan struct{}, 2)}
+	if len(onReady) > 1 {
+		return nil, errors.New("只允许一个数据集发布回调")
+	}
+	if len(onReady) == 1 {
+		s.onReady = onReady[0]
+	}
+	return s, nil
 }
 
 func hash(raw []byte) string { value := sha256.Sum256(raw); return hex.EncodeToString(value[:]) }
@@ -196,6 +204,11 @@ func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, 
 				e.TimeUS, e.Source, e.SrcIP, username, fileID, e.RawRef.LineNo, string(payload)); err != nil {
 				return ImportResult{}, err
 			}
+		}
+	}
+	if s.onReady != nil {
+		if err := s.onReady(ctx, tx, d); err != nil {
+			return ImportResult{}, err
 		}
 	}
 	action := "dataset.import"

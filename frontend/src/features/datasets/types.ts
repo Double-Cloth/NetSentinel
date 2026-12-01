@@ -15,6 +15,7 @@ export interface Dataset {
 }
 
 export interface LogEvent {
+  dataset_id: string
   event_id: string
   event_index: number
   event_time_us: number

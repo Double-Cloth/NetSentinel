@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
@@ -121,6 +122,9 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	case errors.Is(err, dataset.ErrBusy):
 		w.Header().Set("Retry-After", "5")
 		return fail(429, "IMPORT_BUSY", err.Error())
+	case errors.Is(err, analysis.ErrQueueFull):
+		w.Header().Set("Retry-After", "5")
+		return fail(429, "ANALYSIS_QUEUE_FULL", "分析队列已满，本次补录未发布，请稍后重试")
 	case errors.As(err, &maxError):
 		return fail(413, "INPUT_LIMIT_EXCEEDED", "文件超过 4 MiB 或请求过大")
 	case errors.As(err, &parseError):

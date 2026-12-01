@@ -25,6 +25,7 @@ export function DatasetDetail({ id, search, onNavigate, go }: DatasetNavigation 
       <p>{dataset.data.status === 'ready' ? '就绪' : '无有效事件，不能用于分析'} · 共 {dataset.data.total_lines} 行，有效 {dataset.data.valid_lines}，异常 {dataset.data.error_lines}，忽略 {dataset.data.ignored_lines}</p>
       <p>创建于 {formatTime(dataset.data.created_at_us)}{dataset.data.year ? ` · 年份 ${dataset.data.year} / 时区 ${dataset.data.timezone}` : ''}</p>
       <details><summary>快照身份与版本</summary><p>数据集：<code>{id}</code><br />解析器：<code>{dataset.data.parser_version}</code><br />摘要：<code>{dataset.data.digest}</code></p></details>
+      {dataset.data.status === 'ready' && dataset.data.format.startsWith('ssh_') && <p><a href={`/tasks?dataset_id=${id}`} onClick={event => onNavigate(event, `/tasks?dataset_id=${id}`)}>查看此输入的分析任务</a></p>}
     </section>}
     <nav className="view-links" aria-label="数据集详情视图">
       <a href={`/datasets/${id}?view=events`} aria-current={view === 'events' ? 'page' : undefined} onClick={event => onNavigate(event, `/datasets/${id}?view=events`)}>有序事件</a>

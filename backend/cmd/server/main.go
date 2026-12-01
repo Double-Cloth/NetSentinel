@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/api"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/config"
@@ -83,14 +84,25 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	datasets, err := dataset.NewService(store.DB, cfg.DataDir)
+	analyses, err := analysis.NewService(startup, store.DB)
+	if err != nil {
+		return err
+	}
+	if err := analyses.Recover(startup); err != nil {
+		return err
+	}
+	datasets, err := dataset.NewService(store.DB, cfg.DataDir, analyses.EnqueueReady)
 	if err != nil {
 		return err
 	}
 	handler := api.New(api.Dependencies{
 		DatabaseReady: store.Ready, DirectoryReady: func() error { return repository.WritableDirectory(cfg.DataDir) },
-		Logger: logger, Auth: identity, PublicOrigin: cfg.PublicOrigin, Datasets: datasets,
+		Logger: logger, Auth: identity, PublicOrigin: cfg.PublicOrigin, Datasets: datasets, Analysis: analyses,
 	})
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() { defer close(workerDone); analyses.Run(workerCtx, logger) }()
+	defer func() { cancelWorker(); <-workerDone }()
 	server := &http.Server{Addr: cfg.Address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	listener, err := net.Listen("tcp", cfg.Address)
 	if err != nil {
