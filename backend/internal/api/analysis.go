@@ -12,6 +12,11 @@ import (
 )
 
 func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
+	parts := strings.Split(path, "/")
+	if path == "rules/validate" || path == "rules/drafts" || (len(parts) == 3 && parts[0] == "rules" && parts[1] != "" && parts[2] == "draft") {
+		return handleDrafts(w, r, deps, result, path)
+	}
 	write := r.Method != http.MethodGet
 	session, status := businessSession(r, deps, result, false, write)
 	if status != 0 {
@@ -23,8 +28,6 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	if deps.Analysis == nil {
 		return businessError(result, 503, "ANALYSIS_UNAVAILABLE", "分析服务暂不可用")
 	}
-	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
-	parts := strings.Split(path, "/")
 	var err error
 	status = http.StatusOK
 	if write {

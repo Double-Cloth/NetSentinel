@@ -11,7 +11,7 @@ export function UsersPanel({ session }: { session: Session }) {
   if (!session.permissions.includes('users.manage')) return <section className="panel">
     <h2>当前账号</h2><p>{session.user.username} · {roleNames[session.user.role]}（{session.user.role}）</p>
     <p>当前角色可以查看数据集、事件、原文和审计记录。用户管理仅向管理员开放。</p>
-    <p className="muted">日志源配置与飞书通知仍在开发中。</p>
+    <p className="muted">飞书通知仍在开发中。</p>
   </section>
   return <UserAdministration session={session} />
 }
@@ -41,7 +41,7 @@ function UserAdministration({ session }: { session: Session }) {
       query.reload()
       if (user.id === session.user.id) window.dispatchEvent(new Event(sessionCheck))
     }} />
-    <p className="muted">日志源配置与飞书通知仍在开发中。</p>
+    <p className="muted">飞书通知仍在开发中。</p>
   </>
 }
 

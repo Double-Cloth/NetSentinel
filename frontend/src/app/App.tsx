@@ -1,4 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react'
+import { RecentSources, SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
 import { HealthPanel } from '../features/overview/HealthPanel'
 import { modules, progress } from './modules'
 import { UsersPanel, roleNames } from '../features/users/UsersPanel'
@@ -25,7 +26,8 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
   const datasetID = /^\/datasets\/([^/]+)$/.exec(path)?.[1]
   const taskID = /^\/tasks\/([^/]+)$/.exec(path)?.[1]
   const alertID = /^\/alerts\/([^/]+)$/.exec(path)?.[1]
-  const page = modules.find(item => item.path === path || (item.path === '/settings' && path === '/settings/users') || (item.path === '/datasets' && datasetID) || (item.path === '/tasks' && taskID) || (item.path === '/alerts' && alertID))
+  const sourceID = /^\/settings\/sources\/([^/]+)$/.exec(path)?.[1]
+  const page = modules.find(item => item.path === path || (item.path === '/settings' && (path === '/settings/users' || path === '/settings/sources' || sourceID)) || (item.path === '/datasets' && datasetID) || (item.path === '/tasks' && taskID) || (item.path === '/alerts' && alertID))
 
   useEffect(() => {
     const update = () => { setURL(window.location.pathname + window.location.search); setMenuOpen(false) }
@@ -70,8 +72,9 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
           {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
           <h1 id="page-heading" tabIndex={-1}>{page?.label ?? '页面不存在'}</h1>
           {path === '/' ? <>
-            <p className="page-description">授权日志的离线分析与证据追溯</p>
+            <p className="page-description">授权日志定时拉取、异常告警与证据追溯</p>
             <RecentAlerts onNavigate={navigate} />
+            <RecentSources onNavigate={navigate} />
             <RecentDatasets onNavigate={navigate} />
             <HealthPanel />
             <section className="panel" aria-labelledby="progress-heading">
@@ -83,7 +86,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
               </div>
             </section>
             <p className="stage-note">基础框架阶段，业务流程按项目增量计划接入。</p>
-          </> : taskID ? <TaskDetail key={taskID} id={taskID} session={session} onNavigate={navigate} go={go} /> : alertID ? <AlertDetail key={alertID} id={alertID} search={search} onNavigate={navigate} go={go} /> : path === '/tasks' ? <TasksPanel session={session} search={search} onNavigate={navigate} go={go} /> : path === '/alerts' ? <AlertsPanel search={search} onNavigate={navigate} go={go} /> : path === '/rules' ? <RulesPanel /> : datasetID ? <DatasetDetail key={datasetID} id={datasetID} search={search} onNavigate={navigate} go={go} /> : path === '/datasets' ? <DatasetsPanel session={session} search={search} onNavigate={navigate} go={go} /> : page?.path === '/settings' ? <UsersPanel session={session} /> : path === '/audit' ? <AuditPanel search={search} onSearch={value => {
+          </> : taskID ? <TaskDetail key={taskID} id={taskID} session={session} onNavigate={navigate} go={go} /> : alertID ? <AlertDetail key={alertID} id={alertID} search={search} onNavigate={navigate} go={go} /> : path === '/tasks' ? <TasksPanel session={session} search={search} onNavigate={navigate} go={go} /> : path === '/alerts' ? <AlertsPanel search={search} onNavigate={navigate} go={go} /> : path === '/rules' ? <RulesPanel session={session} /> : datasetID ? <DatasetDetail key={datasetID} id={datasetID} search={search} onNavigate={navigate} go={go} /> : path === '/datasets' ? <DatasetsPanel session={session} search={search} onNavigate={navigate} go={go} /> : sourceID ? <SourceDetail key={sourceID} session={session} id={sourceID} search={search} onNavigate={navigate} go={go} /> : path === '/settings/sources' ? <SourcesPanel session={session} onNavigate={navigate} go={go} /> : page?.path === '/settings' ? <><p><a href="/settings/sources" onClick={event => navigate(event, '/settings/sources')}>日志源与采集设置</a></p><UsersPanel session={session} /></> : path === '/audit' ? <AuditPanel search={search} onSearch={value => {
             const target = `/audit${value ? `?${value}` : ''}`
             window.history.pushState(null, '', target)
             setURL(target)

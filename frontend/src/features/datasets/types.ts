@@ -1,4 +1,5 @@
 export interface Dataset {
+  batch?: { source_id: string; generation: string; start_offset: number; end_offset: number; first_line: number }
   id: string
   digest: string
   format: string

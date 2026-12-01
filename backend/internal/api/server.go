@@ -13,6 +13,7 @@ import (
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
@@ -25,6 +26,7 @@ type Dependencies struct {
 	PublicOrigin   string
 	Datasets       *dataset.Service
 	Analysis       *analysis.Service
+	Collection     *collection.Service
 }
 
 type Health struct {
@@ -33,9 +35,15 @@ type Health struct {
 	SemanticsVersion string            `json:"engine_semantics_version,omitempty"`
 }
 
-type APIError struct {
-	Code    string `json:"code"`
+type FieldError struct {
+	Path    string `json:"path"`
 	Message string `json:"message"`
+}
+
+type APIError struct {
+	Details []FieldError `json:"details,omitempty"`
+	Code    string       `json:"code"`
+	Message string       `json:"message"`
 }
 
 type response struct {
@@ -96,6 +104,8 @@ func New(deps Dependencies) http.Handler {
 		default:
 			if r.URL.Path == "/api/v1/tasks" || strings.HasPrefix(r.URL.Path, "/api/v1/tasks/") || r.URL.Path == "/api/v1/alerts" || strings.HasPrefix(r.URL.Path, "/api/v1/alerts/") || r.URL.Path == "/api/v1/rules" || strings.HasPrefix(r.URL.Path, "/api/v1/rules/") {
 				status = handleAnalysis(w, r, deps, &result)
+			} else if r.URL.Path == sourcesPath || strings.HasPrefix(r.URL.Path, sourcesPath+"/") {
+				status = handleCollection(w, r, deps, &result)
 			} else if r.URL.Path == "/api/v1/users" || strings.HasPrefix(r.URL.Path, "/api/v1/users/") {
 				status = handleUsers(w, r, deps, &result)
 			} else if r.URL.Path == "/api/v1/datasets" || strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") {

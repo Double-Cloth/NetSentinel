@@ -6,6 +6,7 @@ import type { DatasetNavigation } from './DatasetsPanel'
 
 export function DatasetDetail({ id, search, onNavigate, go }: DatasetNavigation & { id: string; search: string }) {
   const dataset = useAPI<Dataset>(`/datasets/${encodeURIComponent(id)}`)
+  const batch = dataset.data?.batch
   const params = new URLSearchParams(search)
   const view = params.get('view') === 'lines' ? 'lines' : 'events'
   const queryParams = new URLSearchParams(params)
@@ -24,6 +25,7 @@ export function DatasetDetail({ id, search, onNavigate, go }: DatasetNavigation 
       <h2 id="dataset-summary">{dataset.data.source_host} · {formats[dataset.data.format]}</h2>
       <p>{dataset.data.status === 'ready' ? '就绪' : '无有效事件，不能用于分析'} · 共 {dataset.data.total_lines} 行，有效 {dataset.data.valid_lines}，异常 {dataset.data.error_lines}，忽略 {dataset.data.ignored_lines}</p>
       <p>创建于 {formatTime(dataset.data.created_at_us)}{dataset.data.year ? ` · 年份 ${dataset.data.year} / 时区 ${dataset.data.timezone}` : ''}</p>
+      {batch && <p><a href={'/settings/sources/' + batch.source_id} onClick={event => onNavigate(event, '/settings/sources/' + batch.source_id)}>查看日志源</a> · 代次 <code>{batch.generation}</code> · 字节区间 [{batch.start_offset}, {batch.end_offset})</p>}
       <details><summary>快照身份与版本</summary><p>数据集：<code>{id}</code><br />解析器：<code>{dataset.data.parser_version}</code><br />摘要：<code>{dataset.data.digest}</code></p></details>
       {dataset.data.status === 'ready' && dataset.data.format.startsWith('ssh_') && <p><a href={`/tasks?dataset_id=${id}`} onClick={event => onNavigate(event, `/tasks?dataset_id=${id}`)}>查看此输入的分析任务</a></p>}
     </section>}
