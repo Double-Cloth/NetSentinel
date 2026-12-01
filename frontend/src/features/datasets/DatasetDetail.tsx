@@ -27,7 +27,7 @@ export function DatasetDetail({ id, search, onNavigate, go }: DatasetNavigation 
       <p>创建于 {formatTime(dataset.data.created_at_us)}{dataset.data.year ? ` · 年份 ${dataset.data.year} / 时区 ${dataset.data.timezone}` : ''}</p>
       {batch && <p><a href={'/settings/sources/' + batch.source_id} onClick={event => onNavigate(event, '/settings/sources/' + batch.source_id)}>查看日志源</a> · 代次 <code>{batch.generation}</code> · 字节区间 [{batch.start_offset}, {batch.end_offset})</p>}
       <details><summary>快照身份与版本</summary><p>数据集：<code>{id}</code><br />解析器：<code>{dataset.data.parser_version}</code><br />摘要：<code>{dataset.data.digest}</code></p></details>
-      {dataset.data.status === 'ready' && dataset.data.format.startsWith('ssh_') && <p><a href={`/tasks?dataset_id=${id}`} onClick={event => onNavigate(event, `/tasks?dataset_id=${id}`)}>查看此输入的分析任务</a></p>}
+      {dataset.data.status === 'ready' && <p><a href={`/tasks?dataset_id=${id}`} onClick={event => onNavigate(event, `/tasks?dataset_id=${id}`)}>查看此输入的分析任务</a></p>}
     </section>}
     <nav className="view-links" aria-label="数据集详情视图">
       <a href={`/datasets/${id}?view=events`} aria-current={view === 'events' ? 'page' : undefined} onClick={event => onNavigate(event, `/datasets/${id}?view=events`)}>有序事件</a>

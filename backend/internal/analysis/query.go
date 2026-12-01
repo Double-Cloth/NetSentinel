@@ -10,7 +10,6 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/engine/event"
 	"github.com/Double-Cloth/NetSentinel/engine/finding"
-	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
 
 type Filter struct {
@@ -59,17 +58,6 @@ func (s *Service) Tasks(ctx context.Context, f Filter) (auth.Page[Task], error) 
 		page.Items = append(page.Items, task)
 	}
 	return page, rows.Err()
-}
-
-type PublishedRule struct {
-	RuleID   string        `json:"rule_id"`
-	Name     string        `json:"name"`
-	Source   string        `json:"source"`
-	Snapshot rule.Snapshot `json:"snapshot"`
-}
-
-func (s *Service) Rules() []PublishedRule {
-	return []PublishedRule{{RuleID: "R-001", Name: "SSH 同账户多次认证失败", Source: "ssh", Snapshot: s.fixed}}
 }
 
 type Alert struct {

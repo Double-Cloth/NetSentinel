@@ -5,6 +5,7 @@ import { Pagination, QueryState } from '../../shared/ui/QueryState'
 import type { Dataset } from '../datasets/types'
 import type { DatasetNavigation } from '../datasets/DatasetsPanel'
 import { isActive, phases, taskStatus, type Task } from './types'
+import { decodeRuleJSON } from './ruleSpec'
 
 const pollTasks = (page: Page<Task>) => page.items.some(isActive)
 
@@ -13,7 +14,7 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
   if (!params.has('limit')) params.set('limit', '25')
   const query = useAPI<Page<Task>>(`/tasks?${params}`, pollTasks)
   return <>
-    <p className="page-description">新补录的就绪 SSH 输入自动排队执行固定 R-001。这里可查看真实进度，或由管理员、分析员发起复核。自动拉取日志仍在开发中。</p>
+    <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
     <search><form key={search} className="filter-form" method="get" action="/tasks" aria-label="筛选任务" onSubmit={event => {
       event.preventDefault(); const next = new URLSearchParams(); new FormData(event.currentTarget).forEach((value, key) => { if (value) next.set(key, String(value)) }); go(`/tasks?${next}`)
     }}><div className="field"><label htmlFor="task-status">任务状态</label><select id="task-status" name="status" defaultValue={params.get('status') ?? ''}><option value="">全部状态</option>{Object.entries(taskStatus).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div><div className="field"><label htmlFor="task-dataset">数据集 ID</label><input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} /></div><button type="submit">筛选任务</button></form></search>
@@ -26,7 +27,7 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
 }
 
 function CreateTask({ session, datasetID, go }: { session: Session; datasetID: string; go: DatasetNavigation['go'] }) {
-  const datasets = useAPI<Page<Dataset>>('/datasets?source=ssh&limit=100')
+  const datasets = useAPI<Page<Dataset>>('/datasets?limit=100')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const key = useRef<{ value: string; key: string } | null>(null)
@@ -36,19 +37,19 @@ function CreateTask({ session, datasetID, go }: { session: Session; datasetID: s
     if (key.current?.value !== value) key.current = { value, key: crypto.randomUUID() }
     setPending(true); setError('')
     try {
-      const options = jsonRequest('POST', { dataset_id: value, rules: [{ rule_id: 'R-001', version: 1 }] })
+      const options = jsonRequest('POST', { dataset_id: value })
       options.headers = { ...options.headers, 'Idempotency-Key': key.current!.key }
       const task = await requestAPI<Task>('/tasks', options, session.csrf_token)
       key.current = null; go(`/tasks/${task.id}`)
     } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
-  return <section className="panel" aria-labelledby="create-task-heading"><h2 id="create-task-heading">手动复核</h2><p>仅支持就绪 SSH 输入和固定 R-001 v1；不会合并相邻批次。输入可以从数据集详情带入。</p>
+  return <section className="panel" aria-labelledby="create-task-heading"><h2 id="create-task-heading">手动复核</h2><p>选择就绪数据集，使用当前启用且来源匹配的最新发布版本分析该批次。</p>
     <form className="business-form" method="post" action="/api/v1/tasks" aria-labelledby="create-task-heading" onSubmit={submit}><div className="field"><label htmlFor="analysis-dataset">待分析数据集 ID（必填）</label><input id="analysis-dataset" name="dataset_id" list="ready-datasets" required defaultValue={datasetID} /><datalist id="ready-datasets">{datasets.data?.items.filter(dataset => dataset.status === 'ready').map(dataset => <option key={dataset.id} value={dataset.id}>{dataset.source_host} · {formatTime(dataset.created_at_us)}</option>)}</datalist></div><QueryState {...datasets} retry={datasets.reload} /><button type="submit" disabled={pending}>{pending ? '正在排队…' : '创建复核任务'}</button><p className="error-message" role="alert">{error}</p></form>
   </section>
 }
 
 export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & { id: string; session: Session }) {
-  const query = useAPI<Task>(`/tasks/${id}`, isActive)
+  const query = useAPI<Task>(`/tasks/${id}`, isActive, true, decodeRuleJSON)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [key] = useState(() => crypto.randomUUID())
@@ -58,12 +59,14 @@ export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & 
     catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
   const task = query.data
+  const snapshots = task?.snapshot.rules ?? (task?.snapshot.rule ? [task.snapshot.rule] : [])
   const sourceInput = useAPI<Dataset>('/datasets/' + (task?.dataset_id ?? ''), undefined, !!task?.dataset_id)
   const sourceLink = sourceInput.data?.batch ? '/settings/sources/' + sourceInput.data.batch.source_id : undefined
   return <>
     <p><a href="/tasks" onClick={event => onNavigate(event, '/tasks')}>返回任务列表</a></p>
     <QueryState loading={query.loading && !task} error={query.error} retry={query.reload} />
     {task && <section className="panel" aria-labelledby="task-detail-heading"><h2 id="task-detail-heading">任务 {task.id}</h2><p role="status">{taskStatus[task.status]} · {phases[task.phase] ?? task.phase} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
+      <p>规则快照：{snapshots.map(snapshot => snapshot.spec.rule_id + ' v' + snapshot.version).join('、')}</p>
       {sourceLink && <p><a href={sourceLink} onClick={event => onNavigate(event, sourceLink)}>查看日志源与采集记录</a></p>}
       <p>新增告警 {task.new_alerts}，复用告警 {task.reused_alerts}。{task.stats.engine_elapsed_ns !== undefined && `引擎耗时 ${(task.stats.engine_elapsed_ns / 1e6).toFixed(2)} ms。`}</p>
       {task.error_code && <p className="error-message" role="alert">执行失败：{task.error_code}。阶段：{phases[task.phase] ?? task.phase}。没有发布本次暂存结果，可在排除原因后重跑原快照。</p>}

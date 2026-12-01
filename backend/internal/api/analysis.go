@@ -14,8 +14,8 @@ import (
 func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 	parts := strings.Split(path, "/")
-	if path == "rules/validate" || path == "rules/drafts" || (len(parts) == 3 && parts[0] == "rules" && parts[1] != "" && parts[2] == "draft") {
-		return handleDrafts(w, r, deps, result, path)
+	if parts[0] == "rules" {
+		return handleRules(w, r, deps, result, parts)
 	}
 	write := r.Method != http.MethodGet
 	session, status := businessSession(r, deps, result, false, write)
@@ -32,7 +32,7 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	status = http.StatusOK
 	if write {
 		if r.Method != http.MethodPost || parts[0] != "tasks" {
-			return businessError(result, 501, "NOT_IMPLEMENTED", "此操作尚未实现；当前仅支持固定 R-001 分析，规则治理与告警处置仍在开发")
+			return businessError(result, 501, "NOT_IMPLEMENTED", "此操作尚未实现。可创建分析任务或重跑已结束的任务")
 		}
 		if len(r.Header.Values("Idempotency-Key")) != 1 {
 			return businessError(result, 422, "IDEMPOTENCY_KEY_REQUIRED", "请提供唯一 Idempotency-Key")
@@ -40,18 +40,12 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		switch {
 		case len(parts) == 1:
 			var input struct {
-				DatasetID string `json:"dataset_id"`
-				Rules     []struct {
-					RuleID  string `json:"rule_id"`
-					Version int    `json:"version"`
-				} `json:"rules,omitempty"`
+				DatasetID string             `json:"dataset_id"`
+				Rules     []analysis.RuleRef `json:"rules,omitempty"`
 			}
 			err = readJSON(w, r, &input)
-			if err == nil && input.Rules != nil && (len(input.Rules) != 1 || input.Rules[0].RuleID != "R-001" || input.Rules[0].Version != 1) {
-				err = analysis.ErrInput
-			}
 			if err == nil {
-				result.Data, err = deps.Analysis.Create(r.Context(), session.User.ID, result.RequestID, r.Header.Get("Idempotency-Key"), input.DatasetID, "")
+				result.Data, err = deps.Analysis.Create(r.Context(), session.User.ID, result.RequestID, r.Header.Get("Idempotency-Key"), input.DatasetID, "", input.Rules...)
 			}
 		case len(parts) == 3 && parts[2] == "rerun":
 			err = readJSON(w, r, &struct{}{})
@@ -62,16 +56,6 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 			err = analysis.ErrNotFound
 		}
 		status = http.StatusAccepted
-	} else if parts[0] == "rules" {
-		if r.URL.RawQuery != "" {
-			err = analysis.ErrInput
-		} else if len(parts) == 1 {
-			result.Data = deps.Analysis.Rules()
-		} else if (len(parts) == 2 && parts[1] == "R-001") || (len(parts) == 4 && parts[1] == "R-001" && parts[2] == "versions" && parts[3] == "1") {
-			result.Data = deps.Analysis.Rules()[0]
-		} else {
-			err = analysis.ErrNotFound
-		}
 	} else {
 		var f analysis.Filter
 		f, err = analysisFilter(r)
@@ -99,6 +83,12 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return status
 	}
 	switch {
+	case errors.Is(err, analysis.ErrNoMatchingRules):
+		return businessError(result, 422, "NO_MATCHING_RULES", err.Error())
+	case errors.Is(err, analysis.ErrRuleLimit):
+		return businessError(result, 422, "RULE_LIMIT_EXCEEDED", err.Error())
+	case errors.Is(err, analysis.ErrEngineVersion):
+		return businessError(result, 409, "ENGINE_VERSION_UNAVAILABLE", err.Error())
 	case errors.Is(err, analysis.ErrInput), errors.Is(err, auth.ErrInput):
 		return businessError(result, 422, "ANALYSIS_INPUT_INVALID", analysis.ErrInput.Error())
 	case errors.Is(err, analysis.ErrPermission):

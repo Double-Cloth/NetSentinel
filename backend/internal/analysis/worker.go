@@ -136,12 +136,17 @@ func (s *Service) execute(ctx context.Context, task Task) (engine.RunStats, erro
 	if digest != task.Snapshot.DatasetDigest || parser != task.Snapshot.ParserVersion || status != "ready" || task.DatasetID != task.Snapshot.DatasetID {
 		return engine.RunStats{}, ErrInput
 	}
-	compiled, err := rule.Compile(task.Snapshot.Rule)
-	if err != nil {
-		return engine.RunStats{}, err
+	selected := task.Snapshot.selectedRules()
+	compiled := make([]rule.CompiledRule, 0, len(selected))
+	for _, entry := range selected {
+		c, err := rule.Compile(entry)
+		if err != nil {
+			return engine.RunStats{}, err
+		}
+		compiled = append(compiled, c)
 	}
 	iterator := &storedIterator{service: s, task: task.ID, dataset: task.DatasetID}
-	stats, err := engine.Run(ctx, iterator, []rule.CompiledRule{compiled}, task.Snapshot.Options, &stagingSink{service: s, task: task.ID})
+	stats, err := engine.Run(ctx, iterator, compiled, task.Snapshot.Options, &stagingSink{service: s, task: task.ID})
 	if err != nil {
 		return stats, err
 	}

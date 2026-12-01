@@ -237,11 +237,11 @@ jobs:
               with client.open(origin + "/api/v1" + path, timeout=10) as response:
                   return json.load(response)["data"]
 
-          def post(client, token, path, data, key=None):
+          def write(client, token, path, data, key=None, method="POST"):
               headers = {"Origin": origin, "Content-Type": "application/json", "X-CSRF-Token": token}
               if key:
                   headers["Idempotency-Key"] = key
-              request = urllib.request.Request(origin + "/api/v1" + path, data=json.dumps(data).encode(), headers=headers)
+              request = urllib.request.Request(origin + "/api/v1" + path, data=json.dumps(data).encode(), headers=headers, method=method)
               with client.open(request, timeout=10) as response:
                   return json.load(response)["data"]
 
@@ -268,24 +268,24 @@ jobs:
           for role in ("analyst", "auditor"):
               member_name = "smoke_" + role
               member_password = secrets.token_urlsafe(24)
-              post(browser, session["csrf_token"], "/users", {
+              write(browser, session["csrf_token"], "/users", {
                   "username": member_name, "password": member_password, "role": role,
               })
               member = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-              member_session = post(member, "", "/auth/login", {"username": member_name, "password": member_password})
+              member_session = write(member, "", "/auth/login", {"username": member_name, "password": member_password})
               assert member_session["user"]["role"] == role
               assert len(get(member, f"/alerts/{alert_id}/evidence")["items"]) == 5
               if role == "analyst":
                   key = secrets.token_hex(16)
                   path = f'/tasks/{automatic["id"]}/rerun'
-                  rerun = post(member, member_session["csrf_token"], path, {}, key)
-                  assert post(member, member_session["csrf_token"], path, {}, key)["id"] == rerun["id"]
+                  rerun = write(member, member_session["csrf_token"], path, {}, key)
+                  assert write(member, member_session["csrf_token"], path, {}, key)["id"] == rerun["id"]
                   result = completed(member, rerun["id"])
                   assert result["snapshot_hash"] == automatic["snapshot_hash"]
                   assert result["new_alerts"] == 0 and result["reused_alerts"] == 1
               else:
                   try:
-                      post(member, member_session["csrf_token"], "/tasks", {"dataset_id": dataset_id}, secrets.token_hex(16))
+                      write(member, member_session["csrf_token"], "/tasks", {"dataset_id": dataset_id}, secrets.token_hex(16))
                   except urllib.error.HTTPError as error:
                       assert error.code == 403
                   else:
@@ -295,7 +295,7 @@ jobs:
           # 从空源启动并等待下一次计划拉取。
           csrf = session["csrf_token"]
           assert get(browser, "/log-sources/options")[0]["source_ref"] == "synthetic-source"
-          source = post(browser, csrf, "/log-sources", {
+          source = write(browser, csrf, "/log-sources", {
               "source_ref": "synthetic-source", "name": "server-node-01",
               "format": "ssh_rfc3339", "interval_seconds": 30, "enabled": True,
           }, secrets.token_hex(16))
@@ -338,6 +338,31 @@ jobs:
               line = get(browser, "/datasets/" + batch["id"] + "/lines/" + str(ordinal))
               assert hashlib.sha256(line["text"].encode()).hexdigest() == line["raw_hash"]
           print(f"合成日志追加至告警与证据可查耗时 {time.monotonic()-start:.2f}s")
+
+          # 同一批五条日志在新阈值下不再触发，历史任务重跑仍复用 v1 告警。
+          rule_path = "/rules/R-001"
+          original = get(browser, rule_path + "/versions/1")["snapshot"]
+          spec = {**original["spec"], "threshold": 6}
+          draft = write(browser, csrf, rule_path + "/draft", {"spec": spec, "draft_revision": 0}, method="PUT")
+          published = write(browser, csrf, rule_path + "/publish", {
+              "draft_revision": draft["draft_revision"], "row_version": draft["row_version"],
+          })
+          assert published["snapshot"]["version"] == 2
+          updated = write(browser, csrf, "/tasks", {"dataset_id": dataset_id}, secrets.token_hex(16))
+          result = completed(browser, updated["id"])
+          assert result["snapshot"]["rule"] == published["snapshot"]
+          assert result["new_alerts"] == result["reused_alerts"] == 0
+          disabled = write(browser, csrf, rule_path + "/enabled", {
+              "enabled": False, "row_version": published["row_version"],
+          }, method="PATCH")
+          assert disabled["enabled"] is False and get(browser, "/rules?enabled=true") == []
+          history = get(browser, rule_path + "/versions")["items"]
+          assert [item["snapshot"]["version"] for item in history] == [2, 1]
+          assert history[1]["snapshot"] == original
+          rerun = write(browser, csrf, "/tasks/" + automatic["id"] + "/rerun", {}, secrets.token_hex(16))
+          result = completed(browser, rerun["id"])
+          assert result["snapshot_hash"] == automatic["snapshot_hash"]
+          assert result["reused_alerts"] == 1 and result["new_alerts"] == 0
 
           logout = urllib.request.Request(origin + "/api/v1/auth/logout", method="POST", headers={
               "Origin": origin, "X-CSRF-Token": session["csrf_token"],

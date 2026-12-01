@@ -12,35 +12,25 @@ import (
 	"errors"
 	"regexp"
 	"runtime/debug"
-	"strings"
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
-	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
 )
 
 //go:embed r001.json
 var builtinSpec []byte
 
 var (
-	ErrInput      = errors.New("分析参数无效，当前仅支持就绪 SSH 输入和 R-001 v1")
-	ErrPermission = errors.New("当前角色无权创建分析任务")
-	ErrNotFound   = errors.New("任务、规则或告警不存在")
-	ErrConflict   = errors.New("幂等键已用于其他请求，或原任务尚未结束")
-	ErrQueueFull  = errors.New("分析队列已满，请稍后重试")
-	keySyntax     = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
+	ErrInput           = errors.New("分析参数无效，请选择就绪数据集及来源匹配的已发布规则版本")
+	ErrNoMatchingRules = errors.New("该数据集的来源没有匹配的已启用发布规则")
+	ErrEngineVersion   = errors.New("当前引擎不支持快照中的规则语义版本")
+	ErrPermission      = errors.New("当前角色无权创建分析任务")
+	ErrNotFound        = errors.New("任务、规则或告警不存在")
+	ErrConflict        = errors.New("幂等键已用于其他请求，或原任务尚未结束")
+	ErrQueueFull       = errors.New("分析队列已满，请稍后重试")
+	keySyntax          = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
 )
-
-type Snapshot struct {
-	DatasetID       string            `json:"dataset_id"`
-	DatasetDigest   string            `json:"dataset_digest"`
-	ParserVersion   string            `json:"parser_version"`
-	Rule            rule.Snapshot     `json:"rule"`
-	EngineBuild     string            `json:"engine_build"`
-	OrderingVersion string            `json:"ordering_version"`
-	Options         engine.RunOptions `json:"run_options"`
-}
 
 type Task struct {
 	ID              string          `json:"id"`
@@ -64,7 +54,6 @@ type Task struct {
 
 type Service struct {
 	db    *sql.DB
-	fixed rule.Snapshot
 	build string
 	wake  chan struct{}
 }
@@ -92,13 +81,14 @@ func NewService(ctx context.Context, db *sql.DB) (*Service, error) {
 	if modified {
 		build += "+dirty"
 	}
-	s := &Service{db: db, fixed: fixed, build: build, wake: make(chan struct{}, 1)}
+	s := &Service{db: db, build: build, wake: make(chan struct{}, 1)}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	insert, err := tx.ExecContext(ctx, `INSERT INTO rule_versions VALUES('R-001',1,?,?,?,?) ON CONFLICT(rule_id,version) DO NOTHING`, string(fixed.Spec), fixed.SpecHash, fixed.SemanticsVersion, time.Now().UnixMicro())
+	insert, err := tx.ExecContext(ctx, `INSERT INTO rule_versions(rule_id,version,spec_json,spec_hash,engine_semantics_version,created_at)
+		VALUES('R-001',1,?,?,?,?) ON CONFLICT(rule_id,version) DO NOTHING`, string(fixed.Spec), fixed.SpecHash, fixed.SemanticsVersion, time.Now().UnixMicro())
 	if err != nil {
 		return nil, err
 	}
@@ -140,24 +130,27 @@ func audit(ctx context.Context, tx *sql.Tx, actor, action, kind, id, requestID s
 	return err
 }
 
-func (s *Service) snapshot(d dataset.Dataset) Snapshot {
-	options := engine.DefaultOptions()
-	options.MaxEvents, options.MaxFindings, options.MaxEvidenceRefs = 100000, 2000, 20000
-	return Snapshot{DatasetID: d.ID, DatasetDigest: d.Digest, ParserVersion: d.ParserVersion, Rule: s.fixed, EngineBuild: s.build, OrderingVersion: "event-time-line-v1", Options: options}
-}
-
 // EnqueueReady 由数据集发布事务调用。意图和不可变输入共同提交，重试复用唯一意图。
 func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Dataset) error {
-	if d.Status != "ready" || !strings.HasPrefix(d.Format, "ssh_") {
+	if d.Status != "ready" {
 		return nil
 	}
-	snapshot := s.snapshot(d)
-	raw, err := json.Marshal(snapshot.Rule)
+	selected, err := selectRules(ctx, tx, d.Format, nil)
+	if err != nil || len(selected) == 0 {
+		return err
+	}
+	snapshot := s.snapshot(d, selected)
+	var identity any = selected
+	if len(selected) == 1 {
+		identity = selected[0]
+	}
+	raw, err := json.Marshal(identity)
 	if err != nil {
 		return err
 	}
 	var existing string
-	err = tx.QueryRowContext(ctx, `SELECT task_id FROM analysis_intents WHERE dataset_id=? AND rule_set_hash=?`, d.ID, hash(raw)).Scan(&existing)
+	ruleSetHash := hash(raw)
+	err = tx.QueryRowContext(ctx, `SELECT task_id FROM analysis_intents WHERE dataset_id=? AND rule_set_hash=?`, d.ID, ruleSetHash).Scan(&existing)
 	if err == nil {
 		return nil
 	}
@@ -168,7 +161,7 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO analysis_intents VALUES(?,?,?)`, d.ID, hash(raw), id)
+	_, err = tx.ExecContext(ctx, `INSERT INTO analysis_intents VALUES(?,?,?)`, d.ID, ruleSetHash, id)
 	if err == nil {
 		select {
 		case s.wake <- struct{}{}:
@@ -205,8 +198,8 @@ func (s *Service) enqueue(ctx context.Context, tx *sql.Tx, actor, origin, reques
 	return id, nil
 }
 
-func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, original string) (Task, error) {
-	if !keySyntax.MatchString(key) || (datasetID == "" && original == "") {
+func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, original string, refs ...RuleRef) (Task, error) {
+	if !keySyntax.MatchString(key) || (datasetID == "") == (original == "") || (original != "" && refs != nil) {
 		return Task{}, ErrInput
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -224,19 +217,25 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 	if role != "admin" && role != "analyst" {
 		return Task{}, ErrPermission
 	}
-	operation, requestValue := "analysis.create", datasetID
-	if original != "" {
-		operation, requestValue = "analysis.rerun", original
+	operation, requestHash := "analysis.rerun", hash([]byte(original))
+	if original == "" {
+		operation = "analysis.create"
+		requestHash, err = manualRequestHash(datasetID, refs)
+		if err != nil {
+			return Task{}, err
+		}
 	}
-	requestHash := hash([]byte(requestValue))
 	var previousHash, id string
 	err = tx.QueryRowContext(ctx, `SELECT request_hash,resource_id FROM idempotency_records WHERE actor_id=? AND operation=? AND key=?`, actor, operation, key).Scan(&previousHash, &id)
 	if err == nil {
 		if requestHash != previousHash {
-			return Task{}, ErrConflict
+			// v0.1 显式指定 R-001 v1 与省略规则共用仅含数据集的请求摘要。
+			legacyRules := refs == nil || (len(refs) == 1 && refs[0] == (RuleRef{"R-001", 1}))
+			if original != "" || previousHash != hash([]byte(datasetID)) || !legacyRules {
+				return Task{}, ErrConflict
+			}
 		}
-		task, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM analysis_tasks WHERE id=?`, id))
-		return task, err
+		return scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM analysis_tasks WHERE id=?`, id))
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Task{}, err
@@ -253,8 +252,10 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 			return Task{}, ErrConflict
 		}
 		snapshot, total, origin = previous.Snapshot, previous.TotalEvents, "rerun"
-		if snapshot.Rule.SemanticsVersion != rule.SemanticsVersion {
-			return Task{}, ErrConflict
+		for _, entry := range snapshot.selectedRules() {
+			if entry.SemanticsVersion != rule.SemanticsVersion {
+				return Task{}, ErrEngineVersion
+			}
 		}
 	} else {
 		var d dataset.Dataset
@@ -265,10 +266,17 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 		if err != nil {
 			return Task{}, err
 		}
-		if d.Status != "ready" || !strings.HasPrefix(d.Format, "ssh_") {
+		if d.Status != "ready" {
 			return Task{}, ErrInput
 		}
-		snapshot, total = s.snapshot(d), d.ValidLines
+		selected, err := selectRules(ctx, tx, d.Format, refs)
+		if err != nil {
+			return Task{}, err
+		}
+		if len(selected) == 0 {
+			return Task{}, ErrNoMatchingRules
+		}
+		snapshot, total = s.snapshot(d, selected), d.ValidLines
 	}
 	id, err = s.enqueue(ctx, tx, actor, origin, requestID, snapshot, total)
 	if err != nil {

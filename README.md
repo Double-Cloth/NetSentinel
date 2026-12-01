@@ -14,7 +14,7 @@ NetSentinel 面向实验室、小型服务器和教学环境。项目以授权 N
 | 过程模型 | 需求基线约束下的增量迭代，按 v0.1、v0.2、v0.3 形成三个可运行交付 |
 | 选型理由 | 检测正确性和日志格式存在早期风险，先用最小纵向业务验证，再增加规则能力与产品流程，每轮保留测试、评审与回顾证据 |
 | 成功标准 | 三类规则结果正确，重复分析幂等，三角色权限有效，完整业务可复现，课程资料与发布记录对应 |
-| 当前阶段 | v0.1.0 发布验收阶段，三角色登录、授权源定时采集、固定 R-001 后台分析、站内告警、证据与 Count 草稿可用 |
+| 当前阶段 | [v0.1.0 已发布](https://github.com/Double-Cloth/NetSentinel/releases/tag/v0.1.0)，当前推进 v0.2 规则治理 |
 
 ## 主流程修订计划
 
@@ -48,7 +48,7 @@ DESIGN.md               中文界面、视觉 token 与交互规范
 
 基础代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、HTTP 健康检查、请求标识，以及真实服务状态工作台。根目录规则约束后续实现，模块可通过现有 CI 独立检查。
 
-当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 已接入四格式补录、数据集与事件筛选、解析诊断和原文，工作台展示最近输入，见[Web 补录与证据查询](Documentation/Implementation/WP-06_Web补录与证据查询.md)。就绪 SSH 补录会自动运行固定 R-001 v1，admin/analyst 可手动复核或重跑，三角色可查询真实任务、告警及完整原文证据；工作台优先显示待处置告警，见[固定规则分析与告警](Documentation/Implementation/WP-08_固定规则分析与告警.md)。定时采集已接入同一分析链路。部署与恢复见[定时采集与发布验收](Documentation/Implementation/v0.1.0_定时采集与发布验收.md)。后续版本接入规则发布、跨批次窗口、人工处置及通知。
+当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 已接入四格式补录、数据集与事件筛选、解析诊断和原文，工作台展示最近输入，见[Web 补录与证据查询](Documentation/Implementation/WP-06_Web补录与证据查询.md)。首次部署默认启用内置 R-001 v1，新的就绪批次自动采用与日志来源匹配的启用规则，admin/analyst 可手动复核或重跑，三角色可查询真实任务、告警及完整原文证据；工作台优先显示待处置告警，见[固定规则分析与告警](Documentation/Implementation/WP-08_固定规则分析与告警.md)。定时采集已接入同一分析链路。部署与恢复见[定时采集与发布验收](Documentation/Implementation/v0.1.0_定时采集与发布验收.md)。三类规则的草稿、不可变发布、启停、历史差异和已有任务的兼容行为见[规则生命周期交付记录](Documentation/Implementation/WP-10_规则生命周期.md)。跨批次窗口、规则沙箱、人工处置和通知由后续工作包接入。
 
 ## 本地启动
 
@@ -92,8 +92,10 @@ npm run dev
 | `GET /api/v1/datasets/{id}/events` | 分页查询有序事件，支持时间、IP、用户名筛选 |
 | `GET /api/v1/datasets/{id}/lines` | 分页查看原行位置、分类与诊断 |
 | `GET /api/v1/datasets/{id}/lines/{line_no}` | 查询经大小与摘要校验的原始行 |
-| `GET /api/v1/rules` | 三角色读取固定发布版 R-001 v1 |
-| `POST /api/v1/rules/validate`、`PUT /api/v1/rules/{id}/draft` | admin/analyst 校验 Count，admin 按修订保存草稿 |
+| `GET /api/v1/rules` | 三角色读取最新发布版本，可按来源、规则类型与启用状态筛选 |
+| `POST /api/v1/rules/validate`、`PUT /api/v1/rules/{id}/draft` | admin/analyst 校验三类规则，admin 按修订保存草稿 |
+| `POST /api/v1/rules/{id}/publish`、`PATCH /api/v1/rules/{id}/enabled` | admin 按草稿修订与对象版本发布或启停，冲突返回 409 |
+| `GET /api/v1/rules/{id}/versions`、`GET /api/v1/rules/{id}/versions/{version}` | 三角色分页读取历史发布版本和指定配置 |
 | `GET /api/v1/log-sources`、`GET /api/v1/log-sources/{id}/attempts` | 三角色查看来源和采集历史 |
 | `POST /api/v1/log-sources`、`PATCH /api/v1/log-sources/{id}`、`POST /api/v1/log-sources/{id}/{test,retry}` | admin 创建和修改来源、提交连接测试或重试 |
 | `GET /api/v1/tasks`、`GET /api/v1/tasks/{id}` | 三角色查询真实任务、进度、快照与指标 |
