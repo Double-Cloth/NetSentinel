@@ -91,6 +91,18 @@ func TestCrossBatchCountReplayAndLegacyIdentity(t *testing.T) {
 	if err != nil || len(evidence.Items) != 5 || evidence.Items[0].Event.DatasetID != firstDataset || evidence.Items[4].Event.DatasetID != secondDataset {
 		t.Fatal(evidence, err)
 	}
+	lastPage, err := s.Evidence(ctx, alert.ID, Filter{Limit: 1, Offset: 4})
+	if err != nil || len(lastPage.Items) != 1 || lastPage.HasMore {
+		t.Fatal(lastPage, err)
+	}
+	trigger := lastPage.Items[0].Event
+	if trigger.ID != alert.Finding.TriggerEventID || trigger.Index != 5 || trigger.Index != alert.Finding.TriggerIndex {
+		t.Fatalf("末页证据事件 %s 的编号为 %d，告警触发编号为 %d", trigger.ID, trigger.Index, alert.Finding.TriggerIndex)
+	}
+	original, err := datasets.Events(ctx, secondDataset, dataset.Filter{Limit: 1})
+	if err != nil || len(original.Items) != 1 || original.Items[0].Index != 1 || original.Items[0].ID != trigger.ID || original.Items[0].RawRef != trigger.RawRef || trigger.DatasetID != secondDataset {
+		t.Fatal(original, trigger, err)
+	}
 	if _, err := store.DB.Exec(`UPDATE alerts SET status='false_positive',assignee_id='analyst',row_version=row_version+1 WHERE id=?`, alert.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -147,7 +147,8 @@ func (s *Service) Evidence(ctx context.Context, id string, f Filter) (auth.Page[
 	if !f.valid() {
 		return page, ErrInput
 	}
-	if _, err := s.Alert(ctx, id); err != nil {
+	alert, err := s.Alert(ctx, id)
+	if err != nil {
 		return page, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT ordinal,stage_id,event_json FROM alert_evidence ae JOIN events e ON e.id=ae.event_id WHERE ae.alert_id=? ORDER BY ordinal LIMIT ? OFFSET ?`, id, f.Limit+1, f.Offset)
@@ -168,6 +169,15 @@ func (s *Service) Evidence(ctx context.Context, id string, f Filter) (auth.Page[
 		if err := json.Unmarshal([]byte(raw), &evidence.Event); err != nil {
 			return page, err
 		}
+		if evidence.Ordinal < 1 || evidence.Ordinal > len(alert.Finding.Evidence) {
+			return page, errInconsistent
+		}
+		ref := alert.Finding.Evidence[evidence.Ordinal-1]
+		if ref.EventID != evidence.Event.ID {
+			return page, errInconsistent
+		}
+		// 告警使用运行快照中的事件编号，原文仍通过事件所属批次定位。
+		evidence.Event.Index = ref.EventIndex
 		page.Items = append(page.Items, evidence)
 	}
 	return page, rows.Err()
