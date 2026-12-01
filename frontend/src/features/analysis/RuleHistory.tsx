@@ -53,7 +53,7 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
         const link = path + '/' + entry.snapshot.version
         return <li key={entry.snapshot.version}><a href={link} aria-current={String(entry.snapshot.version) === version ? 'page' : undefined}
           onClick={event => onNavigate(event, link)}>v{entry.snapshot.version} · {entry.name}</a>
-          <span>{entry.published_by ?? '系统内置'} · {formatTime(entry.published_at_us)}</span></li>
+          <span>{entry.published_by_username ?? entry.published_by ?? '系统内置'} · {formatTime(entry.published_at_us)}</span></li>
       })}</ul>
         <Pagination offset={offset} count={history.data.items.length} hasMore={history.data.has_more} pageSize={history.data.limit} onPage={setOffset} /></>}
     </section>
