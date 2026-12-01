@@ -96,6 +96,8 @@ func failure(code string) *Failure {
 		phase, message = "parse", "日志单行超过 64 KiB 上限"
 	case "SOURCE_RESOURCE_LIMIT":
 		phase, message = "parse", "日志解析超过本次采集预算"
+	case "SOURCE_EVENT_TIME_REGRESSED":
+		phase, message = "parse", "新批次事件时间早于已发布事件，断点未推进，请核对来源时间顺序"
 	case "SOURCE_INTERRUPTED":
 		phase, message = "pull", "执行被中断，可从上次提交的断点重试"
 	case "SOURCE_QUEUE_FULL":
