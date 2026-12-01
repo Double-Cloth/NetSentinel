@@ -307,6 +307,9 @@ func (s *Service) process(ctx context.Context, j job) error {
 	if errors.Is(err, analysis.ErrEngineVersion) {
 		return problem("ENGINE_VERSION_UNAVAILABLE")
 	}
+	if errors.Is(err, analysis.ErrEventTimeRegressed) {
+		return problem("SOURCE_EVENT_TIME_REGRESSED")
+	}
 	var parseError *parser.Error
 	if errors.As(err, &parseError) {
 		if parseError.Code == "LINE_TOO_LONG" {

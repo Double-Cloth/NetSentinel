@@ -24,6 +24,18 @@ type Snapshot struct {
 	EngineBuild     string            `json:"engine_build"`
 	OrderingVersion string            `json:"ordering_version"`
 	Options         engine.RunOptions `json:"run_options"`
+	SourceScope     *SourceScope      `json:"source_scope,omitempty"`
+}
+
+// SourceScope 固定采集批次任务的来源代次和已发布字节前缀；旧快照不含此字段，继续按单批次回放。
+type SourceScope struct {
+	SourceID   string `json:"source_id"`
+	Generation string `json:"generation"`
+	EndOffset  int64  `json:"end_offset"`
+}
+
+func (s SourceScope) datasetID() string {
+	return "source-scope-v2:" + s.SourceID + ":" + s.Generation
 }
 
 // 单规则沿用旧快照布局，保留已排队任务、历史重跑和自动意图的摘要。

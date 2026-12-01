@@ -22,14 +22,15 @@ import (
 var builtinSpec []byte
 
 var (
-	ErrInput           = errors.New("分析参数无效，请选择就绪数据集及来源匹配的已发布规则版本")
-	ErrNoMatchingRules = errors.New("该数据集的来源没有匹配的已启用发布规则")
-	ErrEngineVersion   = errors.New("当前引擎不支持快照中的规则语义版本")
-	ErrPermission      = errors.New("当前角色无权创建分析任务")
-	ErrNotFound        = errors.New("任务、规则或告警不存在")
-	ErrConflict        = errors.New("幂等键已用于其他请求，或原任务尚未结束")
-	ErrQueueFull       = errors.New("分析队列已满，请稍后重试")
-	keySyntax          = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
+	ErrInput              = errors.New("分析参数无效，请选择就绪数据集及来源匹配的已发布规则版本")
+	ErrNoMatchingRules    = errors.New("该数据集的来源没有匹配的已启用发布规则")
+	ErrEngineVersion      = errors.New("当前引擎不支持快照中的规则语义版本")
+	ErrPermission         = errors.New("当前角色无权创建分析任务")
+	ErrNotFound           = errors.New("任务、规则或告警不存在")
+	ErrConflict           = errors.New("幂等键已用于其他请求，或原任务尚未结束")
+	ErrQueueFull          = errors.New("分析队列已满，请稍后重试")
+	ErrEventTimeRegressed = errors.New("新批次事件时间早于已发布来源事件")
+	keySyntax             = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
 )
 
 type Task struct {
@@ -135,11 +136,35 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 	if d.Status != "ready" {
 		return nil
 	}
+	total := d.ValidLines
+	var scope *SourceScope
+	if d.Batch != nil {
+		var previous, current sql.NullInt64
+		if err := tx.QueryRowContext(ctx, `SELECT MAX(e.event_time_us) FROM events e JOIN collection_batches b ON b.dataset_id=e.dataset_id
+			WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?`, d.Batch.SourceID, d.Batch.Generation, d.Batch.StartOffset).Scan(&previous); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT MIN(event_time_us) FROM events WHERE dataset_id=?`, d.ID).Scan(&current); err != nil {
+			return err
+		}
+		if previous.Valid && current.Valid && current.Int64 < previous.Int64 {
+			return ErrEventTimeRegressed
+		}
+		scope = &SourceScope{d.Batch.SourceID, d.Batch.Generation, d.Batch.EndOffset}
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM events e JOIN collection_batches b ON b.dataset_id=e.dataset_id
+			WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?`, d.Batch.SourceID, d.Batch.Generation, d.Batch.EndOffset).Scan(&total); err != nil {
+			return err
+		}
+	}
 	selected, err := selectRules(ctx, tx, d.Format, nil)
 	if err != nil || len(selected) == 0 {
 		return err
 	}
 	snapshot := s.snapshot(d, selected)
+	if scope != nil {
+		snapshot.SourceScope = scope
+		snapshot.OrderingVersion = "event-time-source-offset-v2"
+	}
 	var identity any = selected
 	if len(selected) == 1 {
 		identity = selected[0]
@@ -157,7 +182,7 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	id, err := s.enqueue(ctx, tx, "", "automatic", rand.Text(), snapshot, d.ValidLines)
+	id, err := s.enqueue(ctx, tx, "", "automatic", rand.Text(), snapshot, total)
 	if err != nil {
 		return err
 	}
@@ -269,6 +294,15 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 		if d.Status != "ready" {
 			return Task{}, ErrInput
 		}
+		var batch dataset.Batch
+		err = tx.QueryRowContext(ctx, `SELECT source_id,generation,end_offset FROM collection_batches WHERE dataset_id=?`, d.ID).
+			Scan(&batch.SourceID, &batch.Generation, &batch.EndOffset)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return Task{}, err
+		}
+		if err == nil {
+			d.Batch = &batch
+		}
 		selected, err := selectRules(ctx, tx, d.Format, refs)
 		if err != nil {
 			return Task{}, err
@@ -277,6 +311,14 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 			return Task{}, ErrNoMatchingRules
 		}
 		snapshot, total = s.snapshot(d, selected), d.ValidLines
+		if d.Batch != nil {
+			snapshot.SourceScope = &SourceScope{d.Batch.SourceID, d.Batch.Generation, d.Batch.EndOffset}
+			snapshot.OrderingVersion = "event-time-source-offset-v2"
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM events e JOIN collection_batches b ON b.dataset_id=e.dataset_id
+				WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?`, d.Batch.SourceID, d.Batch.Generation, d.Batch.EndOffset).Scan(&total); err != nil {
+				return Task{}, err
+			}
+		}
 	}
 	id, err = s.enqueue(ctx, tx, actor, origin, requestID, snapshot, total)
 	if err != nil {

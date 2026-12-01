@@ -136,6 +136,16 @@ func (s *Service) execute(ctx context.Context, task Task) (engine.RunStats, erro
 	if digest != task.Snapshot.DatasetDigest || parser != task.Snapshot.ParserVersion || status != "ready" || task.DatasetID != task.Snapshot.DatasetID {
 		return engine.RunStats{}, ErrInput
 	}
+	if scope := task.Snapshot.SourceScope; scope != nil {
+		var source, generation string
+		var end int64
+		if err := s.db.QueryRowContext(ctx, `SELECT source_id,generation,end_offset FROM collection_batches WHERE dataset_id=?`, task.DatasetID).Scan(&source, &generation, &end); err != nil {
+			return engine.RunStats{}, err
+		}
+		if source != scope.SourceID || generation != scope.Generation || end != scope.EndOffset || task.Snapshot.OrderingVersion != "event-time-source-offset-v2" {
+			return engine.RunStats{}, ErrInput
+		}
+	}
 	selected := task.Snapshot.selectedRules()
 	compiled := make([]rule.CompiledRule, 0, len(selected))
 	for _, entry := range selected {
@@ -145,7 +155,7 @@ func (s *Service) execute(ctx context.Context, task Task) (engine.RunStats, erro
 		}
 		compiled = append(compiled, c)
 	}
-	iterator := &storedIterator{service: s, task: task.ID, dataset: task.DatasetID}
+	iterator := &storedIterator{service: s, task: task.ID, dataset: task.DatasetID, scope: task.Snapshot.SourceScope}
 	stats, err := engine.Run(ctx, iterator, compiled, task.Snapshot.Options, &stagingSink{service: s, task: task.ID})
 	if err != nil {
 		return stats, err
@@ -160,9 +170,13 @@ func (s *Service) execute(ctx context.Context, task Task) (engine.RunStats, erro
 type storedIterator struct {
 	service       *Service
 	task, dataset string
+	scope         *SourceScope
 	batch         []event.Event
+	batchOffsets  []int64
 	position      int
 	lastIndex     int64
+	lastTime      int64
+	lastOffset    int64
 	processed     int
 }
 
@@ -171,16 +185,35 @@ func (i *storedIterator) Next(ctx context.Context) (event.Event, bool, error) {
 		if _, err := i.service.db.ExecContext(ctx, `UPDATE analysis_tasks SET phase='detecting',processed_events=? WHERE id=? AND status='running'`, i.processed, i.task); err != nil {
 			return event.Event{}, false, err
 		}
-		rows, err := i.service.db.QueryContext(ctx, `SELECT event_json FROM events WHERE dataset_id=? AND event_index>? ORDER BY event_index LIMIT 100`, i.dataset, i.lastIndex)
+		var rows *sql.Rows
+		var err error
+		if i.scope == nil {
+			rows, err = i.service.db.QueryContext(ctx, `SELECT event_json FROM events WHERE dataset_id=? AND event_index>? ORDER BY event_index LIMIT 100`, i.dataset, i.lastIndex)
+		} else {
+			rows, err = i.service.db.QueryContext(ctx, `SELECT e.event_json,b.start_offset+l.byte_offset FROM events e
+				JOIN collection_batches b ON b.dataset_id=e.dataset_id
+				JOIN raw_lines l ON l.file_id=e.file_id AND l.line_no=e.line_no
+				WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?
+				AND (?=0 OR (e.event_time_us,b.start_offset+l.byte_offset)>(?,?))
+				ORDER BY e.event_time_us,b.start_offset+l.byte_offset LIMIT 100`,
+				i.scope.SourceID, i.scope.Generation, i.scope.EndOffset, i.processed, i.lastTime, i.lastOffset)
+		}
 		if err != nil {
 			return event.Event{}, false, err
 		}
 		i.batch = nil
+		i.batchOffsets = nil
 		i.position = 0
 		for rows.Next() {
 			var raw string
 			var e event.Event
-			if err := rows.Scan(&raw); err != nil {
+			var offset int64
+			if i.scope == nil {
+				err = rows.Scan(&raw)
+			} else {
+				err = rows.Scan(&raw, &offset)
+			}
+			if err != nil {
 				rows.Close()
 				return e, false, err
 			}
@@ -188,7 +221,12 @@ func (i *storedIterator) Next(ctx context.Context) (event.Event, bool, error) {
 				rows.Close()
 				return e, false, err
 			}
+			if i.scope != nil {
+				e.DatasetID = i.scope.datasetID()
+				e.Index = int64(i.processed + len(i.batch) + 1)
+			}
 			i.batch = append(i.batch, e)
+			i.batchOffsets = append(i.batchOffsets, offset)
 		}
 		err = rows.Err()
 		rows.Close()
@@ -200,9 +238,12 @@ func (i *storedIterator) Next(ctx context.Context) (event.Event, bool, error) {
 		}
 	}
 	e := i.batch[i.position]
+	offset := i.batchOffsets[i.position]
 	i.position++
 	i.processed++
 	i.lastIndex = e.Index
+	i.lastTime = e.TimeUS
+	i.lastOffset = offset
 	return e, true, nil
 }
 
@@ -263,6 +304,19 @@ func (s *Service) publish(ctx context.Context, task Task, stats engine.RunStats)
 	}
 	newCount, reusedCount := 0, 0
 	for _, f := range findings {
+		if scope := task.Snapshot.SourceScope; scope != nil {
+			if f.DatasetID != scope.datasetID() {
+				return errInconsistent
+			}
+			var triggerDataset string
+			if err := tx.QueryRowContext(ctx, `SELECT dataset_id FROM events WHERE id=?`, f.TriggerEventID).Scan(&triggerDataset); err != nil {
+				return err
+			}
+			// 历史触发只用于重建检测状态，由拥有触发事件的批次发布告警。
+			if triggerDataset != task.DatasetID {
+				continue
+			}
+		}
 		var id, digest string
 		err := tx.QueryRowContext(ctx, `SELECT id,result_digest FROM alerts WHERE fingerprint=?`, f.Fingerprint).Scan(&id, &digest)
 		isNew := errors.Is(err, sql.ErrNoRows)
@@ -278,16 +332,27 @@ func (s *Service) publish(ctx context.Context, task Task, stats engine.RunStats)
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO alerts(id,fingerprint,result_digest,dataset_id,rule_id,rule_version,severity,trigger_time_us,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, f.Fingerprint, f.ResultDigest, f.DatasetID, f.RuleID, f.RuleVersion, f.Severity, f.TriggerTimeUS, string(raw), time.Now().UnixMicro()); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO alerts(id,fingerprint,result_digest,dataset_id,rule_id,rule_version,severity,trigger_time_us,payload_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, id, f.Fingerprint, f.ResultDigest, task.DatasetID, f.RuleID, f.RuleVersion, f.Severity, f.TriggerTimeUS, string(raw), time.Now().UnixMicro()); err != nil {
 				return err
 			}
 			for ordinal, e := range f.Evidence {
-				var datasetID string
-				if err := tx.QueryRowContext(ctx, `SELECT dataset_id FROM events WHERE id=?`, e.EventID).Scan(&datasetID); err != nil {
-					return err
-				}
-				if datasetID != task.DatasetID {
-					return errInconsistent
+				if scope := task.Snapshot.SourceScope; scope != nil {
+					var count int
+					if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM events e JOIN collection_batches b ON b.dataset_id=e.dataset_id
+						WHERE e.id=? AND b.source_id=? AND b.generation=? AND b.end_offset<=?`, e.EventID, scope.SourceID, scope.Generation, scope.EndOffset).Scan(&count); err != nil {
+						return err
+					}
+					if count != 1 {
+						return errInconsistent
+					}
+				} else {
+					var datasetID string
+					if err := tx.QueryRowContext(ctx, `SELECT dataset_id FROM events WHERE id=?`, e.EventID).Scan(&datasetID); err != nil {
+						return err
+					}
+					if datasetID != task.DatasetID {
+						return errInconsistent
+					}
 				}
 				if _, err := tx.ExecContext(ctx, `INSERT INTO alert_evidence VALUES(?,?,?,?)`, id, ordinal+1, e.EventID, e.StageID); err != nil {
 					return err

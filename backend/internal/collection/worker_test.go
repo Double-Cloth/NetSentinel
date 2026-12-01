@@ -221,6 +221,23 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 		t.Fatal(line, err)
 	}
 
+	// 晚到事件必须在同一发布事务内失败，来源断点与已发布批次均保持原状。
+	lateLine := []byte("2026-11-26T10:30:00+08:00 server-node-01 sshd[22002]: Failed password for user from 192.0.2.11 port 49102 ssh2\n")
+	writeTestFile(t, logfile, append(append([]byte(nil), full...), lateLine...))
+	now = now.Add(30 * time.Second)
+	late := run("scheduled")
+	if late.Status != "failed" || late.Error == nil || late.Error.Code != "SOURCE_EVENT_TIME_REGRESSED" || late.BatchID != nil {
+		t.Fatal(late)
+	}
+	current, err = service.Get(ctx, source.ID)
+	if err != nil || current.NextOffset != int64(len(full)) || current.Health != "failed" {
+		t.Fatal(current, err)
+	}
+	var batches int
+	if err := store.DB.QueryRow(`SELECT count(*) FROM collection_batches`).Scan(&batches); err != nil || batches != 2 {
+		t.Fatal(batches, err)
+	}
+
 	// 全异常按诊断批次前进，无额外分析意图。
 	withInvalid := append(append([]byte(nil), full...), []byte("invalid line\n")...)
 	writeTestFile(t, logfile, withInvalid)
