@@ -195,7 +195,17 @@ func (s *Service) Logout(ctx context.Context, user User, token, requestID string
 func sessionFor(user User, token string) Session {
 	mac := hmac.New(sha256.New, []byte(token))
 	mac.Write([]byte("csrf-v1"))
-	return Session{User: user, Permissions: []string{"auth.me", "auth.logout"}, CSRFToken: base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}
+	permissions := []string{"auth.me", "auth.logout"}
+	if user.Role.Valid() {
+		permissions = append(permissions, "datasets.read", "sources.read", "audit.read", "rules.read", "tasks.read", "alerts.read")
+	}
+	if user.Role == Admin {
+		permissions = append(permissions, "datasets.import", "users.manage", "sources.manage", "rules.draft", "rules.publish", "rules.enable")
+	}
+	if user.Role == Admin || user.Role == Analyst {
+		permissions = append(permissions, "tasks.create", "rules.validate")
+	}
+	return Session{User: user, Permissions: permissions, CSRFToken: base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}
 }
 
 func digest(token string) string {

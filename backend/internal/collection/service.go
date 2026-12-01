@@ -1,405 +1,424 @@
+// Package collection 负责部署授权日志源、持久调度和只读拉取。
 package collection
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
-	"sync"
+	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
-	"github.com/Double-Cloth/NetSentinel/engine/rule"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
 )
 
-const r001 = `{"schema_version":1,"rule_id":"R-001","name":"SSH 同账户多次认证失败","description":"同一来源在同一主机同一账户 300 秒内至少认证失败 5 次","source":"ssh","type":"count","severity":"medium","group_by":["source_host","src_ip","user.name"],"window_seconds":300,"where":{"all":[{"field":"kind","op":"eq","value":"ssh.auth_failed"}]},"threshold":5}`
+type problem string
+
+func (p problem) Error() string { return string(p) }
 
 var (
-	ErrNotFound = errors.New("对象不存在")
-	ErrConflict = errors.New("对象版本或状态冲突")
-	ErrInvalid  = errors.New("输入参数无效")
+	ErrNotFound    = errors.New("日志源或采集记录不存在")
+	ErrPermission  = errors.New("仅启用的管理员可管理日志源")
+	ErrVersion     = errors.New("来源配置已更新，请刷新后重试")
+	ErrBusy        = errors.New("此来源已有采集或连接测试，请等待结束")
+	ErrDisabled    = errors.New("请先启用日志源")
+	ErrBound       = errors.New("该授权条目已绑定来源")
+	ErrIdempotency = errors.New("此幂等键已用于另一请求")
 )
 
-type InputError struct {
-	Path    string
-	Message string
-}
+type InputError struct{ Path string }
 
-func (e *InputError) Error() string        { return e.Message }
-func (e *InputError) Is(target error) bool { return target == ErrInvalid }
+func (e *InputError) Error() string { return "日志源参数无效" }
 
-type Service struct {
-	db      *sql.DB
-	catalog Catalog
-	reader  Reader
-	dataDir string
-	rule    rule.CompiledRule
-	mu      sync.Mutex
-	ioMu    sync.Mutex
-}
-
-func NewService(db *sql.DB, catalog Catalog, reader Reader, dataDir string) (*Service, error) {
-	if reader == nil {
-		reader = SFTPReader{}
-	}
-	draft, err := rule.Compile(rule.Snapshot{Spec: json.RawMessage(r001), SemanticsVersion: rule.SemanticsVersion})
-	if err != nil {
-		return nil, err
-	}
-	compiled, err := rule.Compile(rule.Snapshot{Spec: json.RawMessage(r001), Version: 1, SpecHash: draft.Config().SpecHash, SemanticsVersion: rule.SemanticsVersion})
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Join(dataDir, "raw"), 0700); err != nil {
-		return nil, err
-	}
-	return &Service{db: db, catalog: catalog, reader: reader, dataDir: dataDir, rule: compiled}, nil
+type Input struct {
+	Name     string `json:"name"`
+	Format   string `json:"format"`
+	Year     int    `json:"year,omitempty"`
+	Timezone string `json:"timezone,omitempty"`
+	Interval int    `json:"interval_seconds"`
+	Enabled  bool   `json:"enabled"`
 }
 
 type Source struct {
-	ID              string `json:"id"`
-	CatalogID       string `json:"catalog_id"`
-	Name            string `json:"name"`
-	Format          string `json:"format"`
-	Year            int    `json:"year"`
-	Timezone        string `json:"timezone"`
-	IntervalSeconds int    `json:"interval_seconds"`
-	Enabled         bool   `json:"enabled"`
-	RowVersion      int    `json:"row_version"`
-	Generation      string `json:"generation"`
-	ByteOffset      int64  `json:"byte_offset"`
-	LineNo          int64  `json:"line_no"`
-	LastSuccessAt   *int64 `json:"last_success_at"`
-	LastError       string `json:"last_error"`
-	Backlog         bool   `json:"backlog"`
-	NextAt          int64  `json:"next_at"`
-	Health          string `json:"health"`
-	anchorHash      string
-	catalogHash     string
+	Input
+	ID                         string   `json:"id"`
+	Version                    int64    `json:"row_version"`
+	Health                     string   `json:"health"`
+	LastSuccess                *int64   `json:"last_success_at_us"`
+	NextAt                     *int64   `json:"next_collection_at_us"`
+	LastError                  *Failure `json:"last_error"`
+	NextOffset                 int64    `json:"next_offset"`
+	NextLine                   int64    `json:"next_line"`
+	Generation                 string   `json:"generation,omitempty"`
+	ref, binding, anchor, code string
+	backlogged                 bool
 }
 
-func scanSource(row interface{ Scan(...any) error }) (Source, error) {
+type Failure struct {
+	Code    string `json:"code"`
+	Phase   string `json:"phase"`
+	Message string `json:"message"`
+}
+
+func failure(code string) *Failure {
+	var phase, message string
+	switch code {
+	case "":
+		return nil
+	case "SOURCE_CONFIG_INVALID":
+		phase, message = "authorize", "部署授权条目缺失或已变更，请联系部署者"
+	case "SOURCE_CONFIG_CHANGED":
+		phase, message = "authorize", "来源配置已更新，本次执行未提交"
+	case "SOURCE_UNREACHABLE":
+		phase, message = "connect", "无法连接授权日志源"
+	case "SOURCE_HOST_KEY_MISMATCH":
+		phase, message = "connect", "主机公钥与部署固定的公钥不一致"
+	case "SOURCE_AUTH_FAILED":
+		phase, message = "connect", "只读账号验证失败"
+	case "SOURCE_TIMEOUT":
+		phase, message = "pull", "读取超时，请检查来源后重试"
+	case "SOURCE_PATH_DENIED":
+		phase, message = "pull", "授权路径拒绝访问或包含非普通文件"
+	case "SOURCE_FILE_UNAVAILABLE":
+		phase, message = "pull", "授权文件不可读或已消失"
+	case "SOURCE_GENERATION_INVALID":
+		phase, message = "pull", "文件代次标识无效"
+	case "SOURCE_GENERATION_CHANGED":
+		phase, message = "pull", "文件代次已变化，请按部署说明恢复或新建来源"
+	case "SOURCE_CURSOR_MISMATCH":
+		phase, message = "pull", "文件已截断或断点内容不匹配"
+	case "SOURCE_LINE_TOO_LONG":
+		phase, message = "parse", "日志单行超过 64 KiB 上限"
+	case "SOURCE_RESOURCE_LIMIT":
+		phase, message = "parse", "日志解析超过本次采集预算"
+	case "SOURCE_INTERRUPTED":
+		phase, message = "pull", "执行被中断，可从上次提交的断点重试"
+	case "SOURCE_QUEUE_FULL":
+		phase, message = "commit", "分析队列已满，本次批次未提交"
+	case "RULE_LIMIT_EXCEEDED":
+		phase, message = "commit", "此来源启用的规则超过单次分析上限，请管理员调整后重试"
+	case "ENGINE_VERSION_UNAVAILABLE":
+		phase, message = "commit", "当前引擎不支持选中的规则语义版本，请检查发布版本后重试"
+	default:
+		phase, message = "commit", "批次或断点保存失败，请重试"
+	}
+	return &Failure{code, phase, message}
+}
+
+func validName(name string) bool {
+	return name == strings.TrimSpace(name) && name != "" && len(name) <= 128 && utf8.ValidString(name) && strings.IndexFunc(name, unicode.IsControl) == -1
+}
+
+func (input Input) validate() error {
+	if !validName(input.Name) {
+		return &InputError{"/name"}
+	}
+	if input.Interval < 30 || input.Interval > 3600 {
+		return &InputError{"/interval_seconds"}
+	}
+	var p *parser.Error
+	if err := parser.ValidateSource(input.Format, input.Name, input.Year, input.Timezone); errors.As(err, &p) {
+		return &InputError{p.Pointer}
+	}
+	return nil
+}
+
+type Service struct {
+	db       *sql.DB
+	datasets *dataset.Service
+	entries  map[string]entry
+	dial     func(context.Context, entry) (remoteReader, error)
+	now      func() time.Time
+	wake     chan struct{}
+}
+
+func NewService(db *sql.DB, datasets *dataset.Service, directory string) (*Service, error) {
+	entries, err := loadEntries(directory)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{db: db, datasets: datasets, entries: entries, dial: dialRemote, now: time.Now, wake: make(chan struct{}, 2)}, nil
+}
+
+type Option struct {
+	Ref   string `json:"source_ref"`
+	Label string `json:"label"`
+}
+
+func (s *Service) Options() []Option {
+	options := make([]Option, 0, len(s.entries))
+	for _, entry := range s.entries {
+		options = append(options, Option{entry.Ref, entry.Label})
+	}
+	slices.SortFunc(options, func(a, b Option) int { return strings.Compare(a.Ref, b.Ref) })
+	return options
+}
+
+const sourceColumns = `id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,
+	last_success_at,next_at,last_error,backlogged,file_generation,next_offset,next_line,anchor_hash`
+
+type scanner interface{ Scan(...any) error }
+
+func scanSource(row scanner, now int64) (Source, error) {
 	var s Source
-	var enabled int
-	var backlog int
-	var last sql.NullInt64
-	err := row.Scan(&s.ID, &s.CatalogID, &s.catalogHash, &s.Name, &s.Format, &s.Year, &s.Timezone, &s.IntervalSeconds,
-		&enabled, &s.RowVersion, &s.Generation, &s.ByteOffset, &s.LineNo, &s.anchorHash, &last, &s.LastError, &backlog, &s.NextAt)
+	err := row.Scan(&s.ID, &s.ref, &s.binding, &s.Name, &s.Format, &s.Year, &s.Timezone, &s.Interval, &s.Enabled, &s.Version,
+		&s.LastSuccess, &s.NextAt, &s.code, &s.backlogged, &s.Generation, &s.NextOffset, &s.NextLine, &s.anchor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, ErrNotFound
+	}
 	if err != nil {
 		return s, err
 	}
-	s.Enabled = enabled == 1
-	s.Backlog = backlog == 1
-	if last.Valid {
-		s.LastSuccessAt = &last.Int64
-	}
-	s.Health = "never_collected"
-	if !s.Enabled {
+	s.LastError = failure(s.code)
+	switch {
+	case !s.Enabled:
 		s.Health = "disabled"
-	} else if s.LastError != "" {
+	case s.LastError != nil:
 		s.Health = "failed"
-	} else if s.Backlog {
-		s.Health = "backlog"
-	} else if last.Valid {
-		s.Health = "ready"
-		if time.Now().UTC().UnixMicro() > s.NextAt+int64(s.IntervalSeconds)*1000000 {
-			s.Health = "stale"
-		}
+	case s.backlogged || (s.NextAt != nil && now > *s.NextAt+int64(time.Duration(s.Interval)*time.Second/time.Microsecond)):
+		s.Health = "backlogged"
+	case s.LastSuccess == nil:
+		s.Health = "uncollected"
+	default:
+		s.Health = "healthy"
 	}
 	return s, nil
 }
 
-const sourceColumns = `id, catalog_id, catalog_hash, name, format, year, timezone, interval_seconds, enabled, row_version, generation, byte_offset, line_no, anchor_hash, last_success_at, last_error, backlog, next_at`
+func (s *Service) Get(ctx context.Context, id string) (Source, error) {
+	return scanSource(s.db.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), s.now().UnixMicro())
+}
 
-func (s *Service) Sources(ctx context.Context) ([]Source, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sourceColumns+` FROM log_sources ORDER BY created_at, id`)
+func (s *Service) List(ctx context.Context, limit, offset int) (dataset.Page[Source], error) {
+	page := dataset.Page[Source]{Items: []Source{}, Limit: limit, Offset: offset}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sourceColumns+` FROM log_sources ORDER BY name,id LIMIT ? OFFSET ?`, limit+1, offset)
 	if err != nil {
-		return nil, err
+		return page, err
 	}
 	defer rows.Close()
-	result := []Source{}
+	now := s.now().UnixMicro()
 	for rows.Next() {
-		item, err := scanSource(rows)
+		if len(page.Items) == limit {
+			page.HasMore = true
+			break
+		}
+		source, err := scanSource(rows, now)
 		if err != nil {
-			return nil, err
+			return page, err
 		}
-		result = append(result, item)
+		page.Items = append(page.Items, source)
 	}
-	return result, rows.Err()
+	return page, rows.Err()
 }
 
-func (s *Service) Source(ctx context.Context, id string) (Source, error) {
-	item, err := scanSource(s.db.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id))
-	if err == sql.ErrNoRows {
-		return item, ErrNotFound
-	}
-	return item, err
-}
-
-type SourceInput struct {
-	CatalogID       string `json:"source_ref"`
-	IntervalSeconds int    `json:"interval_seconds"`
-	Year            int    `json:"year"`
-	Timezone        string `json:"timezone"`
-	Enabled         bool   `json:"enabled"`
-	RowVersion      int    `json:"row_version"`
-}
-
-func (s *Service) CatalogItems() []map[string]string {
-	result := []map[string]string{}
-	for _, e := range s.catalog.entries {
-		result = append(result, map[string]string{"id": e.ID, "name": e.Name, "format": e.Format})
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i]["id"] < result[j]["id"] })
-	return result
-}
-
-func (s *Service) validateInput(input SourceInput) (CatalogEntry, error) {
-	entry, ok := s.catalog.Get(input.CatalogID)
-	if !ok {
-		return entry, &InputError{Path: "/source_ref", Message: "来源不在部署授权目录中"}
-	}
-	if input.IntervalSeconds < 30 || input.IntervalSeconds > 3600 {
-		return entry, &InputError{Path: "/interval_seconds", Message: "采集周期须为 30—3600 秒"}
-	}
-	if entry.Format == "ssh-rfc3164" {
-		if input.Year < 1 || input.Year > 9999 {
-			return entry, &InputError{Path: "/year", Message: "请输入四位日志年份"}
+func (s *Service) Create(ctx context.Context, ref string, input Input, actor, requestID, key string) (Source, error) {
+	identity := struct {
+		Ref   string
+		Input Input
+	}{ref, input}
+	result, err := accept(ctx, s.db, actor, "create", key, identity, func(tx *sql.Tx) (Source, error) {
+		entry, ok := s.entries[ref]
+		if !ok {
+			return Source{}, &InputError{"/source_ref"}
 		}
-		if input.Timezone == "" {
-			return entry, &InputError{Path: "/timezone", Message: "请输入 IANA 时区"}
+		if err := input.validate(); err != nil {
+			return Source{}, err
 		}
-		if _, err := time.LoadLocation(input.Timezone); err != nil {
-			return entry, &InputError{Path: "/timezone", Message: "时区无效"}
+		now := s.now().UnixMicro()
+		var due *int64
+		if input.Enabled {
+			due = &now
 		}
-	} else if input.Year != 0 || input.Timezone != "" {
-		return entry, &InputError{Path: "/year", Message: "当前格式从原文读取年份与时区"}
+		id := rand.Text()
+		created, err := tx.ExecContext(ctx, `INSERT INTO log_sources(id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,next_at)
+			VALUES(?,?,?,?,?,?,?,?,?,1,?) ON CONFLICT(source_ref) DO NOTHING`, id, ref, entry.binding, input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due)
+		if err != nil {
+			return Source{}, err
+		}
+		n, err := created.RowsAffected()
+		if err != nil {
+			return Source{}, err
+		}
+		if n != 1 {
+			return Source{}, ErrBound
+		}
+		if err := audit(ctx, tx, actor, requestID, "source.create", id, "success", map[string]any{"row_version": 1, "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
+			return Source{}, err
+		}
+		return scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
+	})
+	if err == nil {
+		s.notify()
 	}
-	return entry, nil
+	return result, err
 }
 
-func (s *Service) CreateSource(ctx context.Context, input SourceInput, actor, requestID string) (Source, error) {
-	entry, err := s.validateInput(input)
-	if err != nil {
+func (s *Service) Update(ctx context.Context, id string, input Input, version int64, actor, requestID string) (Source, error) {
+	if version < 1 {
+		return Source{}, &InputError{"/row_version"}
+	}
+	if err := input.validate(); err != nil {
 		return Source{}, err
 	}
-	id, now := randomID(), time.Now().UTC().UnixMicro()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Source{}, err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO log_sources(id,catalog_id,catalog_hash,name,format,year,timezone,interval_seconds,enabled,next_at,created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, id, entry.ID, entryDigest(entry), entry.Name, entry.Format, input.Year, input.Timezone, input.IntervalSeconds, boolInt(input.Enabled), now, now)
-	if err != nil {
-		return Source{}, ErrConflict
+	if err := requireAdmin(ctx, tx, actor); err != nil {
+		return Source{}, err
 	}
-	if err := audit(ctx, tx, actor, "source.create", "log_source", id, requestID, now); err != nil {
+	now := s.now().UnixMicro()
+	current, err := scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
+	if err != nil {
+		return Source{}, err
+	}
+	if current.Version != version {
+		return Source{}, ErrVersion
+	}
+	due := current.NextAt
+	if !input.Enabled {
+		due = nil
+	} else if due == nil || current.Interval != input.Interval {
+		due = &now
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE log_sources SET name=?,format=?,year=?,timezone=?,interval_seconds=?,enabled=?,row_version=row_version+1,next_at=? WHERE id=?`,
+		input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due, id); err != nil {
+		return Source{}, err
+	}
+	if err := audit(ctx, tx, actor, requestID, "source.update", id, "success", map[string]any{"row_version": version + 1, "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
+		return Source{}, err
+	}
+	updated, err := scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
+	if err != nil {
 		return Source{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Source{}, err
 	}
-	return s.Source(ctx, id)
+	s.notify()
+	return updated, nil
 }
 
-func (s *Service) UpdateSource(ctx context.Context, id string, input SourceInput, actor, requestID string) (Source, error) {
-	current, err := s.Source(ctx, id)
+type Accepted struct {
+	ID string `json:"attempt_id"`
+}
+
+func (s *Service) Submit(ctx context.Context, id, kind string, version int64, actor, requestID, key string) (Accepted, error) {
+	result, err := accept(ctx, s.db, actor, kind+"/"+id, key, version, func(tx *sql.Tx) (Accepted, error) {
+		if version < 1 {
+			return Accepted{}, &InputError{"/row_version"}
+		}
+		now := s.now().UnixMicro()
+		source, err := scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
+		if err != nil {
+			return Accepted{}, err
+		}
+		if source.Version != version {
+			return Accepted{}, ErrVersion
+		}
+		if kind == "retry" && !source.Enabled {
+			return Accepted{}, ErrDisabled
+		}
+		attemptID := rand.Text()
+		insert, err := tx.ExecContext(ctx, `INSERT INTO collection_attempts(id,source_id,source_version,kind,status,actor_id,request_id,created_at)
+			VALUES(?,?,?,?,'queued',?,?,?) ON CONFLICT DO NOTHING`, attemptID, id, version, kind, actor, requestID, now)
+		if err != nil {
+			return Accepted{}, err
+		}
+		n, err := insert.RowsAffected()
+		if err != nil {
+			return Accepted{}, err
+		}
+		if n != 1 {
+			return Accepted{}, ErrBusy
+		}
+		err = audit(ctx, tx, actor, requestID, "source."+kind, id, "success", map[string]any{"attempt_id": attemptID, "row_version": version})
+		return Accepted{attemptID}, err
+	})
+	if err == nil {
+		s.notify()
+	}
+	return result, err
+}
+
+func accept[T any](ctx context.Context, db *sql.DB, actor, operation, key string, input any, perform func(*sql.Tx) (T, error)) (T, error) {
+	var output T
+	if len(key) < 8 || !referenceSyntax.MatchString(key) {
+		return output, &InputError{"/idempotency_key"}
+	}
+	raw, err := json.Marshal(input)
 	if err != nil {
-		return Source{}, err
+		return output, err
 	}
-	if current.CatalogID != input.CatalogID || input.RowVersion != current.RowVersion {
-		return Source{}, ErrConflict
-	}
-	entry, err := s.validateInput(input)
+	requestHash := digest(raw)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return Source{}, err
-	}
-	if current.catalogHash != entryDigest(entry) && current.ByteOffset > 0 {
-		return Source{}, ErrConflict
-	}
-	now := time.Now().UTC().UnixMicro()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Source{}, err
+		return output, err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `UPDATE log_sources SET catalog_hash=?,year=?,timezone=?,interval_seconds=?,enabled=?,row_version=row_version+1,next_at=? WHERE id=? AND row_version=?`,
-		entryDigest(entry), input.Year, input.Timezone, input.IntervalSeconds, boolInt(input.Enabled), now, id, input.RowVersion)
+	if err := requireAdmin(ctx, tx, actor); err != nil {
+		return output, err
+	}
+	var oldHash, oldResponse string
+	err = tx.QueryRowContext(ctx, `SELECT request_hash,response_json FROM collection_requests WHERE actor_id=? AND operation=? AND request_key=?`, actor, operation, key).Scan(&oldHash, &oldResponse)
+	if err == nil {
+		if oldHash != requestHash {
+			return output, ErrIdempotency
+		}
+		err = json.Unmarshal([]byte(oldResponse), &output)
+		return output, err
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return output, err
+	}
+	output, err = perform(tx)
 	if err != nil {
-		return Source{}, err
+		return output, err
 	}
-	count, _ := result.RowsAffected()
-	if count != 1 {
-		return Source{}, ErrConflict
+	response, err := json.Marshal(output)
+	if err != nil {
+		return output, err
 	}
-	if err := audit(ctx, tx, actor, "source.update", "log_source", id, requestID, now); err != nil {
-		return Source{}, err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO collection_requests VALUES(?,?,?,?,?)`, actor, operation, key, requestHash, string(response)); err != nil {
+		return output, err
 	}
-	if err := tx.Commit(); err != nil {
-		return Source{}, err
-	}
-	return s.Source(ctx, id)
+	return output, tx.Commit()
 }
 
-func (s *Service) Retry(ctx context.Context, id, actor, requestID string) (string, error) {
-	source, err := s.Source(ctx, id)
-	if err != nil {
-		return "", err
+func requireAdmin(ctx context.Context, tx *sql.Tx, id string) error {
+	var allowed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND enabled=1)`, id).Scan(&allowed); err != nil {
+		return err
 	}
-	if !source.Enabled {
-		return "", ErrConflict
+	if !allowed {
+		return ErrPermission
 	}
-	idAttempt, now := randomID(), time.Now().UTC().UnixMicro()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", err
-	}
-	defer tx.Rollback()
-	var active int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM collection_attempts WHERE source_id=? AND status IN ('queued','running')`, id).Scan(&active); err != nil {
-		return "", err
-	}
-	if active > 0 {
-		return "", ErrConflict
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO collection_attempts(id,source_id,kind,status,created_at) VALUES(?,?,'retry','queued',?)`, idAttempt, id, now); err != nil {
-		return "", err
-	}
-	if err := audit(ctx, tx, actor, "source.retry", "log_source", id, requestID, now); err != nil {
-		return "", err
-	}
-	return idAttempt, tx.Commit()
+	return nil
 }
 
-func (s *Service) Recover(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE log_sources SET last_error='服务重启中断了上次采集',next_at=? WHERE EXISTS
-		(SELECT 1 FROM collection_attempts WHERE source_id=log_sources.id AND status='running')`, time.Now().UTC().UnixMicro())
+func audit(ctx context.Context, tx *sql.Tx, actor, requestID, action, id, result string, change any) error {
+	var actorID *string
+	if actor != "" {
+		actorID = &actor
+	}
+	raw, err := json.Marshal(change)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE collection_attempts SET status='failed', phase='recovery', error_code='WORKER_INTERRUPTED', error_message='服务重启中断采集', finished_at=? WHERE status='running'`, time.Now().UTC().UnixMicro())
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx, `UPDATE analysis_tasks SET status='queued', error_code='',error_message='' WHERE status='running'`)
-	if err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(filepath.Join(s.dataDir, "raw"))
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".log" {
-			continue
-		}
-		relative := "raw/" + entry.Name()
-		var count int
-		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM raw_batches WHERE raw_path=?`, relative).Scan(&count); err != nil {
-			return err
-		}
-		if count == 0 {
-			if err := os.Remove(filepath.Join(s.dataDir, relative)); err != nil {
-				return err
-			}
-		}
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT raw_path,end_offset-start_offset,raw_hash FROM raw_batches`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var relative string
-		var size int64
-		var expectedHash string
-		if err := rows.Scan(&relative, &size, &expectedHash); err != nil {
-			return err
-		}
-		if filepath.Dir(relative) != "raw" {
-			return errors.New("原文对象路径无效")
-		}
-		full := filepath.Join(s.dataDir, relative)
-		info, err := os.Stat(full)
-		if err != nil || !info.Mode().IsRegular() || info.Size() != size {
-			return errors.New("已发布原文对象缺失或长度不符")
-		}
-		raw, err := os.ReadFile(full)
-		if err != nil || hash(raw) != expectedHash {
-			return errors.New("已发布原文对象内容校验失败")
-		}
-	}
-	return rows.Err()
-}
-
-func (s *Service) Start(ctx context.Context) {
-	go func() {
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			if err := s.RunOnce(ctx); err != nil && ctx.Err() == nil {
-				fmt.Fprintf(os.Stderr, "采集调度失败: %v\n", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-}
-
-func (s *Service) RunOnce(ctx context.Context) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM log_sources WHERE enabled=1 AND (next_at<=? OR EXISTS
-		(SELECT 1 FROM collection_attempts WHERE source_id=log_sources.id AND status='queued')) ORDER BY next_at,id LIMIT 2`, time.Now().UTC().UnixMicro())
-	if err != nil {
-		return err
-	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		_ = s.Collect(ctx, id)
-	}
-	return s.RunQueuedTasks(ctx)
-}
-
-func boolInt(value bool) int {
-	if value {
-		return 1
-	}
-	return 0
-}
-
-func audit(ctx context.Context, tx *sql.Tx, actor, action, objectType, objectID, requestID string, now int64) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
-		VALUES(?,?,?,?,?,?,'{}','success',?)`, randomID(), nullActor(actor), action, objectType, objectID, requestID, now)
+	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+		VALUES(?,?,?,'log_source',?,?,?,?,?)`, rand.Text(), actorID, action, id, requestID, string(raw), result, time.Now().UnixMicro())
 	return err
 }
 
-func nullActor(actor string) any {
-	if actor == "" {
-		return nil
+func (s *Service) notify() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
 	}
-	return actor
 }

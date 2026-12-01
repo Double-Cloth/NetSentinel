@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { App } from '../../app/App'
 import { ApiError } from '../../shared/api/client'
 import { requestSession, type Session } from '../../shared/api/session'
+import { sessionExpired, sessionCheck } from '../../shared/api/business'
 
 type AuthState =
   | { phase: 'loading' | 'anonymous' }
@@ -13,6 +14,14 @@ export function AuthGate() {
   const [attempt, setAttempt] = useState(0)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const expired = () => { setState({ phase: 'anonymous' }); setError('会话已失效，请重新登录。') }
+    const check = () => setAttempt(value => value + 1)
+    window.addEventListener(sessionExpired, expired)
+    window.addEventListener(sessionCheck, check)
+    return () => { window.removeEventListener(sessionExpired, expired); window.removeEventListener(sessionCheck, check) }
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()

@@ -1,0 +1,438 @@
+package collection
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+)
+
+func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	store, err := repository.Open(ctx, filepath.Join(dir, "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at) VALUES('admin','admin','synthetic','admin',0)`); err != nil {
+		t.Fatal(err)
+	}
+	analyses, err := analysis.NewService(ctx, store.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datasets, err := dataset.NewService(store.DB, dir, analyses.EnqueueReady)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logfile := filepath.Join(dir, "ssh.log")
+	generation := filepath.Join(dir, "generation")
+	writeTestFile(t, logfile, nil)
+	writeTestFile(t, generation, []byte("synthetic-1\n"))
+	config := syntheticSFTP(t, dir, logfile, generation)
+	service, err := NewService(store.DB, datasets, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	service.now = func() time.Time { return now }
+	input := Input{Name: "server-node-01", Format: "ssh_rfc3339", Interval: 30, Enabled: false}
+	source, err := service.Create(ctx, config.Ref, input, "admin", "create", "create-test-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := service.Create(ctx, config.Ref, input, "admin", "replay", "create-test-1")
+	if err != nil || replayed.ID != source.ID {
+		t.Fatalf("创建幂等失败: %+v %v", replayed, err)
+	}
+	if _, err := service.Create(ctx, config.Ref, input, "admin", "second", "create-test-2"); !errors.Is(err, ErrBound) {
+		t.Fatal(err)
+	}
+	if _, err := service.Submit(ctx, source.ID, "retry", source.Version, "admin", "disabled", "retry-test-1"); !errors.Is(err, ErrDisabled) {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../../testdata/logs/ssh_r001_hit.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, logfile, raw)
+	preview, err := service.Submit(ctx, source.ID, "test", source.Version, "admin", "test", "preview-test-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	retryPreview, err := service.Submit(ctx, source.ID, "test", source.Version, "admin", "retry", "preview-test-1")
+	if err != nil || retryPreview.ID != preview.ID {
+		t.Fatal(retryPreview, err)
+	}
+	if _, err := service.Submit(ctx, source.ID, "test", source.Version, "admin", "conflict", "preview-test-2"); !errors.Is(err, ErrBusy) {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	run := func(wanted string) Attempt {
+		t.Helper()
+		j, err := service.claim(ctx)
+		if err != nil || j.Attempt.Kind != wanted {
+			t.Fatalf("领取 %s: %+v %v", wanted, j.Attempt, err)
+		}
+		service.execute(ctx, j, logger)
+		a, err := service.Attempt(ctx, source.ID, j.Attempt.ID, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	if a := run("test"); a.Status != "succeeded" || len(a.Preview) != 5 || a.Consumed != 0 || a.ID != preview.ID {
+		t.Fatalf("预览异常: %+v", a)
+	}
+	readonly, err := service.Attempt(ctx, source.ID, preview.ID, false)
+	if err != nil || readonly.Preview != nil {
+		t.Fatal("预览泄露给只读角色", err)
+	}
+	current, err := service.Get(ctx, source.ID)
+	if err != nil || current.LastSuccess != nil || current.NextOffset != 0 {
+		t.Fatal(current, err)
+	}
+
+	input.Enabled = true
+	source, err = service.Update(ctx, source.ID, input, source.Version, "admin", "enable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Update(ctx, source.ID, input, 1, "admin", "stale"); !errors.Is(err, ErrVersion) {
+		t.Fatal(err)
+	}
+	// 启用采集后再发布，下一次调度应冻结此时的最新版本。
+	spec, err := os.ReadFile("../../../engine/testdata/rules/R-001.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := analyses.SaveDraft(ctx, "R-001", 0, spec, "admin", "save-rule")
+	if err != nil {
+		t.Fatal(err)
+	}
+	published, err := analyses.Publish(ctx, "R-001", draft.Revision, draft.RowVersion, "admin", "publish-rule")
+	if err != nil || published.Snapshot.Version != 2 {
+		t.Fatal(published, err)
+	}
+	first := run("scheduled")
+	if first.Status != "succeeded" || first.Valid != 5 || first.BatchID == nil {
+		t.Fatalf("首次调度失败: %+v code=%+v", first, first.Error)
+	}
+
+	runContext, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); analyses.Run(runContext, logger) }()
+	defer func() { cancel(); <-done }()
+	limit := time.Now().Add(4 * time.Second)
+	for {
+		alerts, err := analyses.Alerts(ctx, analysis.Filter{Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(alerts.Items) == 1 {
+			if alerts.Items[0].Finding.RuleVersion != 2 {
+				t.Fatal("实际采集批次未使用调度时的发布版", alerts.Items[0])
+			}
+			evidence, err := analyses.Evidence(ctx, alerts.Items[0].ID, analysis.Filter{Limit: 10})
+			if err != nil || len(evidence.Items) != 5 {
+				t.Fatal(evidence, err)
+			}
+			for i := range evidence.Items {
+				line, err := datasets.RawLine(ctx, *first.BatchID, int64(i+1))
+				if err != nil || !bytes.Contains([]byte(line.Text), []byte("Failed password")) {
+					t.Fatal(line, err)
+				}
+			}
+			break
+		}
+		if time.Now().After(limit) {
+			t.Fatal("自动任务未发布站内告警")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	now = now.Add(30 * time.Second)
+	empty := run("scheduled")
+	if empty.Status != "succeeded" || empty.BatchID != nil || empty.Consumed != 0 {
+		t.Fatal(empty)
+	}
+
+	// 未换行保留断点，之后一次消费完整行并定位绝对位置。
+	extra := []byte("2026-11-26T11:00:00+08:00 server-node-01 sshd[22001]: Failed password for user from 192.0.2.11 port 49101 ssh2")
+	writeTestFile(t, logfile, append(append([]byte(nil), raw...), extra...))
+	now = now.Add(30 * time.Second)
+	if a := run("scheduled"); a.Consumed != 0 || a.BatchID != nil || a.Status != "succeeded" {
+		t.Fatal(a)
+	}
+	full := append(append(append([]byte(nil), raw...), extra...), '\n')
+	writeTestFile(t, logfile, full)
+
+	// 在自动任务意图写入时失败，数据集、原文引用和断点一起回滚。
+	if _, err := store.DB.Exec(`CREATE TRIGGER test_abort BEFORE INSERT ON analysis_intents BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END`); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(30 * time.Second)
+	failed := run("scheduled")
+	if failed.Status != "failed" || failed.Error.Code != "SOURCE_COMMIT_FAILED" || failed.BatchID != nil {
+		t.Fatal(failed)
+	}
+	current, err = service.Get(ctx, source.ID)
+	if err != nil || current.NextOffset != int64(len(raw)) || current.Health != "failed" {
+		t.Fatal(current, err)
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "raw"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER test_abort"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Submit(ctx, source.ID, "retry", source.Version, "admin", "recover", "retry-test-2"); err != nil {
+		t.Fatal(err)
+	}
+	resumed := run("retry")
+	if resumed.Status != "succeeded" || resumed.Valid != 1 || resumed.BatchID == nil {
+		t.Fatal(resumed)
+	}
+	line, err := datasets.RawLine(ctx, *resumed.BatchID, 6)
+	if err != nil || line.ByteOffset != int64(len(raw)) || line.Text != string(extra)+"\n" {
+		t.Fatal(line, err)
+	}
+
+	// 全异常按诊断批次前进，无额外分析意图。
+	withInvalid := append(append([]byte(nil), full...), []byte("invalid line\n")...)
+	writeTestFile(t, logfile, withInvalid)
+	now = now.Add(30 * time.Second)
+	invalid := run("scheduled")
+	if invalid.Status != "succeeded" || invalid.Invalid != 1 || invalid.BatchID == nil {
+		t.Fatal(invalid)
+	}
+	var intents int
+	if err := store.DB.QueryRow("SELECT count(*) FROM analysis_intents").Scan(&intents); err != nil || intents != 2 {
+		t.Fatal(intents, err)
+	}
+
+	writeTestFile(t, generation, []byte("synthetic-2\n"))
+	now = now.Add(30 * time.Second)
+	if a := run("scheduled"); a.Error == nil || a.Error.Code != "SOURCE_GENERATION_CHANGED" {
+		t.Fatal(a)
+	}
+	writeTestFile(t, generation, []byte("synthetic-1\n"))
+	writeTestFile(t, logfile, raw)
+	now = now.Add(30 * time.Second)
+	if a := run("scheduled"); a.Error == nil || a.Error.Code != "SOURCE_CURSOR_MISMATCH" {
+		t.Fatal(a)
+	}
+	writeTestFile(t, logfile, withInvalid)
+
+	now = now.Add(30 * time.Second)
+	j, err := service.claim(ctx)
+	if err != nil || j.Attempt.ID == "" {
+		t.Fatal(j, err)
+	}
+	if err := service.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := service.Attempt(ctx, source.ID, j.Attempt.ID, false)
+	if err != nil || recovered.Error == nil || recovered.Error.Code != "SOURCE_INTERRUPTED" {
+		t.Fatal(recovered, err)
+	}
+	if _, err := service.Submit(ctx, source.ID, "retry", source.Version, "admin", "stale", "retry-test-3"); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := service.claim(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.Enabled = false
+	if _, err := service.Update(ctx, source.ID, input, source.Version, "admin", "disable"); err != nil {
+		t.Fatal(err)
+	}
+	service.execute(ctx, stale, logger)
+	if a, err := service.Attempt(ctx, source.ID, stale.Attempt.ID, false); err != nil || a.Error == nil || a.Error.Code != "SOURCE_CONFIG_CHANGED" {
+		t.Fatal(a, err)
+	}
+	current, err = service.Get(ctx, source.ID)
+	if err != nil || current.Health != "disabled" || current.NextAt != nil || current.NextOffset != int64(len(withInvalid)) {
+		t.Fatal(current, err)
+	}
+}
+
+func TestSFTPRejectsHostIdentityAndLongLine(t *testing.T) {
+	dir := t.TempDir()
+	logfile := filepath.Join(dir, "ssh.log")
+	gen := filepath.Join(dir, "generation")
+	writeTestFile(t, logfile, nil)
+	writeTestFile(t, gen, []byte("synthetic-1\n"))
+	config := syntheticSFTP(t, dir, logfile, gen)
+	entries, err := loadEntries(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := entries[config.Ref]
+	wrong := item
+	wrong.hostKey = testSigner(t).PublicKey()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := dialRemote(ctx, wrong); !errors.Is(err, problem("SOURCE_HOST_KEY_MISMATCH")) {
+		t.Fatal(err)
+	}
+	wrong = item
+	wrong.signer = testSigner(t)
+	if _, err := dialRemote(ctx, wrong); !errors.Is(err, problem("SOURCE_AUTH_FAILED")) {
+		t.Fatal(err)
+	}
+	if _, err := completeBytes(bytes.Repeat([]byte{'x'}, maxLine), 100); !errors.Is(err, problem("SOURCE_LINE_TOO_LONG")) {
+		t.Fatal(err)
+	}
+	loopback := unreachableAddress(t)
+	wrong.Address = loopback
+	if _, err := dialRemote(ctx, wrong); !errors.Is(err, problem("SOURCE_UNREACHABLE")) {
+		t.Fatal(err)
+	}
+}
+
+func writeTestFile(t *testing.T, path string, raw []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func unreachableAddress(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := listener.Addr().String()
+	listener.Close()
+	return address
+}
+
+func testSigner(t *testing.T) ssh.Signer {
+	t.Helper()
+	_, p, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ssh.NewSignerFromKey(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func syntheticSFTP(t *testing.T, dir, logfile, generation string) entry {
+	t.Helper()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := testSigner(t)
+	config := &ssh.ServerConfig{PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		if meta.User() != "fixture" || !bytes.Equal(key.Marshal(), client.PublicKey().Marshal()) {
+			return nil, errors.New("非合成客户端")
+		}
+		return nil, nil
+	}}
+	config.AddHostKey(host)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workers sync.WaitGroup
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			workers.Go(func() {
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+				transport, channels, requests, err := ssh.NewServerConn(conn, config)
+				if err != nil {
+					return
+				}
+				defer transport.Close()
+				go ssh.DiscardRequests(requests)
+				for channel := range channels {
+					if channel.ChannelType() != "session" {
+						channel.Reject(ssh.UnknownChannelType, "仅 SFTP")
+						continue
+					}
+					stream, requests, err := channel.Accept()
+					if err != nil {
+						return
+					}
+					defer stream.Close()
+					for request := range requests {
+						var value struct{ Name string }
+						ok := request.Type == "subsystem" && ssh.Unmarshal(request.Payload, &value) == nil && value.Name == "sftp"
+						_ = request.Reply(ok, nil)
+						if !ok {
+							continue
+						}
+						server, err := sftp.NewServer(stream, sftp.ReadOnly())
+						if err != nil {
+							return
+						}
+						defer server.Close()
+						_ = server.Serve()
+						return
+					}
+				}
+			})
+		}
+	}()
+	t.Cleanup(func() { listener.Close(); <-done; workers.Wait() })
+	pemBlock, err := ssh.MarshalPrivateKey(private, "合成测试")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "private"), pem.EncodeToMemory(pemBlock))
+	writeTestFile(t, filepath.Join(dir, "host.pub"), ssh.MarshalAuthorizedKey(host.PublicKey()))
+	remotePath := func(name string) string {
+		s := filepath.ToSlash(name)
+		if !strings.HasPrefix(s, "/") {
+			s = "/" + s
+		}
+		return s
+	}
+	e := entry{Ref: "test-source", Label: "合成日志", Address: listener.Addr().String(), User: "fixture", LogPath: remotePath(logfile), GenerationPath: remotePath(generation), HostKeyFile: "host.pub", PrivateKeyFile: "private"}
+	raw, err := json.Marshal([]entry{e})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "sources.json"), raw)
+	return e
+}

@@ -1,0 +1,365 @@
+// Package dataset 发布补录文件的不可变快照，并提供有界查询与证据读取。
+package dataset
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"time"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
+)
+
+const MaxBytes = 4 * 1024 * 1024
+
+var (
+	ErrNotFound   = errors.New("数据集或原始行不存在")
+	ErrIntegrity  = errors.New("原始文件缺失或校验失败")
+	ErrBusy       = errors.New("导入正在进行，请稍后重试")
+	ErrPermission = errors.New("仅启用的管理员可补录文件")
+)
+
+type Input struct {
+	Format     string `json:"format"`
+	SourceHost string `json:"source_host"`
+	Year       int    `json:"year,omitempty"`
+	Timezone   string `json:"timezone,omitempty"`
+}
+
+type Batch struct {
+	SourceID    string `json:"source_id"`
+	Generation  string `json:"generation"`
+	StartOffset int64  `json:"start_offset"`
+	EndOffset   int64  `json:"end_offset"`
+	FirstLine   int64  `json:"first_line"`
+}
+
+type Dataset struct {
+	Batch         *Batch `json:"batch,omitempty"`
+	ID            string `json:"id"`
+	Digest        string `json:"digest"`
+	Format        string `json:"format"`
+	SourceHost    string `json:"source_host"`
+	ParserVersion string `json:"parser_version"`
+	Year          int    `json:"year,omitempty"`
+	Timezone      string `json:"timezone,omitempty"`
+	Status        string `json:"status"`
+	TotalLines    int    `json:"total_lines"`
+	ValidLines    int    `json:"valid_lines"`
+	IgnoredLines  int    `json:"ignored_lines"`
+	ErrorLines    int    `json:"error_lines"`
+	CreatedAt     int64  `json:"created_at_us"`
+}
+
+type ImportResult struct {
+	Dataset Dataset `json:"dataset"`
+	Reused  bool    `json:"reused"`
+}
+
+type Service struct {
+	db        *sql.DB
+	directory string
+	slots     chan struct{}
+	onReady   func(context.Context, *sql.Tx, Dataset) error
+}
+
+func NewService(db *sql.DB, dataDir string, onReady ...func(context.Context, *sql.Tx, Dataset) error) (*Service, error) {
+	directory := filepath.Join(dataDir, "raw")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return nil, err
+	}
+	if err := syncDirectory(dataDir); err != nil {
+		return nil, err
+	}
+	s := &Service{db: db, directory: directory, slots: make(chan struct{}, 2)}
+	if len(onReady) > 1 {
+		return nil, errors.New("只允许一个数据集发布回调")
+	}
+	if len(onReady) == 1 {
+		s.onReady = onReady[0]
+	}
+	return s, nil
+}
+
+func hash(raw []byte) string { value := sha256.Sum256(raw); return hex.EncodeToString(value[:]) }
+
+const columns = `id, digest, format, source_host, parser_version, year, timezone, status,
+	total_lines, valid_lines, ignored_lines, error_lines, created_at`
+
+type scanner interface{ Scan(...any) error }
+
+func scanDataset(row scanner) (Dataset, error) {
+	var d Dataset
+	err := row.Scan(&d.ID, &d.Digest, &d.Format, &d.SourceHost, &d.ParserVersion, &d.Year, &d.Timezone,
+		&d.Status, &d.TotalLines, &d.ValidLines, &d.IgnoredLines, &d.ErrorLines, &d.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return d, err
+}
+
+// Import 先持久化原文，再将全部解析结果和审计置于同一事务；不暴露 importing 中间态。
+func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, requestID string) (ImportResult, error) {
+	return s.publish(ctx, input, raw, nil, actorID, requestID, nil)
+}
+
+// PublishBatch 让采集方在数据集发布事务内提交断点及采集记录。
+func (s *Service) PublishBatch(ctx context.Context, input Input, raw []byte, batch Batch, finish func(context.Context, *sql.Tx, Dataset) error) error {
+	if finish == nil || batch.StartOffset < 0 || batch.EndOffset <= batch.StartOffset || batch.FirstLine < 1 ||
+		batch.EndOffset-batch.StartOffset != int64(len(raw)) || len(raw) == 0 || raw[len(raw)-1] != '\n' {
+		return ErrIntegrity
+	}
+	_, err := s.publish(ctx, input, raw, &batch, "", "", finish)
+	return err
+}
+
+func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *Batch, actorID, requestID string, finish func(context.Context, *sql.Tx, Dataset) error) (ImportResult, error) {
+	if batch == nil {
+		select {
+		case s.slots <- struct{}{}:
+			defer func() { <-s.slots }()
+		default:
+			return ImportResult{}, ErrBusy
+		}
+	}
+	if len(raw) > MaxBytes {
+		return ImportResult{}, &parser.Error{Code: "INPUT_LIMIT_EXCEEDED", Pointer: "/file"}
+	}
+	if input.Format != "ssh_rfc3164" && (input.Year != 0 || input.Timezone != "") {
+		return ImportResult{}, &parser.Error{Code: "CONFIG_INVALID", Pointer: "/config"}
+	}
+	id, fileID := rand.Text(), rand.Text()
+	config := parser.Config{Format: input.Format, SourceHost: input.SourceHost, Year: input.Year, Timezone: input.Timezone,
+		DatasetID: id, FileID: fileID, AllowFinalLine: batch == nil, MaxBytes: MaxBytes}
+	if batch != nil {
+		config.FirstLine = batch.FirstLine
+	}
+	parsed, err := parser.Parse(ctx, bytes.NewReader(raw), config)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	identity, err := json.Marshal(struct {
+		Input         Input  `json:"input"`
+		RawHash       string `json:"raw_hash"`
+		ParserVersion string `json:"parser_version"`
+		Batch         *Batch `json:"batch,omitempty"`
+	}{input, hash(raw), parser.Version, batch})
+	if err != nil {
+		return ImportResult{}, err
+	}
+	d := Dataset{Batch: batch, ID: id, Digest: hash(identity), Format: input.Format, SourceHost: input.SourceHost,
+		ParserVersion: parser.Version, Year: input.Year, Timezone: input.Timezone, Status: "failed",
+		TotalLines: len(parsed.Lines), ValidLines: parsed.Valid, IgnoredLines: parsed.Ignored,
+		ErrorLines: parsed.ErrorLines, CreatedAt: time.Now().UTC().UnixMicro()}
+	if parsed.Valid > 0 {
+		d.Status = "ready"
+	}
+	name := fileID + ".raw"
+	if err := s.writeRaw(name, raw); err != nil {
+		return ImportResult{}, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			os.Remove(filepath.Join(s.directory, name))
+		}
+	}()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	defer tx.Rollback()
+	if batch == nil {
+		var allowed int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id = ? AND role = 'admin' AND enabled = 1`, actorID).Scan(&allowed); err != nil {
+			return ImportResult{}, err
+		}
+		if allowed != 1 {
+			return ImportResult{}, ErrPermission
+		}
+	}
+	insert, err := tx.ExecContext(ctx, `INSERT INTO datasets (`+columns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(digest) DO NOTHING`, d.ID, d.Digest, d.Format, d.SourceHost, d.ParserVersion, d.Year, d.Timezone,
+		d.Status, d.TotalLines, d.ValidLines, d.IgnoredLines, d.ErrorLines, d.CreatedAt)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	n, err := insert.RowsAffected()
+	if err != nil {
+		return ImportResult{}, err
+	}
+	reused := n == 0
+	if reused {
+		if batch != nil {
+			return ImportResult{}, ErrIntegrity
+		}
+		d, err = scanDataset(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM datasets WHERE digest = ?`, d.Digest))
+		if err != nil {
+			return ImportResult{}, err
+		}
+		var oldName, oldHash string
+		var oldSize int64
+		if err := tx.QueryRowContext(ctx, `SELECT storage_name, raw_hash, byte_size FROM source_files WHERE dataset_id = ?`, d.ID).Scan(&oldName, &oldHash, &oldSize); err != nil {
+			return ImportResult{}, err
+		}
+		if _, err := s.readRaw(oldName, oldHash, oldSize); err != nil {
+			return ImportResult{}, err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO source_files(id,dataset_id,storage_name,raw_hash,byte_size) VALUES (?,?,?,?,?)`, fileID, id, name, hash(raw), len(raw)); err != nil {
+			return ImportResult{}, err
+		}
+		for _, line := range parsed.Lines {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO raw_lines VALUES (?,?,?,?,?,?,?)`, fileID, line.LineNo,
+				line.ByteOffset, line.ByteLength, line.RawHash, line.Classification, line.Code); err != nil {
+				return ImportResult{}, err
+			}
+		}
+		for _, e := range parsed.Events {
+			payload, err := json.Marshal(e)
+			if err != nil {
+				return ImportResult{}, err
+			}
+			username := ""
+			if e.User != nil {
+				username = e.User.Name
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?)`, e.ID, id, e.Index,
+				e.TimeUS, e.Source, e.SrcIP, username, fileID, e.RawRef.LineNo, string(payload)); err != nil {
+				return ImportResult{}, err
+			}
+		}
+	}
+	if batch != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO collection_batches VALUES(?,?,?,?,?,?)`, id, batch.SourceID, batch.Generation, batch.StartOffset, batch.EndOffset, batch.FirstLine); err != nil {
+			return ImportResult{}, err
+		}
+		if err := finish(ctx, tx, d); err != nil {
+			return ImportResult{}, err
+		}
+	}
+	if s.onReady != nil {
+		if err := s.onReady(ctx, tx, d); err != nil {
+			return ImportResult{}, err
+		}
+	}
+	if batch == nil {
+		action := "dataset.import"
+		if reused {
+			action = "dataset.reuse"
+		}
+		change, _ := json.Marshal(map[string]any{"digest": d.Digest, "status": d.Status, "total_lines": d.TotalLines})
+		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+			VALUES (?,?,?,'dataset',?,?,?,'success',?)`, rand.Text(), actorID, action, d.ID, requestID, string(change), time.Now().UTC().UnixMicro()); err != nil {
+			return ImportResult{}, err
+		}
+	}
+	// Commit 错误可能需要人工恢复，保留原文以免误删已提交对象。
+	keep = !reused
+	if err := tx.Commit(); err != nil {
+		return ImportResult{}, err
+	}
+	return ImportResult{Dataset: d, Reused: reused}, nil
+}
+
+func (s *Service) writeRaw(name string, raw []byte) (err error) {
+	path := filepath.Join(s.directory, name)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		file.Close()
+		if err != nil {
+			os.Remove(path)
+		}
+	}()
+	if _, err = file.Write(raw); err != nil {
+		return err
+	}
+	if err = file.Sync(); err != nil {
+		return err
+	}
+	if err = file.Close(); err != nil {
+		return err
+	}
+	return syncDirectory(s.directory)
+}
+
+// Linux 部署同步目录项；Windows 不支持目录 Sync。
+func syncDirectory(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
+func (s *Service) readRaw(name, digest string, size int64) ([]byte, error) {
+	if filepath.Base(name) != name || name == "." || size < 0 || size > MaxBytes {
+		return nil, ErrIntegrity
+	}
+	path := filepath.Join(s.directory, name)
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != size {
+		return nil, ErrIntegrity
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, ErrIntegrity
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, MaxBytes+1))
+	if err != nil || int64(len(raw)) != size || hash(raw) != digest {
+		return nil, ErrIntegrity
+	}
+	return raw, nil
+}
+
+var rawObjectName = regexp.MustCompile("^[A-Z2-7]{26}[.]raw$")
+
+// RecoverRaw 在单实例启动时清理由中断事务留下的未引用原文对象。
+func (s *Service) RecoverRaw(ctx context.Context) error {
+	entries, err := os.ReadDir(s.directory)
+	if err != nil {
+		return err
+	}
+	removed := false
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !rawObjectName.MatchString(entry.Name()) {
+			continue
+		}
+		var referenced bool
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM source_files WHERE storage_name=?)`, entry.Name()).Scan(&referenced); err != nil {
+			return err
+		}
+		if !referenced {
+			if err := os.Remove(filepath.Join(s.directory, entry.Name())); err != nil {
+				return err
+			}
+			removed = true
+		}
+	}
+	if removed {
+		return syncDirectory(s.directory)
+	}
+	return nil
+}
+
+func (s *Service) Get(ctx context.Context, id string) (Dataset, error) {
+	return scanDatasetWithBatch(s.db.QueryRowContext(ctx, `SELECT `+columnsWithBatch+` FROM datasets LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE datasets.id = ?`, id))
+}

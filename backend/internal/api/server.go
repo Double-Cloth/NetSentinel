@@ -11,8 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
 
@@ -21,8 +23,10 @@ type Dependencies struct {
 	DirectoryReady func() error
 	Logger         *slog.Logger
 	Auth           *auth.Service
-	Collection     *collection.Service
 	PublicOrigin   string
+	Datasets       *dataset.Service
+	Analysis       *analysis.Service
+	Collection     *collection.Service
 }
 
 type Health struct {
@@ -31,15 +35,15 @@ type Health struct {
 	SemanticsVersion string            `json:"engine_semantics_version,omitempty"`
 }
 
-type APIError struct {
-	Code    string       `json:"code"`
-	Message string       `json:"message"`
-	Details []FieldError `json:"details,omitempty"`
-}
-
 type FieldError struct {
 	Path    string `json:"path"`
 	Message string `json:"message"`
+}
+
+type APIError struct {
+	Details []FieldError `json:"details,omitempty"`
+	Code    string       `json:"code"`
+	Message string       `json:"message"`
 }
 
 type response struct {
@@ -69,6 +73,8 @@ func New(deps Dependencies) http.Handler {
 		switch r.URL.Path {
 		case "/api/v1/auth/login", "/api/v1/auth/me", "/api/v1/auth/logout":
 			status = handleAuth(w, r, deps, &result)
+		case "/api/v1/audit-logs":
+			status = handleAudit(w, r, deps, &result)
 		case "/api/v1/health/live", "/api/v1/health/ready":
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				status = http.StatusMethodNotAllowed
@@ -96,10 +102,14 @@ func New(deps Dependencies) http.Handler {
 			}
 			result.Data = health
 		default:
-			if strings.HasPrefix(r.URL.Path, "/api/v1/log-sources") || strings.HasPrefix(r.URL.Path, "/api/v1/datasets") ||
-				strings.HasPrefix(r.URL.Path, "/api/v1/tasks") || strings.HasPrefix(r.URL.Path, "/api/v1/alerts") ||
-				strings.HasPrefix(r.URL.Path, "/api/v1/rules") {
-				status = handleBusiness(w, r, deps, &result)
+			if r.URL.Path == "/api/v1/tasks" || strings.HasPrefix(r.URL.Path, "/api/v1/tasks/") || r.URL.Path == "/api/v1/alerts" || strings.HasPrefix(r.URL.Path, "/api/v1/alerts/") || r.URL.Path == "/api/v1/rules" || strings.HasPrefix(r.URL.Path, "/api/v1/rules/") {
+				status = handleAnalysis(w, r, deps, &result)
+			} else if r.URL.Path == sourcesPath || strings.HasPrefix(r.URL.Path, sourcesPath+"/") {
+				status = handleCollection(w, r, deps, &result)
+			} else if r.URL.Path == "/api/v1/users" || strings.HasPrefix(r.URL.Path, "/api/v1/users/") {
+				status = handleUsers(w, r, deps, &result)
+			} else if r.URL.Path == "/api/v1/datasets" || strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") {
+				status = handleDatasets(w, r, deps, &result)
 			} else {
 				status = http.StatusNotFound
 				result.Error = &APIError{Code: "NOT_FOUND", Message: "请求的接口不存在"}

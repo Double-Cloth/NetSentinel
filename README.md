@@ -14,7 +14,7 @@ NetSentinel 面向实验室、小型服务器和教学环境。项目以授权 N
 | 过程模型 | 需求基线约束下的增量迭代，按 v0.1、v0.2、v0.3 形成三个可运行交付 |
 | 选型理由 | 检测正确性和日志格式存在早期风险，先用最小纵向业务验证，再增加规则能力与产品流程，每轮保留测试、评审与回顾证据 |
 | 成功标准 | 三类规则结果正确，重复分析幂等，三角色权限有效，完整业务可复现，课程资料与发布记录对应 |
-| 当前阶段 | v0.1.0 开发中，自动采集、跨批次 Count 分析及站内告警代码已接入；受控 SFTP、Compose 业务验收和人工评审待完成 |
+| 当前阶段 | [v0.1.0 已发布](https://github.com/Double-Cloth/NetSentinel/releases/tag/v0.1.0)，当前推进 v0.2 规则治理 |
 
 ## 主流程修订计划
 
@@ -27,13 +27,14 @@ engine/                 独立 Go module，仅依赖标准库
   event/                统一事件、类型化字段、输入校验
   predicate/            有界表达式、类型检查与预编译正则
   rule/                 严格 JSON、规范化、快照摘要、不可变编译结果
-  detector/             Count 闭合窗口与阈值周期
+  detector/             Count、Distinct 闭合窗口与两阶段 Sequence
   finding/              解释、全部证据、逻辑指纹与结果摘要
   runtime/              迭代器、接收器、配额、取消与运行统计
-  testdata/rules/        R-001 确定性规则样例
+  testdata/rules/        R-001—R-008 确定性候选规则样例
 backend/                Go HTTP 服务，进程装配与业务包分离
   cmd/server/           迁移、管理员初始化、服务与健康检查
   internal/             配置、API、SQLite 仓储与身份会话
+    parser/             有界 SSH/Nginx 解析、行诊断与稳定事件排序
   migrations/           内嵌编号 SQL 与迁移摘要
   testdata/logs/        确定性 SSH/Nginx 原始日志测试夹具
 frontend/src/           React + TypeScript，app/features/shared 分层
@@ -45,9 +46,9 @@ AGENTS.md               智能体行为与业务不变量
 DESIGN.md               中文界面、视觉 token 与交互规范
 ```
 
-代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、基础身份与健康检查。后端新增授权源目录、只读 SFTP 定位读取、SSH/Nginx 解析、不可变原文与批次、自动任务和站内告警。跨批次 Count 使用来源前缀重放和触发批次所有权，具体边界见 [ADR-010](Documentation/ADR/010_跨批次回放与采集实现.md)。
+基础代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、HTTP 健康检查、请求标识，以及真实服务状态工作台。根目录规则约束后续实现，模块可通过现有 CI 独立检查。
 
-当前 Web 支持基础登录、刷新恢复会话、退出登录、健康检查、来源状态与重试、批次诊断、自动任务及告警证据查询。Distinct、Sequence、规则草稿与发布治理、完整 RBAC、人工处置及飞书通知在后续增量交付。来源错误、积压和数据过期单独显示；无告警不能解释为无风险。
+当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 已接入四格式补录、数据集与事件筛选、解析诊断和原文，工作台展示最近输入，见[Web 补录与证据查询](Documentation/Implementation/WP-06_Web补录与证据查询.md)。首次部署默认启用内置 R-001 v1，新的就绪批次自动采用与日志来源匹配的启用规则，admin/analyst 可手动复核或重跑，三角色可查询真实任务、告警及完整原文证据；工作台优先显示待处置告警，见[固定规则分析与告警](Documentation/Implementation/WP-08_固定规则分析与告警.md)。定时采集已接入同一分析链路。部署与恢复见[定时采集与发布验收](Documentation/Implementation/v0.1.0_定时采集与发布验收.md)。三类规则的草稿、不可变发布、启停、历史差异和已有任务的兼容行为见[规则生命周期交付记录](Documentation/Implementation/WP-10_规则生命周期.md)。跨批次窗口、规则沙箱、人工处置和通知由后续工作包接入。
 
 ## 本地启动
 
@@ -86,42 +87,25 @@ npm run dev
 | `POST /api/v1/auth/login` | 校验同源请求与用户名密码，建立会话 |
 | `GET /api/v1/auth/me` | 使用会话 Cookie 查询当前用户、权限与 CSRF token |
 | `POST /api/v1/auth/logout` | 校验 Origin 和 CSRF 后撤销会话，返回 204 |
-| `GET/POST /api/v1/log-sources` | 查看来源，admin 从部署授权目录启用来源 |
-| `PATCH /api/v1/log-sources/{id}` | admin 按 `row_version` 修改周期、解析参数与启停 |
-| `POST /api/v1/log-sources/{id}/test` | admin 只读连接测试与前 100 行解析预览，不推进断点 |
-| `POST /api/v1/log-sources/{id}/retry` | admin 排队采集重试；尝试结果在 `/attempts` 查询 |
-| `GET /api/v1/datasets`、`GET /api/v1/datasets/{id}/lines` | 查看不可变批次、原始行与诊断 |
-| `GET /api/v1/tasks`、`GET /api/v1/alerts` | 查看自动任务及告警；`/alerts/{id}/evidence` 查询原始证据 |
-| `GET /api/v1/rules/R-001`、`POST /api/v1/rules/validate` | 查看固定规则、校验 Count 规则 JSON |
+| `POST /api/v1/datasets` | admin 经 Origin 和 CSRF 校验补录文件，原子发布或复用已有输入 |
+| `GET /api/v1/datasets` | 三角色认证分页查询不可变数据集 |
+| `GET /api/v1/datasets/{id}/events` | 分页查询有序事件，支持时间、IP、用户名筛选 |
+| `GET /api/v1/datasets/{id}/lines` | 分页查看原行位置、分类与诊断 |
+| `GET /api/v1/datasets/{id}/lines/{line_no}` | 查询经大小与摘要校验的原始行 |
+| `GET /api/v1/rules` | 三角色读取最新发布版本，可按来源、规则类型与启用状态筛选 |
+| `POST /api/v1/rules/validate`、`PUT /api/v1/rules/{id}/draft` | admin/analyst 校验三类规则，admin 按修订保存草稿 |
+| `POST /api/v1/rules/{id}/publish`、`PATCH /api/v1/rules/{id}/enabled` | admin 按草稿修订与对象版本发布或启停，冲突返回 409 |
+| `GET /api/v1/rules/{id}/versions`、`GET /api/v1/rules/{id}/versions/{version}` | 三角色分页读取历史发布版本和指定配置 |
+| `GET /api/v1/log-sources`、`GET /api/v1/log-sources/{id}/attempts` | 三角色查看来源和采集历史 |
+| `POST /api/v1/log-sources`、`PATCH /api/v1/log-sources/{id}`、`POST /api/v1/log-sources/{id}/{test,retry}` | admin 创建和修改来源、提交连接测试或重试 |
+| `GET /api/v1/tasks`、`GET /api/v1/tasks/{id}` | 三角色查询真实任务、进度、快照与指标 |
+| `POST /api/v1/tasks`、`POST /api/v1/tasks/{id}/rerun` | admin/analyst 经 Origin、CSRF 和幂等键校验创建复核或原快照重跑 |
+| `GET /api/v1/alerts`、`GET /api/v1/alerts/{id}` | 三角色筛选、查询真实告警及稳定身份 |
+| `GET /api/v1/alerts/{id}/evidence` | 三角色分页查看完整证据，可追溯原始行 |
 
 响应使用 `data` / `error` 与 `request_id`，原始目录及内部错误只保留在服务端。
 
-### 配置授权日志源
-
-部署者先准备只读 SFTP 账号、固定主机公钥、私钥文件及稳定追加的日志导出。源端还需提供一个只读代次文件，内容为 1—64 位 ASCII 字母、数字、下划线或连字符，可有一个尾随换行。启用期间同一代次的已写前缀不可改；轮转或截断会明确失败，不能自动续采。真实日志须先按部署方要求脱敏并取得授权。
-
-Compose 部署时将私钥放在本地 `deploy/credentials/`，确保容器用户 10001 可读；复制 `deploy/sources.example.json` 为 `deploy/sources.local.json`，填写授权条目。目录文件只保存私钥的容器内路径，不保存私钥内容；两个本地路径均由 `.gitignore` 排除。条目示例中的主机公钥须替换为实际核验值：
-
-```json
-[
-  {
-    "id": "lab-ssh",
-    "name": "实验室 SSH 脱敏导出",
-    "address": "sftp.example.invalid:22",
-    "username": "netsentinel-readonly",
-    "key_file": "/run/netsentinel/credentials/reader.key",
-    "host_public_key": "ssh-ed25519 <经独立渠道核验的公钥>",
-    "log_path": "/export/auth.log",
-    "generation_path": "/export/auth.generation",
-    "format": "ssh-rfc3339",
-    "source_host": "server-node-01"
-  }
-]
-```
-
-在根目录 `.env` 中设置 `NETSENTINEL_SOURCE_CATALOG_FILE=./deploy/sources.local.json`，重新启动 Compose。管理员在“系统设置”选择授权条目、设置采集周期并启用。默认的 `sources.example.json` 是空目录，启动后不会访问任何远端。直接运行后端时，可用 `NETSENTINEL_SOURCE_CATALOG` 指向受控 JSON 文件，并将 `key_file` 写成该机器的绝对路径。
-
-v0.1 固定 R-001 对 SSH 失败事件自动分析，Nginx 批次可查看但不运行 SSH 规则。Count 跨批次按同一来源的固定历史前缀重放；新增事件时间倒退时拒绝发布，避免静默改变历史窗口。单次运行上限为 100 万事件，超限任务显式失败。首次部署建议用授权合成源验证四条失败位于前批次、第五条位于后批次的告警与五条证据，再测试断线、半行和重试。
+首次管理员登录后，在系统设置创建 analyst、auditor 账号。补录 `backend/testdata/logs/ssh_r001_hit.log`（格式 `ssh_rfc3339`、来源主机 `server-node-01`）可复现自动任务、一条告警和五条原文证据。升级已有部署前备份完整数据卷并执行新迁移；分析服务仅支持单实例，运行预算与故障恢复见上述实施记录。
 
 ## Compose 启动
 
@@ -140,7 +124,7 @@ printf '%s\n' "$admin_password" | docker compose exec -T api /app/server -init-a
 unset admin_password
 ```
 
-访问 [容器 Web](http://127.0.0.1:8088)。Web 端口默认绑定本机，可在根目录 `.env` 设置 `NETSENTINEL_WEB_PORT`。使用 HTTPS 反向代理或非本机浏览器 Origin 时，设置 `NETSENTINEL_PUBLIC_ORIGIN` 为浏览器地址的协议、主机和端口，例如 `https://netsentinel.example`。SQLite 使用 `netsentinel-data` 命名卷，停止应用使用 `docker compose down`。升级前停止应用并备份命名卷，迁移后进行就绪检查。
+需要定时采集时，按[授权源部署](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#部署配置)使用只读挂载配置。访问 [容器 Web](http://127.0.0.1:8088)。Web 端口默认绑定本机，可在根目录 `.env` 设置 `NETSENTINEL_WEB_PORT`。使用 HTTPS 反向代理或非本机浏览器 Origin 时，设置 `NETSENTINEL_PUBLIC_ORIGIN` 为浏览器地址的协议、主机和端口，例如 `https://netsentinel.example`。SQLite 使用 `netsentinel-data` 命名卷，停止应用使用 `docker compose down`。升级前停止应用并备份命名卷，迁移后进行就绪检查。
 
 ## 开发验证
 
@@ -160,6 +144,10 @@ go build ./...
 [SRS v1.0 发布候选](Documentation/Requirements/SRS_v1.0.md)、[追溯矩阵 v0](Documentation/Requirements/追溯矩阵_v0.md)、[用例图](Documentation/Requirements/用例图.md)、[变更管理](Documentation/Requirements/变更管理.md)及[评审与发布记录](Documentation/Requirements/评审与发布记录.md)对应 Issue #6。按用户 2026-11-25 最新指令，第 11 周任务以其他成员批准 PR、CI 通过并合入 main 为完成条件，不再要求教师签字。来源冲突与技术待办保留供成员评审及后续实现跟踪；`srs-v1.0.0` Release 作为合并后的归档，不作为额外完成门槛。候选需求不代表产品能力已实现。
 
 ## 文档导航
+
+独立引擎已补齐 Distinct 引用计数、两阶段 Sequence 消费语义及八条候选规则夹具；接口与产品流程后续接入。算法、历史 Count 兼容和真实验证范围见 [WP-09 交付记录](Documentation/Implementation/WP-09_三类检测与规则夹具.md)，合并状态以 #15/#16 的实现 PR 为准。
+
+第 12 周分析建模的图源、SVG、20 张 CRC 卡、24 条需求到模型的追溯及真实评审证据见 [models 导航](models/README.md)。属性与追溯补充 [#66](https://github.com/Double-Cloth/NetSentinel/issues/66) 已获批准合并；再次复核的手动交互、状态异常路径和逐项验收由 [#68](https://github.com/Double-Cloth/NetSentinel/issues/68) 跟踪。文档 CI 自动执行 `python models/check_models.py` 检查模型结构、关键转换和追溯引用。
 
 | 文档 | 阅读内容 |
 | --- | --- |

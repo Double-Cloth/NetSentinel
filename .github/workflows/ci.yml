@@ -49,8 +49,10 @@ jobs:
               print(f"\nGo 模块 {'、'.join(modules) or '尚未接入'}", file=summary)
               print(f"\nWeb 模块 {'已接入' if frontend else '尚未接入'}", file=summary)
           PY
+      - name: 检查分析模型与需求追溯
+        run: python3 models/check_models.py
       - name: 检查 Markdown
-        uses: DavidAnson/markdownlint-cli2-action@696eb3f2509270d7b882d2aa68347bc676e7af34 # v25.0.0
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
 
   go:
     name: Go / ${{ matrix.module }}
@@ -137,26 +139,51 @@ jobs:
     needs: [go, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: netsentinel-ci
+      COMPOSE_FILE: compose.yml:deploy/compose.sources.yml
     steps:
       - name: 检出代码
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 构建并启动
-        run: docker compose up --build -d --wait
+      - name: 启动隔离的只读合成日志源
+        run: |
+          fixture="$RUNNER_TEMP/netsentinel-collection"
+          export NETSENTINEL_SOURCES_HOST_DIR="$fixture/sources"
+          printf 'NETSENTINEL_SOURCES_HOST_DIR=%s\n' "$NETSENTINEL_SOURCES_HOST_DIR" >> "$GITHUB_ENV"
+          install -d -m 700 "$fixture" "$fixture/keys"
+          install -d -m 755 "$fixture/export" "$fixture/sources"
+          ssh-keygen -q -t ed25519 -N '' -f "$fixture/keys/host"
+          ssh-keygen -q -t ed25519 -N '' -f "$fixture/keys/client"
+          touch "$fixture/export/ssh.log"
+          printf 'synthetic-1\n' > "$fixture/export/generation"
+          docker compose create --build
+          docker build -t netsentinel-ci-sftp backend/testdata/sftp
+          docker run --detach --name netsentinel-ci-sftp --network netsentinel-ci_default \
+            --mount "type=bind,source=$fixture/keys,target=/keys,readonly" \
+            --mount "type=bind,source=$fixture/export,target=/srv/fixture/export,readonly" netsentinel-ci-sftp
+          address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' netsentinel-ci-sftp)"
+          python3 backend/testdata/sftp/configure.py "$fixture" "$address"
+      - name: 启动 Compose
+        run: docker compose up --no-build -d --wait
       - name: 验证就绪与路由
         run: |
           curl --fail --silent http://127.0.0.1:8088/api/v1/health/ready | python3 -c 'import json,sys; result=json.load(sys.stdin); assert result["data"]["status"] == "ok"; assert all(value == "ready" for value in result["data"]["checks"].values())'
           curl --fail --silent http://127.0.0.1:8088/rules | python3 -c 'import sys; assert "<div id=\"root\"></div>" in sys.stdin.read()'
-      - name: 验证 Compose 登录和注销
+      - name: 验证 Compose 三角色、补录、定时采集与分析告警
         run: |
           python3 - <<'PY'
           import http.cookiejar
+          import hashlib
           import json
+          import os
           import secrets
           import subprocess
+          import time
           import urllib.error
           import urllib.request
+          from pathlib import Path
 
           origin = "http://127.0.0.1:8088"
           username = "smoke_admin"
@@ -174,6 +201,169 @@ jobs:
               assert session["user"]["username"] == username
           with browser.open(origin + "/api/v1/auth/me", timeout=5) as response:
               assert json.load(response)["data"] == session
+          boundary = secrets.token_hex(16)
+          raw = Path("backend/testdata/logs/ssh_r001_hit.log").read_bytes()
+          config = json.dumps({"format": "ssh_rfc3339", "source_host": "server-node-01"}).encode()
+          upload_body = (
+              f'--{boundary}\r\nContent-Disposition: form-data; name="config"\r\n\r\n'.encode()
+              + config
+              + f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="synthetic.log"\r\n\r\n'.encode()
+              + raw + f'\r\n--{boundary}--\r\n'.encode()
+          )
+          upload_headers = {
+              "Origin": origin, "X-CSRF-Token": session["csrf_token"],
+              "Content-Type": f"multipart/form-data; boundary={boundary}",
+          }
+          dataset_id = None
+          for expected_status in (201, 200):
+              upload = urllib.request.Request(origin + "/api/v1/datasets", data=upload_body, headers=upload_headers)
+              with browser.open(upload, timeout=15) as response:
+                  assert response.status == expected_status
+                  imported = json.load(response)["data"]
+                  assert imported["reused"] == (expected_status == 200)
+                  dataset = imported["dataset"]
+                  assert dataset["status"] == "ready" and dataset["valid_lines"] == 5
+                  if dataset_id is not None:
+                      assert dataset["id"] == dataset_id
+                  dataset_id = dataset["id"]
+          with browser.open(origin + f"/api/v1/datasets/{dataset_id}/events?limit=2", timeout=5) as response:
+              page = json.load(response)["data"]
+              assert page["has_more"] and len(page["items"]) == 2
+              assert [item["event_index"] for item in page["items"]] == [1, 2]
+          with browser.open(origin + f"/api/v1/datasets/{dataset_id}/lines/1", timeout=5) as response:
+              line = json.load(response)["data"]
+              assert hashlib.sha256(line["text"].encode()).hexdigest() == line["raw_hash"]
+          def get(client, path):
+              with client.open(origin + "/api/v1" + path, timeout=10) as response:
+                  return json.load(response)["data"]
+
+          def write(client, token, path, data, key=None, method="POST"):
+              headers = {"Origin": origin, "Content-Type": "application/json", "X-CSRF-Token": token}
+              if key:
+                  headers["Idempotency-Key"] = key
+              request = urllib.request.Request(origin + "/api/v1" + path, data=json.dumps(data).encode(), headers=headers, method=method)
+              with client.open(request, timeout=10) as response:
+                  return json.load(response)["data"]
+
+          def completed(client, task_id):
+              deadline = time.monotonic() + 30
+              while time.monotonic() < deadline:
+                  task = get(client, "/tasks/" + task_id)
+                  assert task["status"] != "failed", task
+                  if task["status"] == "succeeded":
+                      return task
+                  time.sleep(0.2)
+              raise AssertionError("analysis did not finish")
+
+          tasks = get(browser, f"/tasks?dataset_id={dataset_id}")["items"]
+          assert len(tasks) == 1 and tasks[0]["origin"] == "automatic"
+          automatic = completed(browser, tasks[0]["id"])
+          assert automatic["new_alerts"] == 1 and automatic["processed_events"] == 5
+          alerts = get(browser, "/alerts")["items"]
+          assert len(alerts) == 1
+          alert_id = alerts[0]["id"]
+          evidence = get(browser, f"/alerts/{alert_id}/evidence")["items"]
+          assert len(evidence) == 5
+          assert [item["event"]["event_index"] for item in evidence] == [1, 2, 3, 4, 5]
+          for role in ("analyst", "auditor"):
+              member_name = "smoke_" + role
+              member_password = secrets.token_urlsafe(24)
+              write(browser, session["csrf_token"], "/users", {
+                  "username": member_name, "password": member_password, "role": role,
+              })
+              member = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+              member_session = write(member, "", "/auth/login", {"username": member_name, "password": member_password})
+              assert member_session["user"]["role"] == role
+              assert len(get(member, f"/alerts/{alert_id}/evidence")["items"]) == 5
+              if role == "analyst":
+                  key = secrets.token_hex(16)
+                  path = f'/tasks/{automatic["id"]}/rerun'
+                  rerun = write(member, member_session["csrf_token"], path, {}, key)
+                  assert write(member, member_session["csrf_token"], path, {}, key)["id"] == rerun["id"]
+                  result = completed(member, rerun["id"])
+                  assert result["snapshot_hash"] == automatic["snapshot_hash"]
+                  assert result["new_alerts"] == 0 and result["reused_alerts"] == 1
+              else:
+                  try:
+                      write(member, member_session["csrf_token"], "/tasks", {"dataset_id": dataset_id}, secrets.token_hex(16))
+                  except urllib.error.HTTPError as error:
+                      assert error.code == 403
+                  else:
+                      raise AssertionError("auditor created an analysis task")
+          assert len(get(browser, "/alerts")["items"]) == 1
+
+          # 从空源启动并等待下一次计划拉取。
+          csrf = session["csrf_token"]
+          assert get(browser, "/log-sources/options")[0]["source_ref"] == "synthetic-source"
+          source = write(browser, csrf, "/log-sources", {
+              "source_ref": "synthetic-source", "name": "server-node-01",
+              "format": "ssh_rfc3339", "interval_seconds": 30, "enabled": True,
+          }, secrets.token_hex(16))
+          source_path = "/log-sources/" + source["id"]
+
+          def until(fetch, predicate, seconds):
+              deadline = time.monotonic() + seconds
+              result = None
+              while time.monotonic() < deadline:
+                  result = fetch()
+                  if predicate(result):
+                      return result
+                  time.sleep(0.25)
+              raise AssertionError(f"未观察到预期状态，最后结果为 {result}")
+
+          def source_state():
+              state = get(browser, source_path)
+              assert not state["last_error"], state
+              return state
+
+          assert until(source_state, lambda state: state["last_success_at_us"] is not None, 15)["next_offset"] == 0
+          fixture = Path(os.environ["RUNNER_TEMP"]) / "netsentinel-collection"
+          start = time.monotonic()
+          with (fixture / "export" / "ssh.log").open("ab") as file:
+              file.write(raw)
+          datasets_path = "/datasets?log_source_id=" + source["id"]
+          batch = until(lambda: get(browser, datasets_path)["items"], bool, 45)[0]
+          assert batch["batch"]["generation"] == "synthetic-1"
+          assert batch["batch"]["start_offset"] == 0 and batch["batch"]["end_offset"] == len(raw)
+          assert source_state()["next_offset"] == len(raw)
+          collected_tasks = get(browser, "/tasks?dataset_id=" + batch["id"])["items"]
+          assert len(collected_tasks) == 1 and collected_tasks[0]["origin"] == "automatic"
+          collected_task = completed(browser, collected_tasks[0]["id"])
+          assert collected_task["new_alerts"] == 1 and collected_task["total_events"] == 5
+          collected_alerts = get(browser, "/alerts?dataset_id=" + batch["id"])["items"]
+          assert len(collected_alerts) == 1
+          collected_evidence = get(browser, "/alerts/" + collected_alerts[0]["id"] + "/evidence")["items"]
+          assert len(collected_evidence) == 5
+          for ordinal in range(1, 6):
+              line = get(browser, "/datasets/" + batch["id"] + "/lines/" + str(ordinal))
+              assert hashlib.sha256(line["text"].encode()).hexdigest() == line["raw_hash"]
+          print(f"合成日志追加至告警与证据可查耗时 {time.monotonic()-start:.2f}s")
+
+          # 同一批五条日志在新阈值下不再触发，历史任务重跑仍复用 v1 告警。
+          rule_path = "/rules/R-001"
+          original = get(browser, rule_path + "/versions/1")["snapshot"]
+          spec = {**original["spec"], "threshold": 6}
+          draft = write(browser, csrf, rule_path + "/draft", {"spec": spec, "draft_revision": 0}, method="PUT")
+          published = write(browser, csrf, rule_path + "/publish", {
+              "draft_revision": draft["draft_revision"], "row_version": draft["row_version"],
+          })
+          assert published["snapshot"]["version"] == 2
+          updated = write(browser, csrf, "/tasks", {"dataset_id": dataset_id}, secrets.token_hex(16))
+          result = completed(browser, updated["id"])
+          assert result["snapshot"]["rule"] == published["snapshot"]
+          assert result["new_alerts"] == result["reused_alerts"] == 0
+          disabled = write(browser, csrf, rule_path + "/enabled", {
+              "enabled": False, "row_version": published["row_version"],
+          }, method="PATCH")
+          assert disabled["enabled"] is False and get(browser, "/rules?enabled=true") == []
+          history = get(browser, rule_path + "/versions")["items"]
+          assert [item["snapshot"]["version"] for item in history] == [2, 1]
+          assert history[1]["snapshot"] == original
+          rerun = write(browser, csrf, "/tasks/" + automatic["id"] + "/rerun", {}, secrets.token_hex(16))
+          result = completed(browser, rerun["id"])
+          assert result["snapshot_hash"] == automatic["snapshot_hash"]
+          assert result["reused_alerts"] == 1 and result["new_alerts"] == 0
+
           logout = urllib.request.Request(origin + "/api/v1/auth/logout", method="POST", headers={
               "Origin": origin, "X-CSRF-Token": session["csrf_token"],
           })
@@ -185,13 +375,23 @@ jobs:
               assert error.code == 401
           else:
               raise AssertionError("logout left a valid session")
+          try:
+              browser.open(origin + "/api/v1/datasets", timeout=5).close()
+          except urllib.error.HTTPError as error:
+              assert error.code == 401
+          else:
+              raise AssertionError("anonymous dataset query succeeded")
           PY
       - name: 输出运行记录
         if: always()
-        run: docker compose ps -a && docker compose logs --no-color
+        run: |
+          docker compose ps -a && docker compose logs --no-color
+          if docker inspect netsentinel-ci-sftp >/dev/null 2>&1; then docker logs netsentinel-ci-sftp; fi
       - name: 停止服务
         if: always()
-        run: docker compose down
+        run: |
+          if docker inspect netsentinel-ci-sftp >/dev/null 2>&1; then docker rm -f netsentinel-ci-sftp; fi
+          docker compose down --volumes
 
   ci:
     name: CI 结果

@@ -14,10 +14,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/api"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/config"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
@@ -83,22 +85,36 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	catalog, err := collection.LoadCatalog(cfg.SourceCatalog)
+	analyses, err := analysis.NewService(startup, store.DB)
 	if err != nil {
 		return err
 	}
-	pipeline, err := collection.NewService(store.DB, catalog, nil, cfg.DataDir)
+	if err := analyses.Recover(startup); err != nil {
+		return err
+	}
+	datasets, err := dataset.NewService(store.DB, cfg.DataDir, analyses.EnqueueReady)
 	if err != nil {
 		return err
 	}
-	if err := pipeline.Recover(startup); err != nil {
+	if err := datasets.RecoverRaw(startup); err != nil {
 		return err
 	}
-	pipeline.Start(ctx)
+	collector, err := collection.NewService(store.DB, datasets, cfg.SourcesDir)
+	if err != nil {
+		return err
+	}
+	if err := collector.Recover(startup); err != nil {
+		return err
+	}
 	handler := api.New(api.Dependencies{
 		DatabaseReady: store.Ready, DirectoryReady: func() error { return repository.WritableDirectory(cfg.DataDir) },
-		Logger: logger, Auth: identity, Collection: pipeline, PublicOrigin: cfg.PublicOrigin,
+		Logger: logger, Auth: identity, PublicOrigin: cfg.PublicOrigin, Datasets: datasets, Analysis: analyses, Collection: collector,
 	})
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	analysisDone, collectionDone := make(chan struct{}), make(chan struct{})
+	go func() { defer close(analysisDone); analyses.Run(workerCtx, logger) }()
+	go func() { defer close(collectionDone); collector.Run(workerCtx, logger) }()
+	defer func() { cancelWorker(); <-collectionDone; <-analysisDone }()
 	server := &http.Server{Addr: cfg.Address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	listener, err := net.Listen("tcp", cfg.Address)
 	if err != nil {

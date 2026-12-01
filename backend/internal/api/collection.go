@@ -1,0 +1,136 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
+)
+
+const sourcesPath = "/api/v1/log-sources"
+
+func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
+	const get, post, patch = http.MethodGet, http.MethodPost, http.MethodPatch
+	resource := strings.TrimPrefix(r.URL.Path, sourcesPath)
+	parts := strings.Split(strings.TrimPrefix(resource, "/"), "/")
+	path, expected := "", ""
+	switch {
+	case resource == "":
+		path, expected = "sources", "GET, POST"
+	case len(parts) == 1 && parts[0] == "options":
+		path, expected = "options", "GET"
+	case len(parts) == 1 && parts[0] != "":
+		path, expected = "source", "GET, PATCH"
+	case len(parts) == 2 && parts[0] != "" && (parts[1] == "test" || parts[1] == "retry"):
+		path, expected = parts[1], "POST"
+	case len(parts) == 2 && parts[0] != "" && parts[1] == "attempts":
+		path, expected = "attempts", "GET"
+	case len(parts) == 3 && parts[0] != "" && parts[1] == "attempts" && parts[2] != "":
+		path, expected = "attempt", "GET"
+	}
+	write := r.Method == post || r.Method == patch
+	session, status := businessSession(r, deps, result, write || path == "options", write)
+	if status != 0 {
+		return status
+	}
+	if path == "" {
+		return collectionError(result, collection.ErrNotFound)
+	}
+	if !strings.Contains(", "+expected+", ", ", "+r.Method+", ") {
+		w.Header().Set("Allow", expected)
+		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+	}
+	svc := deps.Collection
+	if svc == nil {
+		return businessError(result, 503, "COLLECTION_UNAVAILABLE", "日志采集服务暂不可用")
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if len(r.Header.Values("Idempotency-Key")) != 1 {
+		key = ""
+	}
+	ctx := r.Context()
+	var err error
+	status = http.StatusOK
+	switch {
+	case path == "options":
+		result.Data = svc.Options()
+	case path == "sources" && r.Method == get:
+		var limit, offset int
+		limit, offset, err = pageQuery(r)
+		if err == nil {
+			result.Data, err = svc.List(ctx, limit, offset)
+		}
+	case path == "sources" && r.Method == post:
+		var input struct {
+			collection.Input
+			Ref string `json:"source_ref"`
+		}
+		if err = readJSON(w, r, &input); err == nil {
+			result.Data, err = svc.Create(ctx, input.Ref, input.Input, session.User.ID, result.RequestID, key)
+			status = http.StatusCreated
+		}
+	case path == "source" && r.Method == get:
+		result.Data, err = svc.Get(ctx, parts[0])
+	case path == "source" && r.Method == patch:
+		var input struct {
+			collection.Input
+			Version int64 `json:"row_version"`
+		}
+		if err = readJSON(w, r, &input); err == nil {
+			result.Data, err = svc.Update(ctx, parts[0], input.Input, input.Version, session.User.ID, result.RequestID)
+		}
+	case path == "test" || path == "retry":
+		var input struct {
+			Version int64 `json:"row_version"`
+		}
+		if err = readJSON(w, r, &input); err == nil {
+			result.Data, err = svc.Submit(ctx, parts[0], path, input.Version, session.User.ID, result.RequestID, key)
+			status = http.StatusAccepted
+		}
+	case path == "attempts":
+		var limit, offset int
+		limit, offset, err = pageQuery(r)
+		if err == nil {
+			result.Data, err = svc.Attempts(ctx, parts[0], limit, offset)
+		}
+	case path == "attempt":
+		result.Data, err = svc.Attempt(ctx, parts[0], parts[2], session.User.Role == auth.Admin)
+	}
+	if err != nil {
+		status = collectionError(result, err)
+		if status >= 500 {
+			deps.Logger.Error("日志源操作失败", "request_id", result.RequestID, "error", err)
+		}
+	}
+	return status
+}
+
+func collectionError(result *response, err error) int {
+	var input *collection.InputError
+	switch {
+	case errors.As(err, &input):
+		status := businessError(result, 422, "SOURCE_CONFIG_INVALID", err.Error())
+		result.Error.Details = []FieldError{{Path: input.Path, Message: err.Error()}}
+		return status
+	case errors.Is(err, auth.ErrInput):
+		return businessError(result, 422, "INPUT_INVALID", "请求参数无效")
+	case errors.Is(err, collection.ErrNotFound):
+		return businessError(result, 404, "NOT_FOUND", err.Error())
+	case errors.Is(err, collection.ErrPermission):
+		return businessError(result, 403, "PERMISSION_DENIED", err.Error())
+	case errors.Is(err, collection.ErrVersion):
+		return businessError(result, 409, "VERSION_CONFLICT", err.Error())
+	case errors.Is(err, collection.ErrBusy):
+		return businessError(result, 409, "SOURCE_BUSY", err.Error())
+	case errors.Is(err, collection.ErrDisabled):
+		return businessError(result, 409, "SOURCE_DISABLED", err.Error())
+	case errors.Is(err, collection.ErrBound):
+		return businessError(result, 409, "SOURCE_ALREADY_BOUND", err.Error())
+	case errors.Is(err, collection.ErrIdempotency):
+		return businessError(result, 409, "IDEMPOTENCY_CONFLICT", err.Error())
+	default:
+		return businessError(result, 500, "COLLECTION_UNAVAILABLE", "日志源请求失败，请稍后重试")
+	}
+}
