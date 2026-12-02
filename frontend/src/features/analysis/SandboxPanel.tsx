@@ -15,7 +15,10 @@ const active = (task: SandboxTask) => task.status === 'queued' || task.status ==
 export function SandboxPanel({ raw, session, onNavigate }: { raw: string; session: Session } & Pick<DatasetNavigation, 'onNavigate'>) {
   let source = ''
   try { const value = JSON.parse(raw) as { source?: string }; if (value.source === 'ssh' || value.source === 'nginx') source = value.source } catch { /* 编辑中的 JSON 由后端统一校验。 */ }
-  const [offset, setOffset] = useState(0)
+  const [pagination, setPagination] = useState({ source, offset: 0 })
+  if (pagination.source !== source) setPagination({ source, offset: 0 })
+  const offset = pagination.source === source ? pagination.offset : 0
+  const setOffset = (offset: number) => setPagination({ source, offset })
   const datasets = useAPI<Page<Dataset>>(`/datasets?limit=25&offset=${offset}&source=${source}`, undefined, !!source)
   const [selected, setSelected] = useState<Dataset>()
   const [pending, setPending] = useState(false)
