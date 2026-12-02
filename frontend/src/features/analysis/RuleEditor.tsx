@@ -1,3 +1,4 @@
+import { SandboxPanel } from './SandboxPanel'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, jsonRequest, requestAPI, type Page } from '../../shared/api/business'
@@ -31,16 +32,21 @@ export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
   const [loaded, setLoaded] = useState<EditableDraft>()
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
-  const allowed = session.permissions.includes(id ? 'rules.draft' : 'rules.validate')
+  const allowed = session.permissions.includes('rules.validate')
   useEffect(() => {
     if (!id || !allowed) return
     const controller = new AbortController()
-    loadDraft(id, controller.signal).then(
+    void (session.permissions.includes('rules.draft') ? loadDraft(id, controller.signal) :
+      requestAPI<Page<PublishedRule>>('/rules/' + id + '/versions?limit=1', { signal: controller.signal }, undefined, decodeRuleJSON).then(page => {
+        const rule = page.items[0]
+        if (!rule) throw new ApiError('规则没有已发布版本。', 404)
+        return { rule_id: id, draft_revision: 0, row_version: rule.row_version, spec: rule.snapshot.spec } as EditableDraft
+      })).then(
       draft => { if (!controller.signal.aborted) setLoaded(draft) },
       failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) },
     )
     return () => controller.abort()
-  }, [id, allowed, retry])
+  }, [id, allowed, retry, session.permissions])
   return <>
     <p><a href="/rules" onClick={event => onNavigate(event, '/rules')}>返回规则库</a></p>
     {!allowed ? <p>当前角色仅可访问已发布版本。</p> :
@@ -141,8 +147,8 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
 
-  return <section className="panel" aria-labelledby="draft-heading">
-    <h2 id="draft-heading">{saved ? saved.rule_id + ' · 编辑草稿' : canSave ? '新建规则草稿' : '校验规则 JSON'}</h2>
+  return <><section className="panel" aria-labelledby="draft-heading">
+    <h2 id="draft-heading">{saved ? saved.rule_id + (canSave ? ' · 编辑草稿' : ' · 候选规则') : canSave ? '新建规则草稿' : '校验规则 JSON'}</h2>
     <form className="business-form" method="post" action="/api/v1/rules/validate" onSubmit={act}>
       {!saved && <div className="field"><label htmlFor="rule-kind">起始模板</label>
         <select id="rule-kind" disabled={pending} value={template} onChange={event => {
@@ -172,4 +178,6 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       {latestURL && <a href={latestURL} onClick={event => onNavigate(event, latestURL)}>查看已发布版本 v{published.snapshot.version}</a>}
     </form>
   </section>
+    {session.permissions.includes('rules.sandbox') && <SandboxPanel raw={raw} session={session} onNavigate={onNavigate} />}
+  </>
 }

@@ -1,3 +1,5 @@
+import { EvidenceTimeline } from './EvidenceTimeline'
+import { FindingSummary } from './FindingSummary'
 import { useAPI, filterParams, datetimeValue, formatTime, type Page } from '../../shared/api/business'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
 import type { DatasetNavigation } from '../datasets/DatasetsPanel'
@@ -36,9 +38,9 @@ export function AlertDetail({ id, search, onNavigate, go }: DatasetNavigation & 
   const finding = query.data?.finding
   return <>
     <p><a href="/alerts" onClick={event => onNavigate(event, '/alerts')}>返回告警列表</a></p><QueryState {...query} retry={query.reload} />
-    {query.data && finding && <section className="panel" aria-labelledby="alert-detail-heading"><h2 id="alert-detail-heading">{finding.rule_id} v{finding.rule_version} · 严重性：{severityNames[finding.severity]}</h2><p>{alertStatus[query.data.status]} · 实际计数 {finding.actual_count} / 阈值 {finding.threshold}</p><p>{finding.group_fields.map((field, index) => `${field} = ${String(finding.group_values[index])}`).join('；')}</p><p>闭合窗口 [{formatTime(finding.window_start_us)}, {formatTime(finding.window_end_us)}]，完整证据共 {finding.evidence.length} 条。</p><p>人工认领、处置与通知仍在开发中。</p><details><summary>规则、结果与稳定身份</summary><pre>{JSON.stringify({ reason_code: finding.reason_code, spec_hash: finding.spec_hash, engine_semantics_version: finding.engine_semantics_version, fingerprint: finding.fingerprint, result_digest: finding.result_digest }, null, 2)}</pre></details></section>}
+    {query.data && finding && <section className="panel" aria-labelledby="alert-detail-heading"><h2 id="alert-detail-heading">告警详情 · {alertStatus[query.data.status]}</h2><FindingSummary finding={finding} /><p>人工认领、处置与通知仍在开发中。</p></section>}
     <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} retry={evidence.reload} />
-      {evidence.data && <><div className="table-scroll" role="region" aria-label="完整告警证据" tabIndex={0}><table className="data-table"><thead><tr><th scope="col">证据 / 输入序号</th><th scope="col">UTC 时间</th><th scope="col">类型 / 来源</th><th scope="col">原始位置</th></tr></thead><tbody>{evidence.data.items.map(item => <tr key={item.ordinal}><th scope="row">{item.ordinal} / #{item.event.event_index}</th><td>{formatTime(item.event.event_time_us)}</td><td>{item.event.kind}<br />{item.event.src_ip} · {item.event.user?.name ?? ''}</td><td><a href={`/datasets/${item.event.dataset_id}?view=lines&line=${item.event.raw_ref.line_no}`} onClick={event => onNavigate(event, `/datasets/${item.event.dataset_id}?view=lines&line=${item.event.raw_ref.line_no}`)}>查看原始第 {item.event.raw_ref.line_no} 行</a></td></tr>)}</tbody></table></div><Pagination offset={evidence.data.offset} pageSize={evidence.data.limit} count={evidence.data.items.length} hasMore={evidence.data.has_more} onPage={offset => go(`/alerts/${id}?limit=${evidence.data!.limit}&offset=${offset}`)} /></>}
+      {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><Pagination offset={evidence.data.offset} pageSize={evidence.data.limit} count={evidence.data.items.length} hasMore={evidence.data.has_more} onPage={offset => go(`/alerts/${id}?limit=${evidence.data!.limit}&offset=${offset}`)} /></>}
     </section>
   </>
 }

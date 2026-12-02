@@ -279,5 +279,54 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		}
 		request("admin", "PATCH", prefix+"/enabled", []byte(`{"enabled":false,"row_version":1}`), "application/json", "", true, 200)
 	}
-	write("analyst", "/rules/sandbox", `{}`, "", 501)
+	sandboxBody := fmt.Sprintf(`{"dataset_id":%q,"spec":%s}`, datasetID, spec)
+	write("", "/rules/sandbox", sandboxBody, "sandbox-api-key", 401)
+	write("auditor", "/rules/sandbox", sandboxBody, "sandbox-api-key", 403)
+	request("analyst", "POST", "/rules/sandbox", []byte(sandboxBody), "application/json", "sandbox-api-key", false, 403)
+	write("analyst", "/rules/sandbox", sandboxBody, "", 422)
+	write("analyst", "/rules/sandbox", `{}`, "sandbox-bad-key", 422)
+	write("analyst", "/rules/sandbox", `{"dataset_id":"missing","spec":{}}`, "sandbox-invalid", 422)
+	invalidSandbox := fmt.Sprintf(`{"dataset_id":%q,"spec":%s}`, datasetID, unknown)
+	bad := write("analyst", "/rules/sandbox", invalidSandbox, "sandbox-invalid", 422)
+	if !bytes.Contains(bad.Body.Bytes(), []byte(`"/field~1extra"`)) {
+		t.Fatal(bad.Body.String())
+	}
+	decodeSandbox := func(w *httptest.ResponseRecorder) analysis.SandboxTask {
+		t.Helper()
+		var body struct {
+			Data analysis.SandboxTask `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Data
+	}
+	sandbox := decodeSandbox(write("analyst", "/rules/sandbox", sandboxBody, "sandbox-api-key", 202))
+	duplicateSandbox := decodeSandbox(write("analyst", "/rules/sandbox", sandboxBody, "sandbox-api-key", 202))
+	if sandbox.ID != duplicateSandbox.ID {
+		t.Fatal("沙箱重复提交未复用")
+	}
+	read("auditor", "/rules/sandbox/"+sandbox.ID, 403)
+	read("", "/rules/sandbox/"+sandbox.ID, 401)
+	read("admin", "/rules/sandbox/"+sandbox.ID, 200)
+	read("admin", "/rules/sandbox/"+sandbox.ID+"?unexpected=1", 422)
+	read("admin", "/rules/sandbox/missing", 404)
+	write("analyst", "/rules/sandbox/"+sandbox.ID, `{}`, "sandbox-method", 405)
+	changedBody := bytes.Replace([]byte(sandboxBody), []byte(`"threshold": 5`), []byte(`"threshold": 6`), 1)
+	write("analyst", "/rules/sandbox", string(changedBody), "sandbox-api-key", 409)
+	sandboxDeadline := time.Now().Add(15 * time.Second)
+	for {
+		sandbox = decodeSandbox(read("analyst", "/rules/sandbox/"+sandbox.ID, 200))
+		if sandbox.Status == "succeeded" {
+			break
+		}
+		if sandbox.Status == "failed" || time.Now().After(sandboxDeadline) {
+			t.Fatal("沙箱未成功", sandbox)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(sandbox.Findings) != 1 || sandbox.Findings[0].RuleVersion != 0 || len(sandbox.Findings[0].Evidence) != 5 {
+		t.Fatal(sandbox)
+	}
+	write("analyst", "/rules/sandbox", `{}`, "", 422)
 }

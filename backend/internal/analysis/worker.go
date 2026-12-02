@@ -52,6 +52,9 @@ func (s *Service) Recover(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := s.recoverSandbox(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -66,7 +69,11 @@ func (s *Service) Run(ctx context.Context, logger *slog.Logger) {
 		if err != nil {
 			logger.Error("后台分析失败", "error", err)
 		}
-		if worked && err == nil {
+		sandboxWorked, sandboxErr := s.processSandbox(ctx)
+		if sandboxErr != nil {
+			logger.Error("沙箱执行失败", "error", sandboxErr)
+		}
+		if (worked || sandboxWorked) && err == nil && sandboxErr == nil {
 			continue
 		}
 		select {
@@ -182,8 +189,10 @@ type storedIterator struct {
 
 func (i *storedIterator) Next(ctx context.Context) (event.Event, bool, error) {
 	if i.position == len(i.batch) {
-		if _, err := i.service.db.ExecContext(ctx, `UPDATE analysis_tasks SET phase='detecting',processed_events=? WHERE id=? AND status='running'`, i.processed, i.task); err != nil {
-			return event.Event{}, false, err
+		if i.task != "" {
+			if _, err := i.service.db.ExecContext(ctx, `UPDATE analysis_tasks SET phase='detecting',processed_events=? WHERE id=? AND status='running'`, i.processed, i.task); err != nil {
+				return event.Event{}, false, err
+			}
 		}
 		var rows *sql.Rows
 		var err error

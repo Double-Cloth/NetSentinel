@@ -73,6 +73,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 .skip-link { position: fixed; left: 16px; top: -80px; z-index: 10; padding: 8px 16px; background: var(--background); }
 .skip-link:focus { top: 8px; }
 .account-name { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.sandbox-finding + .sandbox-finding { border-top: 1px solid var(--border); margin-top: 32px; padding-top: 24px; }
 .rule-validation { overflow-wrap: anywhere; }
 .field textarea[aria-invalid='true'], .field input[aria-invalid='true'], .field select[aria-invalid='true'] { border-color: var(--danger); }
 .business-form { max-width: 560px; display: grid; gap: 16px; }
