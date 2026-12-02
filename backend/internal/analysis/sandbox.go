@@ -241,7 +241,9 @@ func (s *Service) processSandbox(ctx context.Context) (bool, error) {
 	defer finishCancel()
 	err = s.finishSandbox(finishCtx, task.ID, state, code, sink.findings, stats)
 	if err != nil {
-		fallback := s.finishSandbox(finishCtx, task.ID, "failed", "SANDBOX_COMMIT_FAILED", []finding.Finding{}, stats)
+		fallbackCtx, fallbackCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer fallbackCancel()
+		fallback := s.finishSandbox(fallbackCtx, task.ID, "failed", "SANDBOX_COMMIT_FAILED", []finding.Finding{}, stats)
 		return true, errors.Join(err, fallback)
 	}
 	return true, nil
