@@ -1,3 +1,4 @@
+import { SandboxDetail } from '../features/analysis/SandboxPanel'
 import { useEffect, useState, type MouseEvent } from 'react'
 import { RecentSources, SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
 import { HealthPanel } from '../features/overview/HealthPanel'
@@ -29,9 +30,10 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
   const taskID = /^\/tasks\/([^/]+)$/.exec(path)?.[1]
   const alertID = /^\/alerts\/([^/]+)$/.exec(path)?.[1]
   const sourceID = /^\/settings\/sources\/([^/]+)$/.exec(path)?.[1]
+  const sandboxID = /^\/rules\/sandbox\/([A-Za-z0-9_-]+)$/.exec(path)?.[1]
   const ruleEditID = /^\/rules\/([A-Za-z0-9_-]+)\/edit$/.exec(path)?.[1]
   const ruleVersion = /^\/rules\/([A-Za-z0-9_-]+)\/versions\/([1-9][0-9]*)$/.exec(path)
-  const page = modules.find(item => item.path === path || (item.path === '/settings' && (path === '/settings/users' || path === '/settings/sources' || sourceID)) || (item.path === '/rules' && (ruleEditID || ruleVersion || path === '/rules/new')) || (item.path === '/datasets' && datasetID) || (item.path === '/tasks' && taskID) || (item.path === '/alerts' && alertID))
+  const page = modules.find(item => item.path === path || (item.path === '/settings' && (path === '/settings/users' || path === '/settings/sources' || sourceID)) || (item.path === '/rules' && (sandboxID || ruleEditID || ruleVersion || path === '/rules/new')) || (item.path === '/datasets' && datasetID) || (item.path === '/tasks' && taskID) || (item.path === '/alerts' && alertID))
 
   useEffect(() => {
     const update = () => { setURL(window.location.pathname + window.location.search); setMenuOpen(false) }
@@ -91,7 +93,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
             </section>
             <p className="stage-note">基础框架阶段，业务流程按项目增量计划接入。</p>
           </> : taskID ? <TaskDetail key={taskID} id={taskID} session={session} onNavigate={navigate} go={go} /> : alertID ? <AlertDetail key={alertID} id={alertID} search={search} onNavigate={navigate} go={go} /> : path === '/tasks' ? <TasksPanel session={session} search={search} onNavigate={navigate} go={go} /> : path === '/alerts' ? <AlertsPanel search={search} onNavigate={navigate} go={go} /> : ruleVersion ? <RuleHistory key={ruleVersion[1]} id={ruleVersion[1]} version={ruleVersion[2]} search={search} onNavigate={navigate} go={go} /> :
-            path === '/rules/new' || ruleEditID ? <RuleEditor key={path} id={ruleEditID} session={session} onNavigate={navigate} go={go} /> :
+            sandboxID && !ruleEditID ? <SandboxDetail key={sandboxID} id={sandboxID} session={session} onNavigate={navigate} /> : path === '/rules/new' || ruleEditID ? <RuleEditor key={path} id={ruleEditID} session={session} onNavigate={navigate} go={go} /> :
             path === '/rules' ? <RulesPanel session={session} search={search} onNavigate={navigate} go={go} /> : datasetID ? <DatasetDetail key={datasetID} id={datasetID} search={search} onNavigate={navigate} go={go} /> : path === '/datasets' ? <DatasetsPanel session={session} search={search} onNavigate={navigate} go={go} /> : sourceID ? <SourceDetail key={sourceID} session={session} id={sourceID} search={search} onNavigate={navigate} go={go} /> : path === '/settings/sources' ? <SourcesPanel session={session} onNavigate={navigate} go={go} /> : page?.path === '/settings' ? <><p><a href="/settings/sources" onClick={event => navigate(event, '/settings/sources')}>日志源与采集设置</a></p><UsersPanel session={session} /></> : path === '/audit' ? <AuditPanel search={search} onSearch={value => {
             const target = `/audit${value ? `?${value}` : ''}`
             window.history.pushState(null, '', target)

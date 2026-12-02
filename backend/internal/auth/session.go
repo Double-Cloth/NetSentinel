@@ -203,7 +203,7 @@ func sessionFor(user User, token string) Session {
 		permissions = append(permissions, "datasets.import", "users.manage", "sources.manage", "rules.draft", "rules.publish", "rules.enable")
 	}
 	if user.Role == Admin || user.Role == Analyst {
-		permissions = append(permissions, "tasks.create", "rules.validate")
+		permissions = append(permissions, "tasks.create", "rules.validate", "rules.sandbox")
 	}
 	return Session{User: user, Permissions: permissions, CSRFToken: base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}
 }

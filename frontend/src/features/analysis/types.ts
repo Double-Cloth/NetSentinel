@@ -52,13 +52,7 @@ export interface Alert {
   id: string
   status: string
   row_version: number
-  finding: {
-    dataset_id: string; rule_id: string; rule_version: number; spec_hash: string; engine_semantics_version: string
-    severity: string; actual_count: number; threshold: number; reason_code: string; fingerprint: string; result_digest: string
-    window_start_us: number; window_end_us: number; trigger_time_us: number
-    group_fields: string[]; group_values: unknown[]
-    evidence: { event_id: string }[]
-  }
+  finding: Finding
 }
 export interface Evidence { ordinal: number; stage_id: string; event: LogEvent }
 export const taskStatus: Record<string, string> = { queued: '排队中', running: '运行中', committing: '正在发布', succeeded: '已完成', failed: '失败' }
@@ -66,3 +60,17 @@ export const phases: Record<string, string> = { queued: '等待执行', reading:
 export const severityNames: Record<string, string> = { low: '低', medium: '中', high: '高', critical: '严重' }
 export const alertStatus: Record<string, string> = { open: '待处置', acknowledged: '已认领', closed: '已关闭', false_positive: '误报' }
 export const isActive = (task: Task) => !['succeeded', 'failed'].includes(task.status)
+
+export interface Finding {
+  dataset_id: string; rule_id: string; rule_version: number; spec_hash: string; engine_semantics_version: string
+  severity: string; detection_type: RuleKind; actual_count: number; threshold: number; reason_code: string; fingerprint: string; result_digest: string
+  window_start_us: number; window_end_us: number; trigger_time_us: number; first_evidence_time_us: number
+  group_fields: string[]; group_values: unknown[]
+  distinct_field?: string; actual_distinct?: number; unique_values?: unknown[]; stage_counts?: Record<string, number>
+  evidence: { event_id: string; event_index: number; event_time_us: number; stage_id?: string; raw_ref: LogEvent['raw_ref'] }[]
+}
+export interface SandboxTask {
+  id: string; dataset_id: string; status: string; error_code?: string; created_at_us: number; expires_at_us: number
+  snapshot: Task['snapshot']; findings: Finding[]
+  stats: Task['stats'] & { rules?: Record<string, { evaluated_events: number; matched_events: number; skipped_missing_group: number; skipped_missing_distinct?: number }> }
+}

@@ -62,14 +62,14 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
               <td><div className="actions">{canDraft && <a href={edit} onClick={event => onNavigate(event, edit)}>编辑草稿</a>}
                 {session.permissions.includes('rules.enable') && <button type="button" disabled={!!pendingID} onClick={() => void toggle(rule)}
                   aria-label={(rule.enabled ? '停用 ' : '启用 ') + rule.rule_id}>{rule.enabled ? '停用' : '启用'}</button>}
-                {!canDraft && '只读'}</div></td>
+                {!canDraft && (session.permissions.includes('rules.sandbox') ? <a href={edit} onClick={event => onNavigate(event, edit)}>试跑候选规则</a> : '只读')}</div></td>
             </tr>
           })}</tbody></table></div> : <p>{search ? '没有符合筛选条件的规则。' : '暂无已发布规则。'}</p>)}
       <p role="status">{message}</p>{error && <p className="error-message" role="alert">{error}</p>}
     </section>
     {session.permissions.includes('rules.validate') && <section className="panel" aria-labelledby="drafts-heading">
-      <div className="section-heading"><h2 id="drafts-heading">{canDraft ? '规则草稿' : '规则校验'}</h2>
-        <a href="/rules/new" onClick={event => onNavigate(event, '/rules/new')}>{canDraft ? '新建草稿' : '校验规则 JSON'}</a>
+      <div className="section-heading"><h2 id="drafts-heading">{canDraft ? '规则草稿' : '规则校验与试跑'}</h2>
+        <a href="/rules/new" onClick={event => onNavigate(event, '/rules/new')}>{canDraft ? '新建草稿' : '校验并试跑规则 JSON'}</a>
       </div>
       {canDraft && <><QueryState {...drafts} retry={drafts.reload} />
         {drafts.data && (drafts.data.items.length ? <><ul className="recent-list">{drafts.data.items.map(draft => {

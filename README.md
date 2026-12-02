@@ -48,7 +48,7 @@ DESIGN.md               中文界面、视觉 token 与交互规范
 
 基础代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、HTTP 健康检查、请求标识，以及真实服务状态工作台。根目录规则约束后续实现，模块可通过现有 CI 独立检查。
 
-当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 已接入四格式补录、数据集与事件筛选、解析诊断和原文，工作台展示最近输入，见[Web 补录与证据查询](Documentation/Implementation/WP-06_Web补录与证据查询.md)。首次部署默认启用内置 R-001 v1，新的就绪批次自动采用与日志来源匹配的启用规则，admin/analyst 可手动复核或重跑，三角色可查询真实任务、告警及完整原文证据；工作台优先显示待处置告警，见[固定规则分析与告警](Documentation/Implementation/WP-08_固定规则分析与告警.md)。定时采集已接入同一分析链路。部署与恢复见[定时采集与发布验收](Documentation/Implementation/v0.1.0_定时采集与发布验收.md)。三类规则的草稿、不可变发布、启停、历史差异和已有任务的兼容行为见[规则生命周期交付记录](Documentation/Implementation/WP-10_规则生命周期.md)。本次变更实现采集来源的跨批次前缀回放与触发批次所有权，详见[ADR-010](Documentation/ADR/010_跨批次来源前缀回放.md)；轮转衔接、迟到回填、规则沙箱、人工处置和通知仍待后续工作包完成。
+当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 已接入四格式补录、数据集与事件筛选、解析诊断和原文，工作台展示最近输入，见[Web 补录与证据查询](Documentation/Implementation/WP-06_Web补录与证据查询.md)。首次部署默认启用内置 R-001 v1，新的就绪批次自动采用与日志来源匹配的启用规则，admin/analyst 可手动复核或重跑，三角色可查询真实任务、告警及完整原文证据；工作台优先显示待处置告警，见[固定规则分析与告警](Documentation/Implementation/WP-08_固定规则分析与告警.md)。定时采集已接入同一分析链路。部署与恢复见[定时采集与发布验收](Documentation/Implementation/v0.1.0_定时采集与发布验收.md)。三类规则的草稿、不可变发布、启停、历史差异和已有任务的兼容行为见[规则生命周期交付记录](Documentation/Implementation/WP-10_规则生命周期.md)。本次变更实现采集来源的跨批次前缀回放与触发批次所有权，详见[ADR-010](Documentation/ADR/010_跨批次来源前缀回放.md)；规则沙箱、隔离结果与阶段证据时间线见 [WP-12 交付记录](Documentation/Implementation/WP-12_规则沙箱与证据时间线.md)；轮转衔接、迟到回填、人工处置和通知仍待后续工作包完成。
 
 ## 本地启动
 
@@ -96,6 +96,7 @@ npm run dev
 | `POST /api/v1/rules/validate`、`PUT /api/v1/rules/{id}/draft` | admin/analyst 校验三类规则，admin 按修订保存草稿 |
 | `POST /api/v1/rules/{id}/publish`、`PATCH /api/v1/rules/{id}/enabled` | admin 按草稿修订与对象版本发布或启停，冲突返回 409 |
 | `GET /api/v1/rules/{id}/versions`、`GET /api/v1/rules/{id}/versions/{version}` | 三角色分页读取历史发布版本和指定配置 |
+| `POST /api/v1/rules/sandbox`、`GET /api/v1/rules/sandbox/{id}` | admin/analyst 提交候选规则和单个数据集，幂等试跑，结果仅本人或 admin 可查，保留 24 小时 |
 | `GET /api/v1/log-sources`、`GET /api/v1/log-sources/{id}/attempts` | 三角色查看来源和采集历史 |
 | `POST /api/v1/log-sources`、`PATCH /api/v1/log-sources/{id}`、`POST /api/v1/log-sources/{id}/{test,retry}` | admin 创建和修改来源、提交连接测试或重试 |
 | `GET /api/v1/tasks`、`GET /api/v1/tasks/{id}` | 三角色查询真实任务、进度、快照与指标 |

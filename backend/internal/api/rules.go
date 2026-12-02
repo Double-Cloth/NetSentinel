@@ -13,18 +13,18 @@ import (
 
 func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response, parts []string) int {
 	path := strings.Join(parts, "/")
+	if (path == "rules/sandbox" && r.Method != http.MethodGet) || (len(parts) == 3 && parts[1] == "sandbox" && !slices.Contains([]string{"draft", "publish", "enabled", "versions"}, parts[2])) {
+		return handleSandbox(w, r, deps, result, parts)
+	}
 	if (path == "rules/validate" && r.Method == http.MethodPost) || path == "rules/drafts" || (len(parts) == 3 && parts[1] != "" && parts[2] == "draft") || (len(parts) == 1 && r.Method == http.MethodPost) {
 		return handleDrafts(w, r, deps, result, path)
 	}
 	write := r.Method != http.MethodGet
-	sandbox := path == "rules/sandbox" && r.Method == http.MethodPost
-	session, status := businessSession(r, deps, result, write && !sandbox, write)
+	session, status := businessSession(r, deps, result, write, write)
 	if status != 0 {
 		return status
 	}
-	if sandbox && session.User.Role == auth.Auditor {
-		return businessError(result, 403, "PERMISSION_DENIED", "当前角色只能查看已发布规则")
-	}
+
 	if deps.Analysis == nil {
 		return businessError(result, 503, "ANALYSIS_UNAVAILABLE", "分析服务暂不可用")
 	}
@@ -48,8 +48,6 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		}
 	case r.URL.RawQuery != "":
 		err = auth.ErrInput
-	case sandbox:
-		return businessError(result, 501, "NOT_IMPLEMENTED", "规则沙箱尚在开发中")
 	case len(parts) == 2 && parts[1] != "" && !write:
 		if session.User.Role == auth.Admin {
 			result.Data, err = deps.Analysis.RuleWithDraft(ctx, parts[1])
