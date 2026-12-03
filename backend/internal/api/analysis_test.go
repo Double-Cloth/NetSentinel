@@ -329,4 +329,85 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Fatal(sandbox)
 	}
 	write("analyst", "/rules/sandbox", `{}`, "", 422)
+	actionPrefix := "/alerts/" + alert.ID
+	read("", actionPrefix+"/actions", 401)
+	read("auditor", actionPrefix+"/actions", 200)
+	read("analyst", "/alerts/assignees", 403)
+	read("auditor", "/alerts/assignees", 403)
+	read("admin", "/alerts/assignees?limit=1", 200)
+	read("admin", "/alerts/assignees?unknown=1", 422)
+	read("admin", actionPrefix+"/claim", 405)
+	read("admin", actionPrefix+"/actions?limit=0", 422)
+	read("admin", "/alerts/missing/actions", 404)
+	claimBody := `{"row_version":1}`
+	write("", actionPrefix+"/claim", claimBody, "claim-api-key", 401)
+	write("auditor", actionPrefix+"/claim", claimBody, "claim-api-key", 403)
+	request("analyst", "POST", actionPrefix+"/claim", []byte(claimBody), "application/json", "claim-api-key", false, 403)
+	request("analyst", "PATCH", actionPrefix+"/claim", []byte(claimBody), "application/json", "claim-api-key", true, 405)
+	write("analyst", actionPrefix+"/claim", claimBody, "", 422)
+	write("analyst", actionPrefix+"/claim", `{"row_version":1,"unexpected":true}`, "claim-bad", 422)
+	write("analyst", actionPrefix+"/claim", `{"row_version":0}`, "claim-bad", 422)
+	decodeAction := func(w *httptest.ResponseRecorder) analysis.AlertAction {
+		t.Helper()
+		var body struct {
+			Data analysis.AlertAction `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body.Data
+	}
+	claim := decodeAction(write("analyst", actionPrefix+"/claim", claimBody, "claim-api-key", 200))
+	retriedClaim := decodeAction(write("analyst", actionPrefix+"/claim", claimBody, "claim-api-key", 200))
+	if claim.ID != retriedClaim.ID || claim.ToAssigneeID != clients["analyst"].session.User.ID || claim.RowVersion != 2 {
+		t.Fatal(claim, retriedClaim)
+	}
+	write("admin", actionPrefix+"/claim", claimBody, "stale-claim-key", 409)
+	write("analyst", actionPrefix+"/actions", `{"action":"claim","row_version":2}`, "wrong-action", 422)
+	write("analyst", actionPrefix+"/actions", `{"action":"comment","row_version":2,"reason":" "}`, "empty-comment", 422)
+	assignBody := fmt.Sprintf(`{"assignee_id":%q,"row_version":2,"reason":"管理员跟进"}`, clients["admin"].session.User.ID)
+	write("analyst", actionPrefix+"/assign", assignBody, "assign-api-key", 403)
+	write("admin", actionPrefix+"/assign", assignBody, "assign-api-key", 200)
+	write("analyst", actionPrefix+"/actions", `{"action":"close","row_version":3,"reason":"已转派后无权处置"}`, "old-owner-key", 403)
+	write("admin", actionPrefix+"/actions", `{"action":"false_positive","row_version":2,"reason":"旧版本"}`, "stale-action", 409)
+	write("admin", actionPrefix+"/actions", `{"action":"false_positive","row_version":3,"reason":"合成验证样本"}`, "false-positive-api", 200)
+	write("admin", actionPrefix+"/actions", `{"action":"close","row_version":4,"reason":"不可改变终态"}`, "terminal-api", 409)
+	terminalComment := `{"action":"comment","row_version":4,"reason":"补充人工排查结果"}`
+	comment := decodeAction(write("admin", actionPrefix+"/actions", terminalComment, "terminal-comment-api", 200))
+	duplicateComment := decodeAction(write("admin", actionPrefix+"/actions", terminalComment, "terminal-comment-api", 200))
+	if comment.ID != duplicateComment.ID || comment.RowVersion != 5 {
+		t.Fatal(comment, duplicateComment)
+	}
+	write("admin", actionPrefix+"/actions", `{"action":"comment","row_version":4,"reason":"改变原请求"}`, "terminal-comment-api", 409)
+	historyResponse := read("auditor", actionPrefix+"/actions?limit=1&offset=1", 200)
+	var actionHistory struct {
+		Data auth.Page[analysis.AlertAction] `json:"data"`
+	}
+	if err := json.Unmarshal(historyResponse.Body.Bytes(), &actionHistory); err != nil || !actionHistory.Data.HasMore || len(actionHistory.Data.Items) != 1 || actionHistory.Data.Items[0].Action != "false_positive" {
+		t.Fatal(historyResponse.Body.String(), err)
+	}
+	ownedResponse := read("auditor", "/alerts?assignee_id="+clients["admin"].session.User.ID+"&status=false_positive", 200)
+	if !bytes.Contains(ownedResponse.Body.Bytes(), []byte(alert.ID)) {
+		t.Fatal("负责人筛选缺失", ownedResponse.Body.String())
+	}
+	finalRerun := decodeTask(write("analyst", "/tasks/"+manual.ID+"/rerun", `{}`, "disposed-rerun-api", 202))
+	finalDeadline := time.Now().Add(15 * time.Second)
+	for {
+		finalRerun = decodeTask(read("auditor", "/tasks/"+finalRerun.ID, 200))
+		if finalRerun.Status == "succeeded" {
+			break
+		}
+		if finalRerun.Status == "failed" || time.Now().After(finalDeadline) {
+			t.Fatal("处置后重跑失败", finalRerun)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	finalAlert := read("auditor", actionPrefix, 200)
+	var disposed struct {
+		Data analysis.Alert `json:"data"`
+	}
+	if err := json.Unmarshal(finalAlert.Body.Bytes(), &disposed); err != nil || disposed.Data.RowVersion != 5 || disposed.Data.Status != "false_positive" || disposed.Data.AssigneeID != clients["admin"].session.User.ID || finalRerun.ReusedAlerts != 1 {
+		t.Fatal("重跑改变处置", finalAlert.Body.String(), err)
+	}
+
 }

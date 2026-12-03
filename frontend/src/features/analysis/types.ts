@@ -52,8 +52,17 @@ export interface Alert {
   id: string
   status: string
   row_version: number
+  assignee_id: string
+  assignee_username: string
   finding: Finding
 }
+export interface AlertAction {
+  id: string; alert_id: string; actor_id: string; actor_username: string; action: string
+  from_status: string; to_status: string; from_assignee_id: string; to_assignee_id: string
+  from_assignee_username: string; to_assignee_username: string
+  from_row_version: number; row_version: number; reason: string; created_at_us: number
+}
+export interface Assignee { id: string; username: string; role: 'admin' | 'analyst' }
 export interface Evidence { ordinal: number; stage_id: string; event: LogEvent }
 export const taskStatus: Record<string, string> = { queued: '排队中', running: '运行中', committing: '正在发布', succeeded: '已完成', failed: '失败' }
 export const phases: Record<string, string> = { queued: '等待执行', reading: '读取输入', detecting: '引擎检测', writing: '暂存结果', committing: '事务发布', completed: '完成', initializing: '初始化' }

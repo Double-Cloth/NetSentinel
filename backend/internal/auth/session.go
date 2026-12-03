@@ -200,10 +200,10 @@ func sessionFor(user User, token string) Session {
 		permissions = append(permissions, "datasets.read", "sources.read", "audit.read", "rules.read", "tasks.read", "alerts.read")
 	}
 	if user.Role == Admin {
-		permissions = append(permissions, "datasets.import", "users.manage", "sources.manage", "rules.draft", "rules.publish", "rules.enable")
+		permissions = append(permissions, "datasets.import", "users.manage", "sources.manage", "rules.draft", "rules.publish", "rules.enable", "alerts.assign")
 	}
 	if user.Role == Admin || user.Role == Analyst {
-		permissions = append(permissions, "tasks.create", "rules.validate", "rules.sandbox")
+		permissions = append(permissions, "tasks.create", "rules.validate", "rules.sandbox", "alerts.claim", "alerts.act")
 	}
 	return Session{User: user, Permissions: permissions, CSRFToken: base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}
 }
