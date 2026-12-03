@@ -127,7 +127,7 @@ printf '%s\n' "$admin_password" | docker compose exec -T api /app/server -init-a
 unset admin_password
 ```
 
-需要定时采集时，按[授权源部署](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#部署配置)使用只读挂载配置。访问 [容器 Web](http://127.0.0.1:8088)。Web 端口默认绑定本机，可在根目录 `.env` 设置 `NETSENTINEL_WEB_PORT`。使用 HTTPS 反向代理或非本机浏览器 Origin 时，设置 `NETSENTINEL_PUBLIC_ORIGIN` 为浏览器地址的协议、主机和端口，例如 `https://netsentinel.example`。SQLite 使用 `netsentinel-data` 命名卷，停止应用使用 `docker compose down`。升级前停止应用并备份命名卷，迁移后进行就绪检查。
+需要定时采集时，按[授权源部署](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#部署配置)使用只读挂载配置。访问 [容器 Web](http://127.0.0.1:8088)。Web 端口默认绑定本机，可在根目录 `.env` 设置 `NETSENTINEL_WEB_PORT`。使用 HTTPS 反向代理或非本机浏览器 Origin 时，设置 `NETSENTINEL_PUBLIC_ORIGIN` 为浏览器地址的协议、主机和端口，例如 `https://netsentinel.example`。SQLite 使用 `netsentinel-data` 命名卷，停止应用使用 `docker compose down`。升级前停止应用并备份命名卷，迁移后进行就绪检查。离线备份、空卷恢复及隔离演练命令见 [WP-18 离线数据卷备份与恢复](Documentation/Implementation/WP-18_离线数据卷备份恢复.md)。
 
 ## 开发验证
 
