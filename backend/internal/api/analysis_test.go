@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -438,12 +439,42 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	write("admin", actionPrefix+"/actions", `{"action":"false_positive","row_version":3,"reason":"合成验证样本"}`, "false-positive-api", 200)
 	write("admin", actionPrefix+"/actions", `{"action":"close","row_version":4,"reason":"不可改变终态"}`, "terminal-api", 409)
 	terminalComment := `{"action":"comment","row_version":4,"reason":"补充人工排查结果"}`
-	comment := decodeAction(write("admin", actionPrefix+"/actions", terminalComment, "terminal-comment-api", 200))
+	auditFrom := time.Now().UnixMicro()
+	firstComment := write("admin", actionPrefix+"/actions", terminalComment, "terminal-comment-api", 200)
+	comment := decodeAction(firstComment)
 	duplicateComment := decodeAction(write("admin", actionPrefix+"/actions", terminalComment, "terminal-comment-api", 200))
 	if comment.ID != duplicateComment.ID || comment.RowVersion != 5 {
 		t.Fatal(comment, duplicateComment)
 	}
 	write("admin", actionPrefix+"/actions", `{"action":"comment","row_version":4,"reason":"改变原请求"}`, "terminal-comment-api", 409)
+	auditFilters := url.Values{
+		"actor_id":    {clients["admin"].session.User.ID},
+		"action":      {"alert.comment"},
+		"object_type": {"alert"},
+		"object_id":   {alert.ID},
+		"from_us":     {fmt.Sprint(auditFrom)},
+		"to_us":       {fmt.Sprint(time.Now().UnixMicro())},
+	}
+	auditResponse := read("auditor", "/audit-logs?"+auditFilters.Encode(), 200)
+	var auditPage struct {
+		Data auth.Page[auth.AuditEntry] `json:"data"`
+	}
+	if err := json.Unmarshal(auditResponse.Body.Bytes(), &auditPage); err != nil || len(auditPage.Data.Items) != 1 {
+		t.Fatalf("处置及其重试应对应一条审计记录: %s (%v)", auditResponse.Body, err)
+	}
+	entry := auditPage.Data.Items[0]
+	if entry.RequestID != firstComment.Header().Get("X-Request-ID") || entry.ActorID != clients["admin"].session.User.ID ||
+		entry.ObjectID != alert.ID || entry.Result != "success" {
+		t.Fatalf("审计记录未关联原请求: %+v", entry)
+	}
+	var change struct {
+		ActionID   string `json:"action_id"`
+		RowVersion int64  `json:"row_version"`
+	}
+	if err := json.Unmarshal(entry.Change, &change); err != nil || change.ActionID != comment.ID || change.RowVersion != comment.RowVersion ||
+		bytes.Contains(entry.Change, []byte(comment.Reason)) {
+		t.Fatalf("审计摘要应包含处置标识和版本，省略理由正文: %s (%v)", entry.Change, err)
+	}
 	historyResponse := read("auditor", actionPrefix+"/actions?limit=1&offset=1", 200)
 	var actionHistory struct {
 		Data auth.Page[analysis.AlertAction] `json:"data"`
