@@ -1,0 +1,125 @@
+package volume
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	_ "modernc.org/sqlite"
+)
+
+func TestBackupRestore(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	target := filepath.Join(root, "target")
+	for _, dir := range []string{source, target, filepath.Join(source, "raw")} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := sql.Open("sqlite", filepath.Join(source, "netsentinel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE sample (value TEXT); INSERT INTO sample VALUES ('synthetic alert')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{"raw/sample.log": "synthetic log\n"}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(source, filepath.FromSlash(name)), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archive := filepath.Join(root, "snapshot.tar.gz")
+	if err := Backup(source, archive); err != nil {
+		t.Fatal(err)
+	}
+	if err := Backup(source, archive); err == nil || !strings.Contains(err.Error(), "已存在") {
+		t.Fatalf("重复备份应拒绝覆盖: %v", err)
+	}
+	if err := Restore(archive, target); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range files {
+		got, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(name)))
+		if err != nil || string(got) != want {
+			t.Fatalf("恢复文件 %s: %q, %v", name, got, err)
+		}
+	}
+	restoredDB, err := sql.Open("sqlite", filepath.Join(target, "netsentinel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restoredDB.Close()
+	var value string
+	if err := restoredDB.QueryRow("SELECT value FROM sample").Scan(&value); err != nil || value != "synthetic alert" {
+		t.Fatalf("恢复数据库行: %q, %v", value, err)
+	}
+	if err := Restore(archive, target); err == nil || !strings.Contains(err.Error(), "必须为空") {
+		t.Fatalf("非空目标应拒绝恢复: %v", err)
+	}
+	if err := os.WriteFile(archive, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(root, "empty")
+	if err := os.Mkdir(empty, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Restore(archive, empty); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("损坏备份应拒绝恢复: %v", err)
+	}
+	items, err := os.ReadDir(empty)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("校验失败后目标应仍为空: %v, %v", items, err)
+	}
+}
+
+func TestRestoreRejectsTraversal(t *testing.T) {
+	root := t.TempDir()
+	archive := filepath.Join(root, "malicious.tar.gz")
+	var buffer bytes.Buffer
+	gz := gzip.NewWriter(&buffer)
+	tw := tar.NewWriter(gz)
+	for _, name := range []string{"netsentinel.db", "../escaped"} {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: 1, Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, buffer.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(buffer.Bytes())
+	if err := os.WriteFile(archive+".sha256", []byte(hex.EncodeToString(digest[:])+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "target")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Restore(archive, target); err == nil || !strings.Contains(err.Error(), "非法路径") {
+		t.Fatalf("越界路径应被拒绝: %v", err)
+	}
+	items, err := os.ReadDir(target)
+	if err != nil || len(items) != 0 {
+		t.Fatalf("非法归档不应写入目标: %v, %v", items, err)
+	}
+}
