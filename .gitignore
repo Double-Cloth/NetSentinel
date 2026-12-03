@@ -28,6 +28,8 @@ test-results/
 /.playwright-cli/
 /.impeccable/
 *.test
+__pycache__/
+*.pyc
 
 # 编辑器与系统文件
 .idea/
