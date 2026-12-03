@@ -17,6 +17,9 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	if parts[0] == "rules" {
 		return handleRules(w, r, deps, result, parts)
 	}
+	if parts[0] == "alerts" && ((len(parts) == 3 && slices.Contains([]string{"claim", "assign", "actions"}, parts[2])) || path == "alerts/assignees") {
+		return handleAlertActions(w, r, deps, result, parts)
+	}
 	write := r.Method != http.MethodGet
 	session, status := businessSession(r, deps, result, false, write)
 	if status != 0 {
@@ -114,7 +117,7 @@ func analysisFilter(r *http.Request) (analysis.Filter, error) {
 	case path == "tasks":
 		allowed = []string{"status", "dataset_id"}
 	case path == "alerts":
-		allowed = []string{"status", "dataset_id", "severity", "rule_id", "src_ip", "task_id", "from_us", "to_us"}
+		allowed = []string{"status", "dataset_id", "severity", "rule_id", "src_ip", "task_id", "assignee_id", "from_us", "to_us"}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "alerts":
 		allowed = []string{"status", "dataset_id", "severity", "rule_id", "src_ip", "from_us", "to_us"}
 	case len(parts) == 2:
@@ -125,7 +128,8 @@ func analysisFilter(r *http.Request) (analysis.Filter, error) {
 	limit, offset, err := pageQuery(r, allowed...)
 	q := r.URL.Query()
 	f := analysis.Filter{Limit: limit, Offset: offset, Status: q.Get("status"), DatasetID: q.Get("dataset_id"), Severity: q.Get("severity"), RuleID: q.Get("rule_id"), IP: q.Get("src_ip"), TaskID: q.Get("task_id")}
-	statuses := []string{"open", "acknowledged", "closed", "false_positive"}
+	f.AssigneeID = q.Get("assignee_id")
+	statuses := []string{"open", "acknowledged", "closed", "false_positive", "active"}
 	if path == "tasks" {
 		statuses = []string{"queued", "running", "committing", "succeeded", "failed"}
 	}

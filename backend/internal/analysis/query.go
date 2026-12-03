@@ -13,13 +13,13 @@ import (
 )
 
 type Filter struct {
-	Limit, Offset                                   int
-	Status, DatasetID, Severity, RuleID, IP, TaskID string
-	FromUS, ToUS                                    *int64
+	Limit, Offset                                               int
+	Status, DatasetID, Severity, RuleID, IP, TaskID, AssigneeID string
+	FromUS, ToUS                                                *int64
 }
 
 func (f Filter) valid() bool {
-	return f.Limit > 0 && f.Limit <= 100 && f.Offset >= 0 && f.Offset <= 1000000 && len(f.DatasetID) <= 128 && len(f.TaskID) <= 128 && len(f.RuleID) <= 128 && len(f.Status) <= 32 && len(f.Severity) <= 32 && len(f.IP) <= 64 && (f.FromUS == nil || f.ToUS == nil || *f.FromUS <= *f.ToUS)
+	return f.Limit > 0 && f.Limit <= 100 && f.Offset >= 0 && f.Offset <= 1000000 && len(f.AssigneeID) <= 128 && len(f.DatasetID) <= 128 && len(f.TaskID) <= 128 && len(f.RuleID) <= 128 && len(f.Status) <= 32 && len(f.Severity) <= 32 && len(f.IP) <= 64 && (f.FromUS == nil || f.ToUS == nil || *f.FromUS <= *f.ToUS)
 }
 
 func (s *Service) Task(ctx context.Context, id string) (Task, error) {
@@ -61,20 +61,21 @@ func (s *Service) Tasks(ctx context.Context, f Filter) (auth.Page[Task], error) 
 }
 
 type Alert struct {
-	ID         string          `json:"id"`
-	Finding    finding.Finding `json:"finding"`
-	Status     string          `json:"status"`
-	AssigneeID string          `json:"assignee_id"`
-	RowVersion int64           `json:"row_version"`
-	CreatedAt  int64           `json:"created_at_us"`
+	ID               string          `json:"id"`
+	Finding          finding.Finding `json:"finding"`
+	Status           string          `json:"status"`
+	AssigneeID       string          `json:"assignee_id"`
+	AssigneeUsername string          `json:"assignee_username"`
+	RowVersion       int64           `json:"row_version"`
+	CreatedAt        int64           `json:"created_at_us"`
 }
 
-const alertColumns = `a.id,a.payload_json,a.status,COALESCE(a.assignee_id,''),a.row_version,a.created_at`
+const alertColumns = `a.id,a.payload_json,a.status,COALESCE(a.assignee_id,''),COALESCE((SELECT username FROM users WHERE id=a.assignee_id),''),a.row_version,a.created_at`
 
 func scanAlert(row scanner) (Alert, error) {
 	var alert Alert
 	var raw string
-	if err := row.Scan(&alert.ID, &raw, &alert.Status, &alert.AssigneeID, &alert.RowVersion, &alert.CreatedAt); err != nil {
+	if err := row.Scan(&alert.ID, &raw, &alert.Status, &alert.AssigneeID, &alert.AssigneeUsername, &alert.RowVersion, &alert.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return alert, ErrNotFound
 		}
@@ -94,7 +95,12 @@ func (s *Service) Alerts(ctx context.Context, f Filter) (auth.Page[Alert], error
 		return page, ErrInput
 	}
 	where, args := []string{"1=1"}, []any{}
-	for _, item := range []struct{ column, value string }{{"a.dataset_id", f.DatasetID}, {"a.rule_id", f.RuleID}, {"a.status", f.Status}, {"a.severity", f.Severity}} {
+	status := f.Status
+	if status == "active" {
+		where = append(where, "a.status IN ('open','acknowledged')")
+		status = ""
+	}
+	for _, item := range []struct{ column, value string }{{"a.dataset_id", f.DatasetID}, {"a.rule_id", f.RuleID}, {"a.status", status}, {"a.severity", f.Severity}, {"a.assignee_id", f.AssigneeID}} {
 		if item.value != "" {
 			where = append(where, item.column+"=?")
 			args = append(args, item.value)

@@ -48,7 +48,7 @@ DESIGN.md               中文界面、视觉 token 与交互规范
 
 基础代码已实现规则严格解码、带类型谓词、Count、确定性证据与指纹、输入顺序与资源校验、SQLite WAL/外键/事务迁移、HTTP 健康检查、请求标识，以及真实服务状态工作台。根目录规则约束后续实现，模块可通过现有 CI 独立检查。
 
-当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 已接入四格式补录、数据集与事件筛选、解析诊断和原文，工作台展示最近输入，见[Web 补录与证据查询](Documentation/Implementation/WP-06_Web补录与证据查询.md)。首次部署默认启用内置 R-001 v1，新的就绪批次自动采用与日志来源匹配的启用规则，admin/analyst 可手动复核或重跑，三角色可查询真实任务、告警及完整原文证据；工作台优先显示待处置告警，见[固定规则分析与告警](Documentation/Implementation/WP-08_固定规则分析与告警.md)。定时采集已接入同一分析链路。部署与恢复见[定时采集与发布验收](Documentation/Implementation/v0.1.0_定时采集与发布验收.md)。三类规则的草稿、不可变发布、启停、历史差异和已有任务的兼容行为见[规则生命周期交付记录](Documentation/Implementation/WP-10_规则生命周期.md)。本次变更实现采集来源的跨批次前缀回放与触发批次所有权，详见[ADR-010](Documentation/ADR/010_跨批次来源前缀回放.md)；规则沙箱、隔离结果与阶段证据时间线见 [WP-12 交付记录](Documentation/Implementation/WP-12_规则沙箱与证据时间线.md)；轮转衔接、迟到回填、人工处置和通知仍待后续工作包完成。
+当前 Web 支持三角色登录、刷新恢复会话、退出登录和真实健康检查；admin 可在系统设置创建用户、调整角色、启停及重置密码，三角色可查询真实审计，详见[账号管理与审计](Documentation/Implementation/WP-13_账号管理与审计.md)。后端已实现 SSH RFC3339/RFC3164、Nginx combined/固定 JSON 模板解析，并用合成原文调用 R-001 验证，边界及结果见[日志解析交付记录](Documentation/Implementation/WP-06_日志解析交付记录.md)。后端补录 API 支持 admin 上传最多 4 MiB 文件，原文、不可变事件、诊断及审计同事务发布，三角色可分页查询和校验原始行，详见[补录持久化与查询](Documentation/Implementation/WP-06_补录持久化与查询.md)。Web 已接入四格式补录、数据集与事件筛选、解析诊断和原文，工作台展示最近输入，见[Web 补录与证据查询](Documentation/Implementation/WP-06_Web补录与证据查询.md)。首次部署默认启用内置 R-001 v1，新的就绪批次自动采用与日志来源匹配的启用规则，admin/analyst 可手动复核或重跑，三角色可查询真实任务、告警及完整原文证据；工作台优先显示待处置告警，见[固定规则分析与告警](Documentation/Implementation/WP-08_固定规则分析与告警.md)。定时采集已接入同一分析链路。部署与恢复见[定时采集与发布验收](Documentation/Implementation/v0.1.0_定时采集与发布验收.md)。三类规则的草稿、不可变发布、启停、历史差异和已有任务的兼容行为见[规则生命周期交付记录](Documentation/Implementation/WP-10_规则生命周期.md)。本次变更实现采集来源的跨批次前缀回放与触发批次所有权，详见[ADR-010](Documentation/ADR/010_跨批次来源前缀回放.md)；规则沙箱、隔离结果与阶段证据时间线见 [WP-12 交付记录](Documentation/Implementation/WP-12_规则沙箱与证据时间线.md)；告警认领、转派、备注、关闭、误报与并发控制见 [WP-14 交付记录](Documentation/Implementation/WP-14_告警认领与处置.md)；轮转衔接、迟到回填和通知仍待后续工作包完成。
 
 ## 本地启动
 
@@ -103,6 +103,8 @@ npm run dev
 | `POST /api/v1/tasks`、`POST /api/v1/tasks/{id}/rerun` | admin/analyst 经 Origin、CSRF 和幂等键校验创建复核或原快照重跑 |
 | `GET /api/v1/alerts`、`GET /api/v1/alerts/{id}` | 三角色筛选、查询真实告警及稳定身份 |
 | `GET /api/v1/alerts/{id}/evidence` | 三角色分页查看完整证据，可追溯原始行 |
+| `POST /api/v1/alerts/{id}/{claim,assign,actions}` | 按权限认领、转派、备注、关闭或标记误报，校验对象版本和幂等键，同事务保存历史与审计 |
+| `GET /api/v1/alerts/{id}/actions`、`GET /api/v1/alerts/assignees` | 三角色分页查看处置历史；admin 读取启用的可转派账号 |
 
 响应使用 `data` / `error` 与 `request_id`，原始目录及内部错误只保留在服务端。
 

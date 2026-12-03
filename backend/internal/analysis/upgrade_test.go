@@ -99,6 +99,55 @@ func TestUpgradeDatasetDatabasePreservesSnapshots(t *testing.T) {
 	}
 }
 
+func TestUpgradeAlertActionsPreservesExistingDisposition(t *testing.T) {
+	ctx := t.Context()
+	store, dir := oldStore(t, "0001_identity.sql", "0002_datasets.sql", "0003_analysis.sql", "0004_collection.sql", "0005_rule_lifecycle.sql", "0006_sandbox.sql")
+	if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at) VALUES('admin','admin','synthetic','admin',0)`); err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(ctx, store.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	datasets, err := dataset.NewService(store.DB, dir, service.EnqueueReady)
+	if err != nil {
+		t.Fatal(err)
+	}
+	importSSH(t, datasets, "ssh_r001_hit.log")
+	if _, err := service.processNext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	alerts, err := service.Alerts(ctx, Filter{Limit: 25})
+	if err != nil || len(alerts.Items) != 1 {
+		t.Fatal(alerts, err)
+	}
+	id := alerts.Items[0].ID
+	if _, err := store.DB.Exec(`UPDATE alerts SET status='closed',assignee_id='admin',row_version=4 WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	before, err := service.Alert(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := store.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, err := service.Alert(ctx, id)
+	if err != nil || after.Status != before.Status || after.AssigneeID != before.AssigneeID || after.RowVersion != before.RowVersion || after.Finding.ResultDigest != before.Finding.ResultDigest {
+		t.Fatal("迁移覆盖已有处置", after, err)
+	}
+	history, err := service.AlertActions(ctx, id, 25, 0)
+	if err != nil || len(history.Items) != 0 {
+		t.Fatal("迁移虚构处置历史", history, err)
+	}
+	comment, err := service.ActOnAlert(ctx, "admin", "upgrade-comment", "upgrade-comment", id, Disposition{Action: "comment", RowVersion: 4, Reason: "升级后的实际补充"})
+	if err != nil || comment.RowVersion != 5 || comment.FromStatus != "closed" || comment.ToStatus != "closed" {
+		t.Fatal(comment, err)
+	}
+}
+
 func TestUpgradeV01QueuedTaskAndAutomaticIdentity(t *testing.T) {
 	ctx := t.Context()
 	store, dir := oldStore(t, "0001_identity.sql", "0002_datasets.sql", "0003_analysis.sql", "0004_collection.sql")
