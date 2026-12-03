@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -75,7 +76,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(Dependencies{Auth: identity, Analysis: service, Datasets: datasets, Collection: collector, PublicOrigin: origin, Logger: logger})
-	request := func(role, method, path string, body []byte, contentType, key string, csrf bool, want int) *httptest.ResponseRecorder {
+	requestFor := func(t *testing.T, role, method, path string, body []byte, contentType, key string, csrf bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, origin+"/api/v1"+path, bytes.NewReader(body))
 		r.Header.Set("Origin", origin)
@@ -96,6 +97,69 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		}
 		return w
 	}
+	request := func(role, method, path string, body []byte, contentType, key string, csrf bool, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		return requestFor(t, role, method, path, body, contentType, key, csrf, want)
+	}
+	t.Run("写接口权限矩阵", func(t *testing.T) {
+		session, token, err := identity.Login(ctx, "admin", "synthetic-password", "127.0.0.1", "", "matrix-login")
+		if err != nil {
+			t.Fatal(err)
+		}
+		clients["revoked"] = client{session, token}
+		defer delete(clients, "revoked")
+		requestFor(t, "revoked", "POST", "/auth/logout", nil, "", "", true, 204)
+
+		for _, endpoint := range []struct {
+			method, path string
+			allowed      []string
+		}{
+			{"POST", "/users", []string{"admin"}},
+			{"PATCH", "/users/fixture", []string{"admin"}},
+			{"POST", "/datasets", []string{"admin"}},
+			{"POST", "/log-sources", []string{"admin"}},
+			{"PATCH", "/log-sources/fixture", []string{"admin"}},
+			{"POST", "/log-sources/fixture/test", []string{"admin"}},
+			{"POST", "/log-sources/fixture/retry", []string{"admin"}},
+			{"POST", "/rules", []string{"admin"}},
+			{"PUT", "/rules/R-001/draft", []string{"admin"}},
+			{"POST", "/rules/R-001/publish", []string{"admin"}},
+			{"PATCH", "/rules/R-001/enabled", []string{"admin"}},
+			{"POST", "/alerts/fixture/assign", []string{"admin"}},
+			{"POST", "/rules/validate", []string{"admin", "analyst"}},
+			{"POST", "/rules/sandbox", []string{"admin", "analyst"}},
+			{"POST", "/tasks", []string{"admin", "analyst"}},
+			{"POST", "/tasks/fixture/rerun", []string{"admin", "analyst"}},
+			{"POST", "/alerts/fixture/claim", []string{"admin", "analyst"}},
+			{"POST", "/alerts/fixture/actions", []string{"admin", "analyst"}},
+			{"POST", "/auth/logout", []string{"admin", "analyst", "auditor"}},
+		} {
+			check := func(role string, csrf bool, want int, code string) {
+				t.Helper()
+				w := requestFor(t, role, endpoint.method, endpoint.path, nil, "application/json", "rbac-matrix-key", csrf, want)
+				if code == "" {
+					return
+				}
+				var envelope response
+				if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || envelope.Error == nil || envelope.Error.Code != code {
+					t.Fatalf("%s %s %s: 应返回 %s: %s", role, endpoint.method, endpoint.path, code, w.Body)
+				}
+			}
+			check("", true, 401, "AUTH_REQUIRED")
+			check("revoked", true, 401, "AUTH_REQUIRED")
+			for _, role := range []string{"admin", "analyst", "auditor"} {
+				if !slices.Contains(endpoint.allowed, role) {
+					check(role, true, 403, "PERMISSION_DENIED")
+					continue
+				}
+				check(role, false, 403, "CSRF_INVALID")
+				if endpoint.path != "/auth/logout" {
+					// 空请求体在通过授权后进入输入校验，不产生业务变更。
+					check(role, true, 422, "")
+				}
+			}
+		}
+	})
 	read := func(role, path string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		return request(role, "GET", path, nil, "", "", false, want)
