@@ -368,6 +368,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	assignBody := fmt.Sprintf(`{"assignee_id":%q,"row_version":2,"reason":"管理员跟进"}`, clients["admin"].session.User.ID)
 	write("analyst", actionPrefix+"/assign", assignBody, "assign-api-key", 403)
 	write("admin", actionPrefix+"/assign", assignBody, "assign-api-key", 200)
+	write("analyst", actionPrefix+"/actions", `{"action":"close","row_version":2,"reason":"读取后发生转派"}`, "stale-owner-key", 403)
 	write("analyst", actionPrefix+"/actions", `{"action":"close","row_version":3,"reason":"已转派后无权处置"}`, "old-owner-key", 403)
 	write("admin", actionPrefix+"/actions", `{"action":"false_positive","row_version":2,"reason":"旧版本"}`, "stale-action", 409)
 	write("admin", actionPrefix+"/actions", `{"action":"false_positive","row_version":3,"reason":"合成验证样本"}`, "false-positive-api", 200)
