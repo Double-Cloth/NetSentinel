@@ -9,8 +9,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -75,7 +77,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := New(Dependencies{Auth: identity, Analysis: service, Datasets: datasets, Collection: collector, PublicOrigin: origin, Logger: logger})
-	request := func(role, method, path string, body []byte, contentType, key string, csrf bool, want int) *httptest.ResponseRecorder {
+	requestFor := func(t *testing.T, role, method, path string, body []byte, contentType, key string, csrf bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, origin+"/api/v1"+path, bytes.NewReader(body))
 		r.Header.Set("Origin", origin)
@@ -96,6 +98,69 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		}
 		return w
 	}
+	request := func(role, method, path string, body []byte, contentType, key string, csrf bool, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		return requestFor(t, role, method, path, body, contentType, key, csrf, want)
+	}
+	t.Run("写接口权限矩阵", func(t *testing.T) {
+		session, token, err := identity.Login(ctx, "admin", "synthetic-password", "127.0.0.1", "", "matrix-login")
+		if err != nil {
+			t.Fatal(err)
+		}
+		clients["revoked"] = client{session, token}
+		defer delete(clients, "revoked")
+		requestFor(t, "revoked", "POST", "/auth/logout", nil, "", "", true, 204)
+
+		for _, endpoint := range []struct {
+			method, path string
+			allowed      []string
+		}{
+			{"POST", "/users", []string{"admin"}},
+			{"PATCH", "/users/fixture", []string{"admin"}},
+			{"POST", "/datasets", []string{"admin"}},
+			{"POST", "/log-sources", []string{"admin"}},
+			{"PATCH", "/log-sources/fixture", []string{"admin"}},
+			{"POST", "/log-sources/fixture/test", []string{"admin"}},
+			{"POST", "/log-sources/fixture/retry", []string{"admin"}},
+			{"POST", "/rules", []string{"admin"}},
+			{"PUT", "/rules/R-001/draft", []string{"admin"}},
+			{"POST", "/rules/R-001/publish", []string{"admin"}},
+			{"PATCH", "/rules/R-001/enabled", []string{"admin"}},
+			{"POST", "/alerts/fixture/assign", []string{"admin"}},
+			{"POST", "/rules/validate", []string{"admin", "analyst"}},
+			{"POST", "/rules/sandbox", []string{"admin", "analyst"}},
+			{"POST", "/tasks", []string{"admin", "analyst"}},
+			{"POST", "/tasks/fixture/rerun", []string{"admin", "analyst"}},
+			{"POST", "/alerts/fixture/claim", []string{"admin", "analyst"}},
+			{"POST", "/alerts/fixture/actions", []string{"admin", "analyst"}},
+			{"POST", "/auth/logout", []string{"admin", "analyst", "auditor"}},
+		} {
+			check := func(role string, csrf bool, want int, code string) {
+				t.Helper()
+				w := requestFor(t, role, endpoint.method, endpoint.path, nil, "application/json", "rbac-matrix-key", csrf, want)
+				if code == "" {
+					return
+				}
+				var envelope response
+				if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || envelope.Error == nil || envelope.Error.Code != code {
+					t.Fatalf("%s %s %s: 应返回 %s: %s", role, endpoint.method, endpoint.path, code, w.Body)
+				}
+			}
+			check("", true, 401, "AUTH_REQUIRED")
+			check("revoked", true, 401, "AUTH_REQUIRED")
+			for _, role := range []string{"admin", "analyst", "auditor"} {
+				if !slices.Contains(endpoint.allowed, role) {
+					check(role, true, 403, "PERMISSION_DENIED")
+					continue
+				}
+				check(role, false, 403, "CSRF_INVALID")
+				if endpoint.path != "/auth/logout" {
+					// 空请求体在通过授权后进入输入校验，不产生业务变更。
+					check(role, true, 422, "")
+				}
+			}
+		}
+	})
 	read := func(role, path string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		return request(role, "GET", path, nil, "", "", false, want)
@@ -368,17 +433,48 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	assignBody := fmt.Sprintf(`{"assignee_id":%q,"row_version":2,"reason":"管理员跟进"}`, clients["admin"].session.User.ID)
 	write("analyst", actionPrefix+"/assign", assignBody, "assign-api-key", 403)
 	write("admin", actionPrefix+"/assign", assignBody, "assign-api-key", 200)
+	write("analyst", actionPrefix+"/actions", `{"action":"close","row_version":2,"reason":"读取后发生转派"}`, "stale-owner-key", 403)
 	write("analyst", actionPrefix+"/actions", `{"action":"close","row_version":3,"reason":"已转派后无权处置"}`, "old-owner-key", 403)
 	write("admin", actionPrefix+"/actions", `{"action":"false_positive","row_version":2,"reason":"旧版本"}`, "stale-action", 409)
 	write("admin", actionPrefix+"/actions", `{"action":"false_positive","row_version":3,"reason":"合成验证样本"}`, "false-positive-api", 200)
 	write("admin", actionPrefix+"/actions", `{"action":"close","row_version":4,"reason":"不可改变终态"}`, "terminal-api", 409)
 	terminalComment := `{"action":"comment","row_version":4,"reason":"补充人工排查结果"}`
-	comment := decodeAction(write("admin", actionPrefix+"/actions", terminalComment, "terminal-comment-api", 200))
+	auditFrom := time.Now().UnixMicro()
+	firstComment := write("admin", actionPrefix+"/actions", terminalComment, "terminal-comment-api", 200)
+	comment := decodeAction(firstComment)
 	duplicateComment := decodeAction(write("admin", actionPrefix+"/actions", terminalComment, "terminal-comment-api", 200))
 	if comment.ID != duplicateComment.ID || comment.RowVersion != 5 {
 		t.Fatal(comment, duplicateComment)
 	}
 	write("admin", actionPrefix+"/actions", `{"action":"comment","row_version":4,"reason":"改变原请求"}`, "terminal-comment-api", 409)
+	auditFilters := url.Values{
+		"actor_id":    {clients["admin"].session.User.ID},
+		"action":      {"alert.comment"},
+		"object_type": {"alert"},
+		"object_id":   {alert.ID},
+		"from_us":     {fmt.Sprint(auditFrom)},
+		"to_us":       {fmt.Sprint(time.Now().UnixMicro())},
+	}
+	auditResponse := read("auditor", "/audit-logs?"+auditFilters.Encode(), 200)
+	var auditPage struct {
+		Data auth.Page[auth.AuditEntry] `json:"data"`
+	}
+	if err := json.Unmarshal(auditResponse.Body.Bytes(), &auditPage); err != nil || len(auditPage.Data.Items) != 1 {
+		t.Fatalf("处置及其重试应对应一条审计记录: %s (%v)", auditResponse.Body, err)
+	}
+	entry := auditPage.Data.Items[0]
+	if entry.RequestID != firstComment.Header().Get("X-Request-ID") || entry.ActorID != clients["admin"].session.User.ID ||
+		entry.ObjectID != alert.ID || entry.Result != "success" {
+		t.Fatalf("审计记录未关联原请求: %+v", entry)
+	}
+	var change struct {
+		ActionID   string `json:"action_id"`
+		RowVersion int64  `json:"row_version"`
+	}
+	if err := json.Unmarshal(entry.Change, &change); err != nil || change.ActionID != comment.ID || change.RowVersion != comment.RowVersion ||
+		bytes.Contains(entry.Change, []byte(comment.Reason)) {
+		t.Fatalf("审计摘要应包含处置标识和版本，省略理由正文: %s (%v)", entry.Change, err)
+	}
 	historyResponse := read("auditor", actionPrefix+"/actions?limit=1&offset=1", 200)
 	var actionHistory struct {
 		Data auth.Page[analysis.AlertAction] `json:"data"`

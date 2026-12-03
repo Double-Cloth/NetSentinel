@@ -113,11 +113,11 @@ func (s *Service) ActOnAlert(ctx context.Context, actor, requestID, key, alertID
 	if err != nil {
 		return AlertAction{}, err
 	}
-	if version != input.RowVersion {
-		return AlertAction{}, ErrAlertVersion
-	}
 	if input.Action != "claim" && role != "admin" && actor != assignee {
 		return AlertAction{}, ErrAlertPermission
+	}
+	if version != input.RowVersion {
+		return AlertAction{}, ErrAlertVersion
 	}
 	nextStatus, nextAssignee := status, assignee
 	switch input.Action {

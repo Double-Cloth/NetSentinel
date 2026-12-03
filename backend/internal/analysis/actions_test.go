@@ -74,7 +74,7 @@ func TestAlertActionsConcurrentClaimAndIdempotentLifecycle(t *testing.T) {
 	if err != nil || assigned.ToAssigneeID != "other" || assigned.RowVersion != 3 {
 		t.Fatal(assigned, err)
 	}
-	if _, err := s.ActOnAlert(ctx, "analyst", "stale-transfer", "stale-transfer", original.ID, Disposition{Action: "close", RowVersion: 2, Reason: "读取后发生转派"}); !errors.Is(err, ErrAlertVersion) {
+	if _, err := s.ActOnAlert(ctx, "analyst", "stale-transfer", "stale-transfer", original.ID, Disposition{Action: "close", RowVersion: 2, Reason: "读取后发生转派"}); !errors.Is(err, ErrAlertPermission) {
 		t.Fatal(err)
 	}
 	pending, err := s.Alerts(ctx, Filter{Limit: 25, Status: "active"})
