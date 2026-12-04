@@ -3,6 +3,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -76,7 +77,12 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 	start := time.Now()
 	defer func() { stats.Elapsed = time.Since(start) }()
 	stats.Rules = map[string]*RuleStats{}
-	fail := func(code, phase string, cause error) error { return &Error{Code: code, Phase: phase, Cause: cause} }
+	fail := func(code, phase string, cause error) error {
+		if canceled := ctx.Err(); canceled != nil && errors.Is(cause, canceled) {
+			code = "ENGINE_CANCELED"
+		}
+		return &Error{Code: code, Phase: phase, Cause: cause}
+	}
 	if input == nil || sink == nil || len(rules) == 0 || len(rules) > MaxRulesPerRun {
 		return stats, fail("ENGINE_CONFIG_INVALID", "initializing", fmt.Errorf("输入、输出或规则数量无效"))
 	}

@@ -3,6 +3,7 @@ import { DispositionPanel } from './DispositionPanel'
 import type { Session } from '../../shared/api/session'
 import { EvidenceTimeline } from './EvidenceTimeline'
 import { FindingSummary } from './FindingSummary'
+import { decodeRuleJSON } from './ruleSpec'
 import { useAPI, filterParams, datetimeValue, formatTime, type Page } from '../../shared/api/business'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
 import type { DatasetNavigation } from '../datasets/DatasetsPanel'
@@ -36,7 +37,7 @@ function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Aler
 }
 
 export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavigation & { id: string; session: Session; search: string }) {
-  const query = useAPI<Alert>(`/alerts/${id}`)
+  const query = useAPI<Alert>(`/alerts/${id}`, undefined, true, decodeRuleJSON)
   const [retained, setRetained] = useState<Alert>()
   useEffect(() => { if (query.data) setRetained(query.data) }, [query.data])
   const current = query.data ?? retained

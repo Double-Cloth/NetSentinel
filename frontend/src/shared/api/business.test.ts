@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { requestAPI, jsonRequest, datetimeValue } from './business'
+import { requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -42,5 +42,23 @@ describe('业务 API', () => {
     expect(dispatchEvent.mock.calls[0][0].type).toBe('netsentinel:session-expired')
     expect(datetimeValue('1796032800000000')).toBe('2026-11-30T10:00:00')
     expect(datetimeValue('invalid')).toBe('')
+  })
+  it('读取响应正文时取消仍保留取消原因', async () => {
+    const controller = new AbortController()
+    const response = new Response(new ReadableStream({
+      start(stream) {
+        controller.signal.addEventListener('abort', () => stream.error(controller.signal.reason))
+      },
+    }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+    const result = requestAPI('/tasks', { signal: controller.signal })
+    await Promise.resolve()
+    controller.abort('切换页面')
+    await expect(result).rejects.toBe('切换页面')
+  })
+  it('按毫秒向下取整，覆盖纪元之前与精确解码的时间边界', () => {
+    expect(formatTime(-1)).toBe('1969-12-31 23:59:59.999 UTC')
+    expect(formatTime({ rawJSON: '-62135596799999999' })).toBe('0001-01-01 00:00:00.000 UTC')
+    expect(formatTime({ rawJSON: '253402300799999999' })).toBe('9999-12-31 23:59:59.999 UTC')
   })
 })

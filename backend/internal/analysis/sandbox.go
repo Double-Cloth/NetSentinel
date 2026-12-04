@@ -53,9 +53,7 @@ func scanSandbox(row scanner) (SandboxTask, error) {
 		raw  string
 		dest any
 	}{{snapshot, &task.Snapshot}, {result, &task.Findings}, {stats, &task.Stats}} {
-		decoder := json.NewDecoder(strings.NewReader(item.raw))
-		decoder.UseNumber()
-		if err := decoder.Decode(item.dest); err != nil {
+		if err := decodeStoredJSON(item.raw, item.dest); err != nil {
 			return task, err
 		}
 	}

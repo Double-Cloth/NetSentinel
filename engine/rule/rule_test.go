@@ -79,6 +79,24 @@ func TestCanonicalAndHash(t *testing.T) {
 	}
 }
 
+func TestCanonicalFieldValues(t *testing.T) {
+	for _, tc := range []struct {
+		value any
+		want  string
+	}{
+		{[]any{"<>&", int64(9223372036854775807), false}, `["<>&",9223372036854775807,false]`},
+		{[]any{string([]byte{0xff})}, `["�"]`},
+		{[]any(nil), "null"},
+		{[]any{}, "[]"},
+		{[]any{json.RawMessage(`{"z":0,"a":"\u003c"}`)}, `[{"a":"<","z":0}]`},
+	} {
+		raw, err := rule.CanonicalJSON(tc.value)
+		if err != nil || string(raw) != tc.want {
+			t.Fatalf("规范编码 %s，期望 %s，错误 %v", raw, tc.want, err)
+		}
+	}
+}
+
 func TestPredicateMissingAndSets(t *testing.T) {
 	for _, op := range []string{"neq", "not_in"} {
 		value := `"password"`

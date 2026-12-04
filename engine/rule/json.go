@@ -5,11 +5,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"unicode/utf8"
 )
 
 // CanonicalJSON 按对象键排序编码，保留数组顺序并关闭 HTML 转义。
 func CanonicalJSON(value any) ([]byte, error) {
+	// 事件字段和分组数组只含标量，直接编码就已符合规范顺序。
+	if fields, ok := value.([]any); ok {
+		if !slices.ContainsFunc(fields, needsNormalization) {
+			return encodeJSON(value)
+		}
+	} else if !needsNormalization(value) {
+		return encodeJSON(value)
+	}
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
@@ -20,10 +29,25 @@ func CanonicalJSON(value any) ([]byte, error) {
 	if err := decoder.Decode(&normalized); err != nil {
 		return nil, err
 	}
+	return encodeJSON(normalized)
+}
+
+func needsNormalization(value any) bool {
+	switch v := value.(type) {
+	case string:
+		return !utf8.ValidString(v)
+	case bool, int64:
+		return false
+	default:
+		return true
+	}
+}
+
+func encodeJSON(value any) ([]byte, error) {
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(normalized); err != nil {
+	if err := encoder.Encode(value); err != nil {
 		return nil, err
 	}
 	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil

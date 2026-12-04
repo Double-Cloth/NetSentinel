@@ -4,10 +4,10 @@ import { ApiError } from '../../shared/api/client'
 const exactJSON = JSON as JSON & { rawJSON?: (source: string) => object; isRawJSON?: (value: unknown) => boolean }
 
 export function decodeRuleJSON(source: string): unknown {
-  // 引擎谓词支持 int64，保存和显示配置时保留超出 JavaScript 安全整数范围的原始字面量。
+  // 规则谓词和 Finding 去重值均支持 int64，显示和重新编码时保留原始字面量。
   return JSON.parse(source, (_key, value: unknown, context?: { source?: string }) => {
     if (typeof value !== 'number' || !Number.isInteger(value) || Number.isSafeInteger(value)) return value
-    if (!context?.source || !exactJSON.rawJSON) throw new ApiError('当前浏览器无法精确读取此规则中的大整数，请使用新版浏览器。', 0)
+    if (!context?.source || !exactJSON.rawJSON) throw new ApiError('当前浏览器无法精确读取结果中的大整数，请使用新版浏览器。', 0)
     return exactJSON.rawJSON(context.source)
   })
 }
