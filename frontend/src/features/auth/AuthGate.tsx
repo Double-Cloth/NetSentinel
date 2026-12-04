@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { App } from '../../app/App'
 import { ApiError } from '../../shared/api/client'
 import { requestSession, type Session } from '../../shared/api/session'
-import { requestRegistration } from '../../shared/api/registration'
+import { requestRegistration, type RegistrationRole, type RegistrationStatus } from '../../shared/api/registration'
 import { sessionExpired, sessionCheck } from '../../shared/api/business'
 
 type AuthState =
@@ -16,7 +16,7 @@ export function AuthGate() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [path, setPath] = useState(window.location.pathname)
-  const [registrationDone, setRegistrationDone] = useState(false)
+  const [registrationDone, setRegistrationDone] = useState<RegistrationStatus | null>(null)
 
   useEffect(() => {
     const updatePath = () => setPath(window.location.pathname)
@@ -28,7 +28,7 @@ export function AuthGate() {
     window.history.pushState(null, '', target)
     setPath(target)
     setError('')
-    if (target === '/register') setRegistrationDone(false)
+    if (target === '/register') setRegistrationDone(null)
   }
 
   useEffect(() => {
@@ -63,6 +63,7 @@ export function AuthGate() {
     const username = String(values.get('username') ?? '')
     const password = String(values.get('password') ?? '')
     const confirmation = String(values.get('confirmation') ?? '')
+    const role = String(values.get('role') ?? '') as RegistrationRole
     if (password !== confirmation) {
       setError('两次输入的密码不一致。')
       return
@@ -74,9 +75,9 @@ export function AuthGate() {
     setPending(true)
     setError('')
     try {
-      await requestRegistration(username, password)
+      const status = await requestRegistration(username, password, role)
       form.reset()
-      setRegistrationDone(true)
+      setRegistrationDone(status)
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : '申请失败，请重试。')
     } finally {
@@ -143,14 +144,18 @@ export function AuthGate() {
           <button type="button" onClick={() => { setState({ phase: 'loading' }); setAttempt(value => value + 1) }}>重试</button>
         </>}
         {state.phase === 'anonymous' && path === '/register' && (registrationDone ? <>
-          <p role="status" className="stage-note">申请已提交，账号将在管理员审核启用后可登录。</p>
+          <p role="status" className="stage-note">{registrationDone === 'active' ? '注册成功，账号已启用，可以登录。' : '申请已提交，账号将在管理员审核启用后可登录。'}</p>
           <a href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>返回登录</a>
         </> : <>
-          <p className="muted">申请账号后默认获得审计者角色。管理员审核启用前无法登录。</p>
+          <p className="muted">选择所需角色并提交。管理员开启审核时，账号需审核启用后才能登录。</p>
           <form className="sign-in-form" method="post" onSubmit={register}>
             <label htmlFor="register-username">用户名</label>
             <input id="register-username" name="username" pattern="[a-z0-9_]{3,32}" minLength={3} maxLength={32} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required aria-describedby="register-username-help" />
             <small id="register-username-help">3—32 位小写字母、数字或下划线。</small>
+            <fieldset><legend>申请角色（必填）</legend>
+              <div className="choice"><input id="register-role-auditor" name="role" type="radio" value="auditor" defaultChecked required /><label htmlFor="register-role-auditor">审计者</label></div>
+              <div className="choice"><input id="register-role-analyst" name="role" type="radio" value="analyst" required /><label htmlFor="register-role-analyst">安全分析员</label></div>
+            </fieldset>
             <label htmlFor="register-password">密码</label>
             <input id="register-password" name="password" type="password" autoComplete="new-password" minLength={12} required aria-describedby="register-password-help" />
             <small id="register-password-help">至少 12 个字符，最多 72 个 UTF-8 字节。</small>

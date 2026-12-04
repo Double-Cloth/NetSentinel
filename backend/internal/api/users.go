@@ -93,6 +93,10 @@ func identityError(w http.ResponseWriter, deps Dependencies, result *response, e
 	switch {
 	case errors.Is(err, auth.ErrInput):
 		return businessError(result, 422, "INPUT_INVALID", err.Error())
+	case errors.Is(err, auth.ErrRegistrationSettingsInput):
+		return businessError(result, 422, "INPUT_INVALID", err.Error())
+	case errors.Is(err, auth.ErrRegistrationSettingsConflict):
+		return businessError(result, 409, "VERSION_CONFLICT", err.Error())
 	case errors.Is(err, auth.ErrPermission):
 		return businessError(result, 403, "PERMISSION_DENIED", err.Error())
 	case errors.Is(err, auth.ErrNotFound):

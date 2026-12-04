@@ -48,20 +48,24 @@ func handleRegistration(w http.ResponseWriter, r *http.Request, deps Dependencie
 		return businessError(result, 403, "CSRF_INVALID", "注册验证已失效，请重试")
 	}
 	var input struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Username string    `json:"username"`
+		Password string    `json:"password"`
+		Role     auth.Role `json:"role"`
 	}
 	if err := readJSON(w, r, &input); err != nil {
 		return businessError(result, 422, "INPUT_INVALID", "用户名或密码格式无效")
 	}
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	err = deps.Auth.Register(r.Context(), input.Username, input.Password, ip, result.RequestID)
+	registration, err := deps.Auth.Register(r.Context(), input.Username, input.Password, input.Role, ip, result.RequestID)
 	switch {
 	case err == nil:
-		result.Data = map[string]string{"status": "pending"}
+		result.Data = registration
+		if registration.Status == "active" {
+			return http.StatusCreated
+		}
 		return http.StatusAccepted
 	case errors.Is(err, auth.ErrInput):
-		return businessError(result, 422, "INPUT_INVALID", "用户名须为 3—32 位小写字母、数字或下划线；密码至少 12 个字符且最多 72 个 UTF-8 字节")
+		return businessError(result, 422, "INPUT_INVALID", "用户名、密码或角色无效；仅可申请审计者或安全分析员")
 	case errors.Is(err, auth.ErrConflict):
 		return businessError(result, 409, "USERNAME_TAKEN", "用户名已被使用，请更换后重试")
 	case errors.Is(err, auth.ErrRateLimited):

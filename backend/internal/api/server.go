@@ -75,6 +75,8 @@ func New(deps Dependencies) http.Handler {
 			status = handleAuth(w, r, deps, &result)
 		case "/api/v1/auth/registration-token", "/api/v1/auth/register":
 			status = handleRegistration(w, r, deps, &result)
+		case "/api/v1/registration-settings":
+			status = handleRegistrationSettings(w, r, deps, &result)
 		case "/api/v1/audit-logs":
 			status = handleAudit(w, r, deps, &result)
 		case "/api/v1/health/live", "/api/v1/health/ready":

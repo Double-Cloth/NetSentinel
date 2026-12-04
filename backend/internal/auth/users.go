@@ -186,7 +186,7 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, requestID, id string,
 	if input.Enabled != nil {
 		enabled = *input.Enabled
 	}
-	if user.RegistrationPending && role != Auditor {
+	if user.RegistrationPending && role != user.Role {
 		return ManagedUser{}, ErrInput
 	}
 	if user.Role == Admin && user.Enabled && (role != Admin || !enabled) {

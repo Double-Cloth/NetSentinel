@@ -68,7 +68,7 @@ func TestRegistrationApprovalAndFailure(t *testing.T) {
 	if csrf == "" || cookie.Value != csrf || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
 		t.Fatal("注册令牌或 Cookie 属性无效")
 	}
-	register := `{"username":"visitor","password":"` + password + `"}`
+	register := `{"username":"visitor","password":"` + password + `","role":"auditor"}`
 	request("POST", "/auth/register", register, origin, csrf, cookie, 503)
 	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", password); err != nil {
 		t.Fatal(err)
@@ -78,7 +78,8 @@ func TestRegistrationApprovalAndFailure(t *testing.T) {
 	request("POST", "/auth/register", register, origin, "bad", cookie, 403)
 	request("POST", "/auth/register", register, origin, csrf, nil, 403)
 	request("POST", "/auth/register", register, origin, "tampered", &http.Cookie{Name: registrationCookie, Value: "tampered"}, 403)
-	request("POST", "/auth/register", `{"username":"visitor","password":"short"}`, origin, csrf, cookie, 422)
+	request("POST", "/auth/register", `{"username":"visitor","password":"short","role":"auditor"}`, origin, csrf, cookie, 422)
+	request("POST", "/auth/register", `{"username":"visitor","password":"`+password+`"}`, origin, csrf, cookie, 422)
 	request("POST", "/auth/register", `{"username":"visitor","password":"`+password+`","role":"admin"}`, origin, csrf, cookie, 422)
 	if _, err := store.DB.Exec(`CREATE TRIGGER reject_registration_audit BEFORE INSERT ON audit_logs WHEN NEW.action='users.register' BEGIN SELECT RAISE(ABORT,'synthetic fault'); END`); err != nil {
 		t.Fatal(err)
@@ -93,7 +94,7 @@ func TestRegistrationApprovalAndFailure(t *testing.T) {
 	}
 	request("POST", "/auth/register", register, origin, csrf, cookie, 202)
 	request("POST", "/auth/register", register, origin, csrf, cookie, 409)
-	request("POST", "/auth/login", register, origin, "", nil, 401)
+	request("POST", "/auth/login", `{"username":"visitor","password":"`+password+`"}`, origin, "", nil, 401)
 	var userID, role string
 	var enabled, pending, version int
 	if err := store.DB.QueryRow(`SELECT id,role,enabled,registration_pending,row_version FROM users WHERE username='visitor'`).Scan(&userID, &role, &enabled, &pending, &version); err != nil || role != "auditor" || enabled != 0 || pending != 1 || version != 1 {
@@ -114,7 +115,7 @@ func TestRegistrationApprovalAndFailure(t *testing.T) {
 	request("PATCH", "/users/"+userID, `{"role":"admin","enabled":true,"row_version":1}`, origin, sessionBody.Data.CSRFToken, adminCookie, 422)
 	request("PATCH", "/users/"+userID, `{"enabled":true,"row_version":2}`, origin, sessionBody.Data.CSRFToken, adminCookie, 409)
 	request("PATCH", "/users/"+userID, `{"enabled":true,"row_version":1}`, origin, sessionBody.Data.CSRFToken, adminCookie, 200)
-	request("POST", "/auth/login", register, origin, "", nil, 200)
+	request("POST", "/auth/login", `{"username":"visitor","password":"`+password+`"}`, origin, "", nil, 200)
 	if err := store.DB.QueryRow(`SELECT enabled,registration_pending FROM users WHERE id=?`, userID).Scan(&enabled, &pending); err != nil || enabled != 1 || pending != 0 {
 		t.Fatal("审核启用状态未保存", err)
 	}
@@ -147,7 +148,7 @@ func TestRegistrationRateLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	for n := 0; n < 6; n++ {
-		r := httptest.NewRequest("POST", origin+"/api/v1/auth/register", strings.NewReader(fmt.Sprintf(`{"username":"visitor%d","password":"synthetic-password"}`, n)))
+		r := httptest.NewRequest("POST", origin+"/api/v1/auth/register", strings.NewReader(fmt.Sprintf(`{"username":"visitor%d","password":"synthetic-password","role":"analyst"}`, n)))
 		r.RemoteAddr = "192.0.2.1:1234"
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Content-Type", "application/json")

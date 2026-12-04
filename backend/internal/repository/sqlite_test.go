@@ -53,6 +53,10 @@ func TestUpgradeIdentityDatabasePreservesUserAndSession(t *testing.T) {
 	if err := store.DB.QueryRow(`SELECT enabled, registration_pending FROM users WHERE id='old'`).Scan(&enabled, &pending); err != nil || enabled != 1 || pending != 0 {
 		t.Fatal("升级不应修改既有账号状态", err)
 	}
+	var approval, settingsVersion int
+	if err := store.DB.QueryRow(`SELECT require_approval, row_version FROM registration_settings WHERE id=1`).Scan(&approval, &settingsVersion); err != nil || approval != 1 || settingsVersion != 1 {
+		t.Fatal("升级后注册审核应默认开启", err)
+	}
 	if err := store.Ready(ctx); err != nil {
 		t.Fatal(err)
 	}
