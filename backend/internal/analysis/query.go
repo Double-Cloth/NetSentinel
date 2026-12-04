@@ -72,6 +72,13 @@ type Alert struct {
 
 const alertColumns = `a.id,a.payload_json,a.status,COALESCE(a.assignee_id,''),COALESCE((SELECT username FROM users WHERE id=a.assignee_id),''),a.row_version,a.created_at`
 
+// 引擎字段可含完整 int64，接口重新编码时须保留原始数字。
+func decodeStoredJSON(raw string, dest any) error {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	return decoder.Decode(dest)
+}
+
 func scanAlert(row scanner) (Alert, error) {
 	var alert Alert
 	var raw string
@@ -81,7 +88,7 @@ func scanAlert(row scanner) (Alert, error) {
 		}
 		return alert, err
 	}
-	err := json.Unmarshal([]byte(raw), &alert.Finding)
+	err := decodeStoredJSON(raw, &alert.Finding)
 	return alert, err
 }
 

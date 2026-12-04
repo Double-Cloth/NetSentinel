@@ -22,6 +22,7 @@ export async function requestAPI<T>(path: string, options: RequestInit = {}, csr
   if (response.status === 401) window.dispatchEvent(new Event(sessionExpired))
   const payload = decode && response.ok ? response.text().then(decode) : response.json()
   const body = await payload.catch((failure: unknown) => {
+    if (options.signal?.aborted) throw options.signal.reason
     if (failure instanceof ApiError) throw failure
     return null
   }) as { data?: T; error?: { message?: string; details?: { path: string; message: string }[] }; request_id?: string } | null
@@ -41,28 +42,46 @@ export function errorMessage(error: unknown): string {
 
 export function useAPI<T>(path: string, pollWhen?: (data: T) => boolean, enabled = true, decode?: JSONDecoder) {
   const [revision, setRevision] = useState(0)
-  const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string }>({ path, revision })
+  const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; signal?: AbortSignal }>({ path, revision })
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()
     requestAPI<T>(path, { signal: controller.signal }, undefined, decode).then(
-      data => { if (!controller.signal.aborted) setState({ path, revision, data }) },
+      data => { if (!controller.signal.aborted) setState({ path, revision, data, signal: controller.signal }) },
       error => { if (!controller.signal.aborted) setState({ path, revision, error: errorMessage(error) }) },
     )
     return () => controller.abort()
   }, [path, revision, enabled, decode])
-  useEffect(() => {
-    if (state.path !== path || !state.data || state.error || !pollWhen?.(state.data)) return
-    const timer = window.setInterval(() => { if (!document.hidden) setRevision(value => value + 1) }, 2000)
-    return () => window.clearInterval(timer)
-  }, [path, state.data, state.error, state.path, pollWhen])
   const current = state.path === path && state.revision === revision
+  const shouldPoll = enabled && current && state.data !== undefined && !!pollWhen?.(state.data)
+  useEffect(() => {
+    if (!shouldPoll || state.signal?.aborted) return
+    let timer: number | undefined
+    function schedule() {
+      window.clearTimeout(timer)
+      if (!document.hidden) timer = window.setTimeout(() => setRevision(value => value + 1), 2000)
+    }
+    schedule()
+    document.addEventListener('visibilitychange', schedule)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', schedule)
+    }
+  }, [shouldPoll, state.signal, decode])
   return { data: state.path === path && (current || pollWhen) ? state.data : undefined, error: current ? state.error : undefined,
     loading: !current || (!state.data && !state.error), reload: () => setRevision(value => value + 1) }
 }
 
-export function formatTime(us: number) {
-  return new Date(us / 1000).toISOString().replace('T', ' ').replace('Z', ' UTC')
+export function formatTime(us: number | { readonly rawJSON: string }) {
+  // 精确 JSON 解码器会保留大整数原文。先换算为毫秒，避免边界日期被舍入到下一天。
+  let ms: number
+  if (typeof us === 'number') {
+    ms = Math.floor(us / 1000)
+  } else {
+    const micros = BigInt(us.rawJSON)
+    ms = Number((micros < 0n ? micros - 999n : micros) / 1000n)
+  }
+  return new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC')
 }
 
 export function datetimeValue(us: string | null) {

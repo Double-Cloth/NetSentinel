@@ -45,7 +45,7 @@ func (s *sink) Write(_ context.Context, f finding.Finding) error {
 	return nil
 }
 
-func compiled(t *testing.T) rule.CompiledRule {
+func compiled(t testing.TB) rule.CompiledRule {
 	t.Helper()
 	raw, err := os.ReadFile("../testdata/rules/R-001.json")
 	if err != nil {
@@ -70,6 +70,18 @@ func eventsAt(times ...int64) []event.Event {
 			RawRef: event.RawRef{FileID: "file-1", LineNo: int64(i + 1), RawHash: fmt.Sprintf("raw-%d", i+1)}})
 	}
 	return events
+}
+
+func BenchmarkCountRun10000(b *testing.B) {
+	rules := []rule.CompiledRule{compiled(b)}
+	input := eventsAt(make([]int64, 10000)...)
+	b.ReportAllocs()
+	for b.Loop() {
+		stats, err := engine.Run(b.Context(), &iterator{events: input}, rules, engine.DefaultOptions(), &sink{})
+		if err != nil || stats.InputEvents != len(input) || stats.Findings != 1 {
+			b.Fatal(stats, err)
+		}
+	}
 }
 
 func TestCountGolden(t *testing.T) {
@@ -166,6 +178,38 @@ func TestInputAndFailure(t *testing.T) {
 	sinkError := errors.New("存储故障")
 	if _, err := engine.Run(context.Background(), &iterator{events: eventsAt(0, 1, 2, 3, 4)}, []rule.CompiledRule{r}, engine.DefaultOptions(), &sink{err: sinkError}); !errors.Is(err, sinkError) {
 		t.Fatalf("接收器错误丢失 %v", err)
+	}
+}
+
+type cancelIO struct{ cancel context.CancelFunc }
+
+func (c cancelIO) Next(ctx context.Context) (event.Event, bool, error) {
+	c.cancel()
+	return event.Event{}, false, fmt.Errorf("读取中断: %w", ctx.Err())
+}
+
+func (c cancelIO) Write(ctx context.Context, _ finding.Finding) error {
+	c.cancel()
+	return fmt.Errorf("写入中断: %w", ctx.Err())
+}
+
+func TestCancellationDuringIO(t *testing.T) {
+	rules := []rule.CompiledRule{compiled(t)}
+	for _, phase := range []string{"reading", "writing"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var input engine.EventIterator = &iterator{events: eventsAt(0, 1, 2, 3, 4)}
+			if phase == "reading" {
+				input = cancelIO{cancel}
+			}
+			stats, err := engine.Run(ctx, input, rules, engine.DefaultOptions(), cancelIO{cancel})
+			var failure *engine.Error
+			if !errors.As(err, &failure) || failure.Code != "ENGINE_CANCELED" || failure.Phase != phase ||
+				!errors.Is(err, context.Canceled) || stats.Findings != 0 {
+				t.Fatal(stats, err)
+			}
+		})
 	}
 }
 

@@ -221,6 +221,78 @@ func TestPublicationFailureRecoveryAndInconsistency(t *testing.T) {
 	}
 }
 
+func TestPublishedFindingKeepsExactIntegers(t *testing.T) {
+	s, datasets, store := setup(t)
+	ctx := t.Context()
+	const value = "9223372036854775807"
+	spec := []byte(`{"schema_version":1,"rule_id":"bytes","name":"响应字节去重","source":"nginx","type":"distinct","severity":"low","group_by":["http.status"],"window_seconds":30,"threshold":1,"distinct_field":"http.bytes_sent","where":{"field":"kind","op":"eq","value":"http.access"}}`)
+	draft, err := s.SaveDraft(ctx, "bytes", 0, spec, "admin", "bytes-draft")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, "bytes", draft.Revision, draft.RowVersion, "admin", "bytes-publish"); err != nil {
+		t.Fatal(err)
+	}
+	log := `192.0.2.1 - - [30/Nov/2026:10:00:00 +0000] "GET / HTTP/1.1" 200 ` + value + ` "-" "synthetic"`
+	if _, err := datasets.Import(ctx, dataset.Input{Format: "nginx_combined", SourceHost: "nginx"}, []byte(log+"\n"), "admin", "bytes-import"); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	var raw string
+	if err := store.DB.QueryRow(`SELECT payload_json FROM alerts`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(raw, `"unique_values":[`+value+`]`) {
+		t.Fatal("发布时改写了引擎整数", raw)
+	}
+	page, err := s.Alerts(ctx, Filter{Limit: 1})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatal(page, err)
+	}
+	f := page.Items[0].Finding
+	fingerprint, digest := f.Fingerprint, f.ResultDigest
+	if err := f.Seal(); err != nil || f.Fingerprint != fingerprint || f.ResultDigest != digest {
+		t.Fatal("查询返回的值无法复现引擎指纹或摘要", err)
+	}
+}
+
+func TestInvalidStagedFindingRollsBackFirstPublication(t *testing.T) {
+	for _, tc := range []struct{ name, change string }{
+		{"暂存摘要不一致", `result_digest='different'`},
+		{"解释与摘要不一致", `payload_json=json_set(payload_json,'$.actual_count',123)`},
+		{"证据越过数据集", `payload_json=json_set(payload_json,'$.evidence[4].event_id',
+			(SELECT id FROM events WHERE dataset_id != (SELECT dataset_id FROM analysis_tasks WHERE id=NEW.task_id) LIMIT 1))`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, datasets, store := setup(t)
+			ctx := t.Context()
+			importSSH(t, datasets, "ssh_r001_no_hit.log")
+			if worked, err := s.processNext(ctx); !worked || err != nil {
+				t.Fatal(worked, err)
+			}
+			if _, err := store.DB.Exec(`CREATE TRIGGER alter_staging AFTER INSERT ON task_findings BEGIN
+				UPDATE task_findings SET ` + tc.change + ` WHERE task_id=NEW.task_id AND fingerprint=NEW.fingerprint; END`); err != nil {
+				t.Fatal(err)
+			}
+			d := importSSH(t, datasets, "ssh_r001_hit.log")
+			if _, err := s.processNext(ctx); !errors.Is(err, errInconsistent) {
+				t.Fatal("新告警接受了不一致的暂存结果", err)
+			}
+			page, err := s.Tasks(ctx, Filter{Limit: 1, DatasetID: d.ID})
+			if err != nil || len(page.Items) != 1 || page.Items[0].ErrorCode != "RESULT_INCONSISTENT" {
+				t.Fatal(page, err)
+			}
+			for _, table := range []string{"alerts", "alert_evidence", "task_alerts"} {
+				if count(t, store, table) != 0 {
+					t.Fatal("发布回滚后仍有正式记录", table)
+				}
+			}
+		})
+	}
+}
+
 func TestImportIntentRollbackAndRestart(t *testing.T) {
 	s, datasets, store := setup(t)
 	ctx := context.Background()
