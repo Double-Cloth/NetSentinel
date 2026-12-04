@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "release": "v0.1.0",
+  "source_commit": "3c67a36bd416b4f991b1c38f1d1cf8a3d7c43d11",
+  "platform": "linux/amd64",
+  "assets": {
+    "compose.release.yml": "3cc39791ac2f0cf4764baafc1b7fdec251c516eefaaf05e8dda7a01f45743355",
+    "netsentinel-v0.1.0-linux-amd64.tar.gz": "ea68238a367288597dc242038543d87be5e46683606fab2efd0d8c848c3cf9ac",
+    "SHA256SUMS": "1b24a9006a3d28bcf8210029cafdb17c46c8004a65483cb213891ad7f1b58120"
+  },
+  "images": {
+    "api": {
+      "tag": "netsentinel-api:v0.1.0",
+      "digest": "sha256:97aa789e72d22b7bed68a66c89043187177fffc19bb657901113d986d6cbdbde"
+    },
+    "web": {
+      "tag": "netsentinel-web:v0.1.0",
+      "digest": "sha256:9225586326a4a4b173b9e64756b6963aaefc8e441352e35e9b6d03e4e98190cb"
+    }
+  }
+}
