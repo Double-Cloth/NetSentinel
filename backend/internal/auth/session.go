@@ -41,10 +41,12 @@ type Session struct {
 }
 
 type Service struct {
-	db        *sql.DB
-	dummyHash []byte
-	slots     chan struct{}
-	limits    loginLimits
+	db                 *sql.DB
+	dummyHash          []byte
+	slots              chan struct{}
+	limits             loginLimits
+	registrationKey    [32]byte
+	registrationLimits registrationLimits
 }
 
 func NewService(db *sql.DB) (*Service, error) {
@@ -52,7 +54,11 @@ func NewService(db *sql.DB) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{db: db, dummyHash: dummyHash, slots: make(chan struct{}, 2)}, nil
+	s := &Service{db: db, dummyHash: dummyHash, slots: make(chan struct{}, 2)}
+	if _, err := rand.Read(s.registrationKey[:]); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 func BootstrapAdmin(ctx context.Context, db *sql.DB, username, password string) error {

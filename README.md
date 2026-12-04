@@ -87,6 +87,9 @@ npm run dev
 | `POST /api/v1/auth/login` | 校验同源请求与用户名密码，建立会话 |
 | `GET /api/v1/auth/me` | 使用会话 Cookie 查询当前用户、权限与 CSRF token |
 | `POST /api/v1/auth/logout` | 校验 Origin 和 CSRF 后撤销会话，返回 204 |
+| `GET /api/v1/auth/registration-token` | 访客获取短期注册 CSRF 令牌与同源 Cookie |
+| `POST /api/v1/auth/register` | 访客选择 auditor 或 analyst 注册；按管理员审核开关决定待审核或立即启用，禁止自助注册 admin |
+| `GET/PATCH /api/v1/registration-settings` | 仅 admin 查询或按版本更新注册审核开关，默认开启 |
 | `POST /api/v1/datasets` | admin 经 Origin 和 CSRF 校验补录文件，原子发布或复用已有输入 |
 | `GET /api/v1/datasets` | 三角色认证分页查询不可变数据集 |
 | `GET /api/v1/datasets/{id}/events` | 分页查询有序事件，支持时间、IP、用户名筛选 |
@@ -108,7 +111,7 @@ npm run dev
 
 响应使用 `data` / `error` 与 `request_id`，原始目录及内部错误只保留在服务端。
 
-首次管理员登录后，在系统设置创建 analyst、auditor 账号。补录 `backend/testdata/logs/ssh_r001_hit.log`（格式 `ssh_rfc3339`、来源主机 `server-node-01`）可复现自动任务、一条告警和五条原文证据。升级已有部署前备份完整数据卷并执行新迁移；分析服务仅支持单实例，运行预算与故障恢复见上述实施记录。
+首次管理员登录后，可在系统设置创建账号、审核访客申请或关闭注册审核。访客可选择 auditor 或 analyst；默认审核开启，审核关闭时新注册账号立即启用，已有待审核账号仍须逐一启用。补录 `backend/testdata/logs/ssh_r001_hit.log`（格式 `ssh_rfc3339`、来源主机 `server-node-01`）可复现自动任务、一条告警和五条原文证据。升级已有部署前备份完整数据卷并执行新迁移；分析服务仅支持单实例，运行预算与故障恢复见上述实施记录。
 
 ## Compose 启动
 
