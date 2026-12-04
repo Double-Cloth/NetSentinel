@@ -22,9 +22,10 @@ var (
 
 type ManagedUser struct {
 	User
-	Enabled    bool  `json:"enabled"`
-	RowVersion int64 `json:"row_version"`
-	CreatedAt  int64 `json:"created_at_us"`
+	Enabled             bool  `json:"enabled"`
+	RegistrationPending bool  `json:"registration_pending"`
+	RowVersion          int64 `json:"row_version"`
+	CreatedAt           int64 `json:"created_at_us"`
 }
 
 type Page[T any] struct {
@@ -80,14 +81,14 @@ func (s *Service) Users(ctx context.Context, actorID string, limit, offset int) 
 	if err := authorize(ctx, tx, actorID, true); err != nil {
 		return page, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, username, role, enabled, row_version, created_at FROM users ORDER BY created_at, id LIMIT ? OFFSET ?`, limit+1, offset)
+	rows, err := tx.QueryContext(ctx, `SELECT id, username, role, enabled, registration_pending, row_version, created_at FROM users ORDER BY registration_pending DESC, created_at, id LIMIT ? OFFSET ?`, limit+1, offset)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var user ManagedUser
-		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Enabled, &user.RowVersion, &user.CreatedAt); err != nil {
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Enabled, &user.RegistrationPending, &user.RowVersion, &user.CreatedAt); err != nil {
 			return page, err
 		}
 		if len(page.Items) == limit {
@@ -167,7 +168,7 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, requestID, id string,
 		return ManagedUser{}, err
 	}
 	var user ManagedUser
-	err = tx.QueryRowContext(ctx, `SELECT id,username,role,enabled,row_version,created_at FROM users WHERE id = ?`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Enabled, &user.RowVersion, &user.CreatedAt)
+	err = tx.QueryRowContext(ctx, `SELECT id,username,role,enabled,registration_pending,row_version,created_at FROM users WHERE id = ?`, id).Scan(&user.ID, &user.Username, &user.Role, &user.Enabled, &user.RegistrationPending, &user.RowVersion, &user.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ManagedUser{}, ErrNotFound
 	}
@@ -185,6 +186,9 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, requestID, id string,
 	if input.Enabled != nil {
 		enabled = *input.Enabled
 	}
+	if user.RegistrationPending && role != Auditor {
+		return ManagedUser{}, ErrInput
+	}
 	if user.Role == Admin && user.Enabled && (role != Admin || !enabled) {
 		var admins int
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM users WHERE role = 'admin' AND enabled = 1").Scan(&admins); err != nil {
@@ -194,7 +198,7 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, requestID, id string,
 			return ManagedUser{}, ErrLastAdmin
 		}
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE users SET role=?, enabled=?, password_hash=COALESCE(?,password_hash), row_version=row_version+1 WHERE id=? AND row_version=?`, role, enabled, nullableHash(hash), id, input.RowVersion)
+	result, err := tx.ExecContext(ctx, `UPDATE users SET role=?, enabled=?, registration_pending=CASE WHEN ? THEN 0 ELSE registration_pending END, password_hash=COALESCE(?,password_hash), row_version=row_version+1 WHERE id=? AND row_version=?`, role, enabled, enabled, nullableHash(hash), id, input.RowVersion)
 	if err != nil {
 		return ManagedUser{}, err
 	}
@@ -211,7 +215,10 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, requestID, id string,
 		}
 	}
 	user.Role, user.Enabled, user.RowVersion = role, enabled, user.RowVersion+1
-	if err := userAudit(ctx, tx, actorID, id, "users.update", requestID, map[string]any{"before": before, "after": map[string]any{"role": role, "enabled": enabled, "row_version": user.RowVersion}, "password_reset": input.Password != nil}); err != nil {
+	if enabled {
+		user.RegistrationPending = false
+	}
+	if err := userAudit(ctx, tx, actorID, id, "users.update", requestID, map[string]any{"before": before, "after": map[string]any{"role": role, "enabled": enabled, "registration_pending": user.RegistrationPending, "row_version": user.RowVersion}, "password_reset": input.Password != nil}); err != nil {
 		return ManagedUser{}, err
 	}
 	return user, tx.Commit()

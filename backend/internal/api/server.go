@@ -73,6 +73,8 @@ func New(deps Dependencies) http.Handler {
 		switch r.URL.Path {
 		case "/api/v1/auth/login", "/api/v1/auth/me", "/api/v1/auth/logout":
 			status = handleAuth(w, r, deps, &result)
+		case "/api/v1/auth/registration-token", "/api/v1/auth/register":
+			status = handleRegistration(w, r, deps, &result)
 		case "/api/v1/audit-logs":
 			status = handleAudit(w, r, deps, &result)
 		case "/api/v1/health/live", "/api/v1/health/ready":

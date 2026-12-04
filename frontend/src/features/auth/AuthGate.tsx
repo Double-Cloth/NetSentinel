@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { App } from '../../app/App'
 import { ApiError } from '../../shared/api/client'
 import { requestSession, type Session } from '../../shared/api/session'
+import { requestRegistration } from '../../shared/api/registration'
 import { sessionExpired, sessionCheck } from '../../shared/api/business'
 
 type AuthState =
@@ -14,6 +15,21 @@ export function AuthGate() {
   const [attempt, setAttempt] = useState(0)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [path, setPath] = useState(window.location.pathname)
+  const [registrationDone, setRegistrationDone] = useState(false)
+
+  useEffect(() => {
+    const updatePath = () => setPath(window.location.pathname)
+    window.addEventListener('popstate', updatePath)
+    return () => window.removeEventListener('popstate', updatePath)
+  }, [])
+
+  function navigate(target: '/login' | '/register') {
+    window.history.pushState(null, '', target)
+    setPath(target)
+    setError('')
+    if (target === '/register') setRegistrationDone(false)
+  }
 
   useEffect(() => {
     const expired = () => { setState({ phase: 'anonymous' }); setError('会话已失效，请重新登录。') }
@@ -36,8 +52,37 @@ export function AuthGate() {
   }, [attempt])
 
   useEffect(() => {
-    if (state.phase !== 'authenticated') document.title = 'NetSentinel · 登录'
-  }, [state.phase])
+    if (state.phase !== 'authenticated') document.title = `NetSentinel · ${path === '/register' ? '注册申请' : '登录'}`
+  }, [state.phase, path])
+
+  async function register(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending) return
+    const form = event.currentTarget
+    const values = new FormData(form)
+    const username = String(values.get('username') ?? '')
+    const password = String(values.get('password') ?? '')
+    const confirmation = String(values.get('confirmation') ?? '')
+    if (password !== confirmation) {
+      setError('两次输入的密码不一致。')
+      return
+    }
+    if ([...password].length < 12 || new TextEncoder().encode(password).length > 72) {
+      setError('密码至少 12 个字符且最多 72 个 UTF-8 字节。')
+      return
+    }
+    setPending(true)
+    setError('')
+    try {
+      await requestRegistration(username, password)
+      form.reset()
+      setRegistrationDone(true)
+    } catch (failure) {
+      setError(failure instanceof ApiError ? failure.message : '申请失败，请重试。')
+    } finally {
+      setPending(false)
+    }
+  }
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -91,13 +136,32 @@ export function AuthGate() {
     <main className="sign-in">
       <section className="panel" aria-labelledby="sign-in-heading">
         <p className="sign-in-brand">NetSentinel</p>
-        <h1 id="sign-in-heading">登录</h1>
+        <h1 id="sign-in-heading">{path === '/register' ? '申请账号' : '登录'}</h1>
         {state.phase === 'loading' && <p role="status">正在检查会话…</p>}
         {state.phase === 'error' && <>
           <p className="error-message" role="alert">{state.message}</p>
           <button type="button" onClick={() => { setState({ phase: 'loading' }); setAttempt(value => value + 1) }}>重试</button>
         </>}
-        {state.phase === 'anonymous' && (
+        {state.phase === 'anonymous' && path === '/register' && (registrationDone ? <>
+          <p role="status" className="stage-note">申请已提交，账号将在管理员审核启用后可登录。</p>
+          <a href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>返回登录</a>
+        </> : <>
+          <p className="muted">申请账号后默认获得审计者角色。管理员审核启用前无法登录。</p>
+          <form className="sign-in-form" method="post" onSubmit={register}>
+            <label htmlFor="register-username">用户名</label>
+            <input id="register-username" name="username" pattern="[a-z0-9_]{3,32}" minLength={3} maxLength={32} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required aria-describedby="register-username-help" />
+            <small id="register-username-help">3—32 位小写字母、数字或下划线。</small>
+            <label htmlFor="register-password">密码</label>
+            <input id="register-password" name="password" type="password" autoComplete="new-password" minLength={12} required aria-describedby="register-password-help" />
+            <small id="register-password-help">至少 12 个字符，最多 72 个 UTF-8 字节。</small>
+            <label htmlFor="register-confirmation">确认密码</label>
+            <input id="register-confirmation" name="confirmation" type="password" autoComplete="new-password" required />
+            <button type="submit" disabled={pending}>{pending ? '正在提交…' : '提交申请'}</button>
+            {error && <p className="error-message" role="alert">{error}</p>}
+          </form>
+          <a href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>已有账号？返回登录</a>
+        </>)}
+        {state.phase === 'anonymous' && path !== '/register' && (
           <form className="sign-in-form" method="post" onSubmit={login}>
             <label htmlFor="username">用户名</label>
             <input id="username" name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
@@ -107,6 +171,7 @@ export function AuthGate() {
             <p className="error-message" role="alert">{error}</p>
           </form>
         )}
+        {state.phase === 'anonymous' && path !== '/register' && <p><a href="/register" onClick={event => { event.preventDefault(); navigate('/register') }}>申请新账号</a></p>}
       </section>
     </main>
   )

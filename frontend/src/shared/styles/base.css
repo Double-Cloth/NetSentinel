@@ -36,13 +36,15 @@ nav a { padding: 11px 18px; text-decoration: none; color: var(--muted); border-r
 nav a:hover { background: var(--surface); color: var(--text); }
 nav a[aria-current] { background: var(--accent); color: white; font-weight: 600; }
 .account-controls { display: flex; align-items: center; gap: 16px; }
-.sign-in { margin: 0 auto; max-width: 460px; padding-top: 64px; }
+.sign-in { margin: 0 auto; max-width: 460px; padding: 64px 16px 32px; }
 .sign-in-brand { color: var(--accent); font-weight: 600; margin-bottom: 16px; }
 .sign-in-form { display: grid; gap: 8px; margin-top: 24px; }
 .sign-in-form input { width: 100%; font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; }
 .sign-in-form input + label { margin-top: 8px; }
 .sign-in-form button, .sign-in .error-message + button { margin-top: 16px; }
 .sign-in-form .error-message { margin: 0; }
+.sign-in .panel > a, .sign-in .panel > p + a { display: inline-block; margin-top: 20px; }
+.sign-in-form small { color: var(--muted); }
 main { margin-left: 220px; padding: 40px 40px 48px; }
 .content { max-width: 1100px; margin: 0 auto; }
 .page-description { font-size: 16px; color: var(--muted); margin-bottom: 32px; }

@@ -4,7 +4,7 @@ import type { Session } from '../../shared/api/session'
 import { QueryState, Pagination } from '../../shared/ui/QueryState'
 
 type Role = Session['user']['role']
-interface ManagedUser { id: string; username: string; role: Role; enabled: boolean; row_version: number; created_at_us: number }
+interface ManagedUser { id: string; username: string; role: Role; enabled: boolean; registration_pending: boolean; row_version: number; created_at_us: number }
 export const roleNames: Record<Role, string> = { admin: '管理员', analyst: '安全分析员', auditor: '审计者' }
 
 export function UsersPanel({ session }: { session: Session }) {
@@ -22,14 +22,14 @@ function UserAdministration({ session }: { session: Session }) {
   const [editing, setEditing] = useState<ManagedUser | null>(null)
   const [notice, setNotice] = useState('')
   return <>
-    <p className="page-description">管理组织内账号、角色与登录权限。角色、启停或密码变更后，该账号需要重新登录。</p>
+    <p className="page-description">管理组织内账号、角色与登录权限。注册申请排在列表前方，审核后启用即可允许登录。角色、启停或密码变更后，该账号需要重新登录。</p>
     <p role="status">{notice}</p>
     <section className="panel" aria-labelledby="users-heading">
       <div className="section-heading"><h2 id="users-heading">用户列表</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新用户</button></div>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
         <div className="table-scroll" role="region" aria-label="用户列表" tabIndex={0}><table className="data-table"><thead><tr><th scope="col">用户名</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead><tbody>
-          {query.data.items.map(user => <tr key={user.id}><th scope="row">{user.username}{user.id === session.user.id ? '（本人）' : ''}</th><td>{roleNames[user.role]}</td><td>{user.enabled ? '启用' : '停用'}</td><td>{formatTime(user.created_at_us)}</td><td><button type="button" onClick={() => { setEditing(user); setNotice(''); window.requestAnimationFrame(() => document.getElementById('user-form-heading')?.focus()) }}>编辑 {user.username}</button></td></tr>)}
+          {query.data.items.map(user => <tr key={user.id}><th scope="row">{user.username}{user.id === session.user.id ? '（本人）' : ''}</th><td>{roleNames[user.role]}</td><td>{user.registration_pending ? '待审核' : user.enabled ? '启用' : '停用'}</td><td>{formatTime(user.created_at_us)}</td><td><button type="button" onClick={() => { setEditing(user); setNotice(''); window.requestAnimationFrame(() => document.getElementById('user-form-heading')?.focus()) }}>{user.registration_pending ? '审核' : '编辑'} {user.username}</button></td></tr>)}
         </tbody></table></div>
         {query.data.items.length === 0 && <p>暂无用户。</p>}
         <Pagination offset={offset} count={query.data.items.length} hasMore={query.data.has_more} onPage={setOffset} />
@@ -72,10 +72,10 @@ function UserForm({ session, user, onCancel, onSave }: { session: Session; user:
   }
   return <section className="panel" aria-labelledby="user-form-heading">
     <h2 id="user-form-heading" tabIndex={-1}>{user ? `编辑 ${user.username}（版本 ${user.row_version}）` : '创建用户'}</h2>
-    {user && <p>并发修改冲突时保留当前输入。可先刷新用户列表核对最新状态，再点击对应“编辑”载入最新版本。提交前请核对角色和启用状态。</p>}
+    {user && <p>{user.registration_pending ? '这是访客申请的审计者账号。核对申请后勾选允许登录并保存；待审核期间不可调整角色。' : '并发修改冲突时保留当前输入。可先刷新用户列表核对最新状态，再点击对应“编辑”载入最新版本。提交前请核对角色和启用状态。'}</p>}
     <form className="business-form" method="post" action="/api/v1/users" aria-labelledby="user-form-heading" onSubmit={submit}>
       {!user && <div className="field"><label htmlFor="new-username">用户名（必填）</label><input id="new-username" name="username" required pattern="[a-z0-9_]{3,32}" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="username-help" /><small id="username-help">3—32 位小写字母、数字或下划线。</small></div>}
-      <fieldset><legend>角色（必填）</legend>{(Object.entries(roleNames) as [Role, string][]).map(([role, label]) => <div className="choice" key={role}><input id={`user-role-${role}`} name="role" type="radio" value={role} defaultChecked={role === (user?.role ?? 'analyst')} required /><label htmlFor={`user-role-${role}`}>{label}（{role}）</label></div>)}</fieldset>
+      <fieldset><legend>角色（必填）</legend>{(Object.entries(roleNames) as [Role, string][]).map(([role, label]) => <div className="choice" key={role}><input id={`user-role-${role}`} name="role" type="radio" value={role} defaultChecked={role === (user?.role ?? 'analyst')} disabled={user?.registration_pending && role !== 'auditor'} required /><label htmlFor={`user-role-${role}`}>{label}（{role}）</label></div>)}</fieldset>
       {user && <div className="choice"><input id="user-enabled" name="enabled" type="checkbox" defaultChecked={user.enabled} /><label htmlFor="user-enabled">允许该账号登录</label></div>}
       <div className="field"><label htmlFor="user-password">{user ? '重置密码（留空保留原密码）' : '初始密码（必填）'}</label><input id="user-password" name="password" type="password" autoComplete="new-password" required={!user} aria-describedby="password-help" /><small id="password-help">至少 12 个字符，最多 72 个 UTF-8 字节。请通过安全渠道告知成员。</small></div>
       <p className="error-message" role="alert" ref={summary} tabIndex={-1}>{error}</p>
