@@ -1,4 +1,6 @@
-# 第12周分析模型交付
+# NetSentinel 分析模型包
+
+第 13 周定稿作业见[需求分析规约与正式评审记录](../Documentation/Requirements/需求分析规约_v1.md)和[追溯矩阵 v1](../Documentation/Requirements/追溯矩阵_v1.md)。历史的第 12 周复核和验证记录保留在下方。
 
 第12周课程检查点要求类图、状态图、顺序图源文件入库，并建立需求 ID ↔ 用例 ↔ 模型元素追溯。本目录复用 #7 已交付的模型，[#66](https://github.com/Double-Cloth/NetSentinel/issues/66) 已补齐属性、操作和逐条追溯；复核补充由 [#68](https://github.com/Double-Cloth/NetSentinel/issues/68) 跟踪。需求依据为 [SRS rc.2](../Documentation/Requirements/SRS_v1.0.md) 与[课程原文](../Documentation/Requirement/第04课-项目分析建模讨论.md)。
 
@@ -6,8 +8,8 @@
 
 | 交付 | 图源与渲染 | 阅读重点 |
 | --- | --- | --- |
-| 20 张 CRC 卡 | [CRC](crc.md) | 类职责、协作者及需求编号，与类图一一对应 |
-| 分析类图 | [PlantUML](analysis-classes.puml) · [SVG](analysis-classes.svg) | 20 类的核心属性、操作、关联与多重性 |
+| 21 张 CRC 卡 | [CRC](crc.md) | 类职责、协作者及需求编号，与类图一一对应 |
+| 分析类图 | [PlantUML](analysis-classes.puml) · [SVG](analysis-classes.svg) | 21 类的核心属性、操作、关联与多重性 |
 | UC-04 采集活动 | [PlantUML](activity-import.puml) · [SVG](activity-import.svg) | 授权、完整行、半行、无有效事件、存储与事务失败 |
 | UC-13 分析活动 | [PlantUML](activity-analysis.puml) · [SVG](activity-analysis.svg) | 快照、幂等、引擎失败、暂存、原子发布 |
 | UC-19 处置活动 | [PlantUML](activity-disposition.puml) · [SVG](activity-disposition.svg) | 对象权限、理由、版本冲突、幂等重试与回滚 |
@@ -15,7 +17,7 @@
 | 告警状态 | [PlantUML](state-alert.puml) · [SVG](state-alert.svg) | open → acknowledged → closed / false_positive，转派、终态及重跑保持 |
 | 自动链路顺序 | [PlantUML](sequence-automatic-analysis.puml) · [SVG](sequence-automatic-analysis.svg) | 采集、Worker、独立引擎、SQLite 事务及提交后通知 |
 | UC-13 手动复核顺序 | [PlantUML](sequence-manual-analysis.puml) · [SVG](sequence-manual-analysis.svg) | Web/API 认证、幂等受理、Worker、Engine、Repository、Outbox 与失败回滚 |
-| 用例与部署上下文 | [用例源](use-cases.puml) · [SVG](use-cases.svg)；[部署源](deployment-v01.puml) · [SVG](deployment-v01.svg) | 三角色权限、22 个功能用例、2 个质量场景及网络/持久化边界 |
+| 用例与部署上下文 | [用例源](use-cases.puml) · [SVG](use-cases.svg)；[部署源](deployment-v01.puml) · [SVG](deployment-v01.svg) | 三角色权限、访客注册、22 个功能用例、2 个质量场景及网络/持久化边界 |
 
 类属性与操作表达分析职责，类型名为领域概念，不要求实现为同名 Go 方法或逐字段映射到数据库。不可变 Dataset、RuleVersion、Finding、Evidence 的操作仅构造或读取值；发布后禁止修改内容。类图只保留指导设计所需的关键字段，HTTP 全量字段以[交接契约](fixtures/v01-api.ts)为准。`ordinal` 为告警证据展示顺序，原始事件仍以 `event_index` 保持输入顺序。
 
@@ -23,14 +25,14 @@
 
 ## 追溯与验收
 
-[需求追溯矩阵](../Documentation/Requirements/追溯矩阵_v0.md)覆盖 FR-01—22、NFR-01—02 的用例、分析类与适用行为模型。完整分析规约、三个细化用例的异常路径互查见[模型评审单](../Documentation/Implementation/v0.1_分析规约与契约评审.md)，关键技术风险和详细设计见[验证记录](../Documentation/Implementation/WP-03-04_设计验证记录.md)。模型覆盖不替代业务验收。
+[需求追溯矩阵 v1](../Documentation/Requirements/追溯矩阵_v1.md)覆盖 FR-01—22、NFR-01—02 的用例、分析类与适用行为模型，也可由类回查需求。三个细化用例的异常路径及交接契约见[历史模型评审单](../Documentation/Implementation/v0.1_分析规约与契约评审.md)，关键技术风险和详细设计见[验证记录](../Documentation/Implementation/WP-03-04_设计验证记录.md)。
 
 | 工作包 | 已有真实交付证据 | 状态说明 |
 | --- | --- | --- |
 | WP-03 / #7 | [PR #60](https://github.com/Double-Cloth/NetSentinel/pull/60)，[DC2-lgtm 批准](https://github.com/Double-Cloth/NetSentinel/pull/60#pullrequestreview-6066985847)，[CI](https://github.com/Double-Cloth/NetSentinel/actions/runs/45729897774) | 2026-11-26 08:39（北京时间）合并，提交 `416d5f7e8722c2de372bdc59e14df7e43f5b780c`；#7 已关闭，本轮将 Project 自定义工作流状态由 In Review 校正为 Done |
 | WP-04 / #8、#9 | [PR #61](https://github.com/Double-Cloth/NetSentinel/pull/61)，[DC2-lgtm 批准](https://github.com/Double-Cloth/NetSentinel/pull/61#pullrequestreview-6067099616)，[CI](https://github.com/Double-Cloth/NetSentinel/actions/runs/45731845981) | 已合并且两项在 Project 为 Done；#8 正文已记录项目方决定将四方确认及可独立实施默认通过，未据此补造四方签字 |
 | 属性与追溯 / #66 | [PR #67](https://github.com/Double-Cloth/NetSentinel/pull/67)、[DC2-lgtm 批准](https://github.com/Double-Cloth/NetSentinel/pull/67#pullrequestreview-6103170600)、[CI](https://github.com/Double-Cloth/NetSentinel/actions/runs/46268528266) | 2026-11-29 21:53（北京时间）合并至 main，提交 `11a586c`；#66 已关闭，Project 自定义工作流同步为 Done |
-| 本次复核 / #68 | 手动复核顺序、状态异常路径、完整性校验及逐项验收 | 独立提交补充 PR，经其他成员真实批准、CI 通过及合并后结案 |
+| 第 12 周复核 / #68 | [PR #69](https://github.com/Double-Cloth/NetSentinel/pull/69)、[DC2-lgtm 批准](https://github.com/Double-Cloth/NetSentinel/pull/69#pullrequestreview-6103217702)、[CI](https://github.com/Double-Cloth/NetSentinel/actions/runs/46270582232) | 2026-11-29 22:06（北京时间）合并，#68 已关闭，Project 工作流为 Done |
 
 以上 Review 是仓库中的实际成员评审，不代表课堂组间互查。尚无课堂互查记录时保留该事实，本轮 AI 不代填参与者或评语。
 

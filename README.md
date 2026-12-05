@@ -153,7 +153,7 @@ go build ./...
 
 三类检测器共用规则发布、分析任务和沙箱入口。八条候选规则夹具与历史 Count 指纹验证见 [WP-09 交付记录](Documentation/Implementation/WP-09_三类检测与规则夹具.md)。逐条发布、整数证据精度、慢查询轮询及万条事件基准见 [分析链路稳定性验证](Documentation/Implementation/WP-08_固定规则分析与告警.md#2026-12-04-分析链路稳定性验证)。
 
-第 12 周分析建模的图源、SVG、20 张 CRC 卡、24 条需求到模型的追溯及真实评审证据见 [models 导航](models/README.md)。属性与追溯补充 [#66](https://github.com/Double-Cloth/NetSentinel/issues/66) 已获批准合并；再次复核的手动交互、状态异常路径和逐项验收由 [#68](https://github.com/Double-Cloth/NetSentinel/issues/68) 跟踪。文档 CI 自动执行 `python models/check_models.py` 检查模型结构、关键转换和追溯引用。
+第 13 周交付包括[需求分析规约和评审记录](Documentation/Requirements/需求分析规约_v1.md)、[追溯矩阵 v1](Documentation/Requirements/追溯矩阵_v1.md)及[分析模型包](models/README.md)。矩阵覆盖 24 条需求、对应的用例和 21 个分析类，可从类反查需求。文档 CI 执行 `python models/check_models.py`，校验模型结构、关键转换和双向追溯。[第 13 周任务 #98](https://github.com/Double-Cloth/NetSentinel/issues/98)
 
 | 文档 | 阅读内容 |
 | --- | --- |

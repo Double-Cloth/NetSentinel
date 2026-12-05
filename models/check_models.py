@@ -1,9 +1,9 @@
-"""校验第12周分析模型与需求追溯，仅使用 Python 标准库。"""
+"""校验分析模型和追溯矩阵 v1，仅使用 Python 标准库。"""
 
 import re
 import sys
 import xml.etree.ElementTree as ET
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 
@@ -95,7 +95,7 @@ def check_models():
         )):
             errors.append("UC-13 手动顺序图缺少权限、幂等或事务异常路径标记")
 
-    matrix = ROOT / "Documentation/Requirements/追溯矩阵_v0.md"
+    matrix = ROOT / "Documentation/Requirements/追溯矩阵_v1.md"
     lines = matrix.read_text(encoding="utf-8").splitlines()
     header = next(line for line in lines if line.startswith("| 需求 |"))
     columns = [cell.strip() for cell in header.strip("|").split("|")]
@@ -111,7 +111,14 @@ def check_models():
         },
         "FR-19": {"activity-disposition", "state-alert"},
     }
+    srs = (matrix.parent / "SRS_v1.0.md").read_text(encoding="utf-8")
+    srs_pairs = re.findall(r"^\| ((?:FR|NFR)-\d{2}) / (UC-\d{2}) \|", srs, re.M)
+    if Counter(srs_pairs) != Counter(expected_requirements.items()):
+        errors.append("SRS 须定义与追溯矩阵一致的24组需求与用例")
+
     seen = []
+    forward_index = defaultdict(Counter)
+    required_classes = {"FR-01": {"RegistrationSettings"}, "FR-02": {"RegistrationSettings"}}
     for line in lines:
         if not line.startswith(("| FR-", "| NFR-")):
             continue
@@ -125,8 +132,12 @@ def check_models():
             errors.append(f"{requirement} 的用例编号不匹配")
         cell = cells[model_column]
         references = re.findall(r"`(\w+)`", cell)
-        if not references or not set(references) <= classes:
-            errors.append(f"{requirement} 缺少分析类或引用不存在的类")
+        if not references or not set(references) <= classes or len(references) != len(set(references)):
+            errors.append(f"{requirement} 缺少分析类、引用不存在的类或重复引用")
+        if not required_classes.get(requirement, set()) <= set(references):
+            errors.append(f"{requirement} 缺少注册审核设置的类职责")
+        for name in references:
+            forward_index[name][(requirement, cells[1])] += 1
         links = re.findall(r"\]\(([^)]+\.puml)\)", cell)
         if "../../models/analysis-classes.puml" not in links:
             errors.append(f"{requirement} 缺少类图引用")
@@ -138,9 +149,24 @@ def check_models():
     if Counter(seen) != Counter(expected_requirements.keys()):
         errors.append("追溯矩阵须恰好覆盖24条不重复需求")
 
+    reverse_rows = re.findall(r"^\| ([A-Za-z][A-Za-z0-9]*) \| (.+) \|$", "\n".join(lines), re.M)
+    reverse_index = {
+        name: Counter(re.findall(r"((?:FR|NFR)-\d{2}) / (UC-\d{2})", pairs))
+        for name, pairs in reverse_rows
+    }
+    if Counter(name for name, _ in reverse_rows) != Counter(classes):
+        errors.append("追溯矩阵的反向索引须覆盖每个分析类且各出现一次")
+    for name in sorted(classes):
+        if not forward_index[name] or forward_index[name] != reverse_index.get(name):
+            errors.append(f"{name} 的需求与用例映射未在追溯矩阵双向对应")
+
     use_cases = (MODELS / "use-cases.puml").read_text(encoding="utf-8")
-    if not set(expected_requirements.values()) <= set(re.findall(r"UC-\d{2}", use_cases)):
+    functional_cases = re.findall(r'^\s*usecase "(UC-\d{2}) .+" as UC\d{2}$', use_cases, re.M)
+    quality_cases = re.findall(r"(UC-\d{2}) / NFR-\d{2}", use_cases)
+    if Counter(functional_cases + quality_cases) != Counter(expected_requirements.values()):
         errors.append("用例图缺少需求对应的功能用例或质量场景")
+    if not re.search(r"^Visitor --> UC01\b", use_cases, re.M):
+        errors.append("用例图须显示访客进入 UC-01 注册或登录")
     return errors, len(classes), len(seen), len(sources)
 
 

@@ -9,6 +9,10 @@ package "身份与审计" {
     id : Identifier
     role : Role
     enabled : Boolean
+    registration_pending : Boolean
+    row_version : Integer
+    register(selected_role, settings)
+    approve_registration(expected_version)
     authenticate(credentials)
     authorize(action)
   }
@@ -26,8 +30,15 @@ package "身份与审计" {
     append(redacted_changes)
     query(criteria)
   }
+  class RegistrationSettings {
+    require_approval : Boolean
+    row_version : Integer
+    change_approval(required, expected_version)
+  }
   User "1" -- "0..*" Session
   AuditRecord --> "0..1" User : 操作者
+  User ..> RegistrationSettings : 注册时读取，admin 可更新
+  RegistrationSettings ..> AuditRecord : 设置与审计同事务
 }
 package "自动采集" {
   class LogSource {
