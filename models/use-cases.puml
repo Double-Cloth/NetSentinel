@@ -1,10 +1,11 @@
 @startuml
-' 第 11 周候选用例图，权限以 SRS 第 2 节为准。
+' 第 13 周分析用例图，权限以 SRS 第 2 节为准。
 left to right direction
 skinparam defaultFontName Microsoft YaHei
 skinparam shadowing false
 skinparam packageStyle rectangle
 actor "已登录用户\n（抽象角色）" as User <<abstract>>
+actor "访客" as Visitor
 actor "管理员\nadmin" as Admin
 actor "分析员\nanalyst" as Analyst
 actor "审计员\nauditor" as Auditor
@@ -14,8 +15,8 @@ User <|-- Admin
 User <|-- Analyst
 User <|-- Auditor
 rectangle "NetSentinel 自动采集与告警平台" {
-  usecase "UC-01 登录与会话" as UC01
-  usecase "UC-02 用户与角色" as UC02
+  usecase "UC-01 注册、登录与会话" as UC01
+  usecase "UC-02 用户、角色与审核" as UC02
   usecase "UC-03 日志源配置与预览" as UC03
   usecase "UC-04 自动拉取与批次入库" as UC04
   usecase "UC-05 日志源与数据集查询" as UC05
@@ -37,7 +38,8 @@ rectangle "NetSentinel 自动采集与告警平台" {
   usecase "UC-21 自动告警与飞书通知" as UC21
   usecase "UC-22 告警工作台与采集指标" as UC22
 }
-User --> UC01
+Visitor --> UC01 : 注册或登录
+User --> UC01 : 会话查询与注销
 User --> UC05
 User --> UC06
 User --> UC12
@@ -46,7 +48,7 @@ User --> UC16
 User --> UC17
 User --> UC20
 User --> UC22
-Admin --> UC02
+Admin --> UC02 : 管理账户及审核设置
 Admin --> UC03
 Admin --> UC04
 Admin --> UC07
@@ -82,5 +84,5 @@ note bottom of UC21
 配置与手动重投仅 admin。
 通知失败不回滚已提交告警。
 end note
-note "UC-23 / NFR-01：正确性与性能验收场景\nUC-24 / NFR-02：安全、可靠性与部署验收场景\n二者是跨用例质量约束，不作为业务功能椭圆。\n登录用例允许未认证用户提交凭据；其他业务均要求有效会话。" as Quality
+note "UC-23 / NFR-01：正确性与性能验收场景\nUC-24 / NFR-02：安全、可靠性与部署验收场景\n二者是跨用例质量约束，不作为业务功能椭圆。\n访客只可自助注册 auditor 或 analyst；待审核账号不能登录。" as Quality
 @enduml

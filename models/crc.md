@@ -4,8 +4,9 @@
 
 | 类 | 职责 | 协作者 | 需求 |
 | --- | --- | --- | --- |
-| User | 表示账户状态、角色与告警负责人 | Session、Alert、AuditRecord | FR-01/02/18 |
+| User | 表示注册、待审核、启停、角色与告警负责人；审核启用与版本检查同时完成 | Session、RegistrationSettings、Alert、AuditRecord | FR-01/02/18 |
 | Session | 绑定已认证账户，控制有效期和撤销 | User | FR-01/02 |
+| RegistrationSettings | 保存默认开启的审核开关与版本，只影响随后发生的注册 | User、AuditRecord | FR-01/02、NFR-02 |
 | AuditRecord | 追加操作者、对象、动作与脱敏结果，支持审计追溯 | User、CollectionAttempt、AnalysisTask、DispositionRecord | FR-20 |
 | LogSource | 保存授权引用、启停、解析参数、调度计划和已提交断点 | CollectionAttempt、SourceFile | FR-03—06/14 |
 | CollectionAttempt | 固定来源配置和起始断点，记录阶段、统计、诊断和失败 | LogSource、Dataset、ParseIssue、AuditRecord | FR-04—06/14 |
@@ -27,6 +28,7 @@
 
 ## 关键协作
 
+- UC-01/02 注册时由 User 读取 RegistrationSettings，按当时的审核设置创建账号并写 AuditRecord；待审核账号须由 admin 按版本启用后，才能通过登录建立 Session。禁用审核时已有待审账号仍需单独批准。
 - UC-04 使用 LogSource 与 CollectionAttempt 固定授权、配置和断点。CollectionAttempt 最多发布一个 Dataset。只有有效事件的尝试才发布批次，全部无效的尝试仍能通过 ParseIssue 和 SourceFile 查询原文与错误。
 - UC-13 由 AnalysisTask 固定输入和 RuleVersion，RuleEngine 用独立 WindowState 生成 Finding。多个任务可以复用同一 Alert，告警的 Finding 和 Evidence 保留首次发布时的解释与证据。
 - UC-19 由 User 和 Session 提供认证上下文，Alert 使用对象权限、状态及版本校验写操作。成功操作同时保存 DispositionRecord 与 AuditRecord。重跑复用 Alert，保留负责人及处置历史。
