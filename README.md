@@ -153,6 +153,8 @@ go build ./...
 
 三类检测器共用规则发布、分析任务和沙箱入口。八条候选规则夹具与历史 Count 指纹验证见 [WP-09 交付记录](Documentation/Implementation/WP-09_三类检测与规则夹具.md)。逐条发布、整数证据精度、慢查询轮询及万条事件基准见 [分析链路稳定性验证](Documentation/Implementation/WP-08_固定规则分析与告警.md#2026-12-04-分析链路稳定性验证)。
 
+WP-17 的 100,000 条事件、8 条规则独立引擎基准与未完成的全链路验收项见 [性能基线记录](Documentation/Testing/WP-17_十万事件引擎性能基线.md)。
+
 第 13 周交付包括[需求分析规约和评审记录](Documentation/Requirements/需求分析规约_v1.md)、[追溯矩阵 v1](Documentation/Requirements/追溯矩阵_v1.md)及[分析模型包](models/README.md)。矩阵覆盖 24 条需求、对应的用例和 21 个分析类，可从类反查需求。文档 CI 执行 `python models/check_models.py`，校验模型结构、关键转换和双向追溯。[第 13 周任务 #98](https://github.com/Double-Cloth/NetSentinel/issues/98)
 
 | 文档 | 阅读内容 |
