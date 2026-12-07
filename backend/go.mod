@@ -6,7 +6,7 @@ require (
 	github.com/Double-Cloth/NetSentinel/engine v0.0.0
 	github.com/pkg/sftp v1.13.12
 	golang.org/x/crypto v0.59.0
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
