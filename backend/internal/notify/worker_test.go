@@ -1,0 +1,204 @@
+package notify
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
+)
+
+func notificationFixture(t *testing.T) (*Service, *repository.Store) {
+	t.Helper()
+	store, err := repository.Open(t.Context(), filepath.Join(t.TempDir(), "notify.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	if err := store.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at) VALUES
+		('admin','admin','synthetic','admin',0),('analyst','analyst','synthetic','analyst',0)`); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(store.DB, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)), "https://netsentinel.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, store
+}
+
+func updateConfig(t *testing.T, s *Service, revision int64, enabled bool, hook, secret string) Config {
+	t.Helper()
+	cfg, err := s.UpdateConfig(t.Context(), "admin", "synthetic", ConfigUpdate{Revision: &revision, Enabled: &enabled, Webhook: hook, Secret: secret})
+	if err != nil || cfg.Revision != revision+1 {
+		t.Fatal(cfg, err)
+	}
+	return cfg
+}
+
+func seedDelivery(t *testing.T, store *repository.Store, revision int64) string {
+	t.Helper()
+	tx, err := store.DB.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	id, err := enqueue(t.Context(), tx, revision, "", "合成通知")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestConfigVersionAndRedaction(t *testing.T) {
+	s, store := notificationFixture(t)
+	cfg := updateConfig(t, s, 0, true, syntheticWebhook, "synthetic-key")
+	raw, err := json.Marshal(cfg)
+	if err != nil || !cfg.Configured || !cfg.SecretConfigured || !cfg.KeyAvailable || strings.Contains(string(raw), "synthetic") {
+		t.Fatal("响应暴露配置", string(raw), err)
+	}
+	raw = nil
+	if err := store.DB.QueryRow(`SELECT sealed FROM notification_configs WHERE revision=1`).Scan(&raw); err != nil ||
+		bytes.Contains(raw, []byte("synthetic")) {
+		t.Fatal("凭据未加密", err)
+	}
+	var audit string
+	if err := store.DB.QueryRow(`SELECT change_json FROM audit_logs WHERE action='notification.config'`).Scan(&audit); err != nil ||
+		strings.Contains(audit, "synthetic") || strings.Contains(audit, "https://") {
+		t.Fatal("审计暴露配置", audit, err)
+	}
+	if _, err := s.open(2, raw); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("不同版本不得解密", err)
+	}
+	old := int64(0)
+	on := true
+	if _, err := s.UpdateConfig(t.Context(), "admin", "stale", ConfigUpdate{Revision: &old, Enabled: &on}); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateConfig(t.Context(), "analyst", "denied", ConfigUpdate{Revision: &old, Enabled: &on}); !errors.Is(err, ErrPermission) {
+		t.Fatal(err)
+	}
+	cfg = updateConfig(t, s, 1, false, "", "")
+	if cfg.Enabled || !cfg.SecretConfigured {
+		t.Fatal("停用应保留凭据", cfg)
+	}
+	rev := cfg.Revision
+	cfg, err = s.UpdateConfig(t.Context(), "admin", "clear", ConfigUpdate{Revision: &rev, Enabled: &on, ClearSecret: true})
+	if err != nil || cfg.SecretConfigured || !cfg.Configured {
+		t.Fatal(cfg, err)
+	}
+}
+
+func TestWorkerPausesAndExhaustsPinnedDelivery(t *testing.T) {
+	s, store := notificationFixture(t)
+	ctx := t.Context()
+	updateConfig(t, s, 0, true, syntheticWebhook, "synthetic-key")
+	id := seedDelivery(t, store, 1)
+	now := time.Now().Add(time.Second)
+	s.now = func() time.Time { return now }
+	calls := 0
+	s.send = func(_ context.Context, c credentials, message string, _ time.Time) outcome {
+		calls++
+		if c.Webhook != syntheticWebhook || c.Secret != "synthetic-key" || message != "合成通知" {
+			t.Fatal("投递配置或正文发生变化")
+		}
+		return outcome{"TIMEOUT", true}
+	}
+	updateConfig(t, s, 1, false, "", "")
+	if err := s.process(ctx); err != nil || calls != 0 {
+		t.Fatal("停用期间不得发出通知", calls, err)
+	}
+	updateConfig(t, s, 2, true, syntheticWebhook+"-replacement", "different-key")
+	for i := 1; i <= maxAttempts; i++ {
+		if err := s.process(ctx); err != nil || calls != i {
+			t.Fatal(calls, err)
+		}
+		var status State
+		var attempts int
+		var code string
+		var next sql.NullInt64
+		err := store.DB.QueryRow(`SELECT status,attempts,error_code,next_at FROM notification_deliveries WHERE id=?`, id).
+			Scan(&status, &attempts, &code, &next)
+		if err != nil || attempts != i || code != "TIMEOUT" {
+			t.Fatal(status, attempts, code, err)
+		}
+		if i == maxAttempts {
+			if status != Dead || next.Valid {
+				t.Fatal(status, next)
+			}
+			break
+		}
+		if status != RetryWait || !next.Valid || next.Int64 < now.Add(retryDelays[i-1]).UnixMicro() ||
+			next.Int64 > now.Add(retryDelays[i-1]+time.Second).UnixMicro() {
+			t.Fatal(status, next)
+		}
+		if err := s.process(ctx); err != nil || calls != i {
+			t.Fatal("不得提前重试", calls, err)
+		}
+		now = time.UnixMicro(next.Int64)
+	}
+	if err := s.process(ctx); err != nil || calls != maxAttempts {
+		t.Fatal("超限后仍重试", calls, err)
+	}
+	var recorded int
+	if err := store.DB.QueryRow(`SELECT count(*) FROM notification_attempts WHERE delivery_id=? AND error_code='TIMEOUT' AND finished_at IS NOT NULL`, id).Scan(&recorded); err != nil || recorded != maxAttempts {
+		t.Fatal(recorded, err)
+	}
+}
+
+func TestLeaseRecoveryFencesOldCompletion(t *testing.T) {
+	s, store := notificationFixture(t)
+	ctx := t.Context()
+	updateConfig(t, s, 0, true, syntheticWebhook, "")
+	id := seedDelivery(t, store, 1)
+	now := time.Now().Add(time.Second)
+	s.now = func() time.Time { return now }
+	old, err := s.claim(ctx)
+	if err != nil || old.id != id || old.attempt != 1 {
+		t.Fatal(old.id, err)
+	}
+	if another, err := s.claim(ctx); err != nil || another.id != "" {
+		t.Fatal("活租约被重复领取", another.id, err)
+	}
+	now = now.Add(leaseDuration)
+	if err := s.process(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(6 * time.Second)
+	next, err := s.claim(ctx)
+	if err != nil || next.id != id || next.attempt != 2 {
+		t.Fatal("租约过期未重试", next.id, err)
+	}
+	tx, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := finishAttempt(ctx, tx, old, outcome{}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := finishAttempt(ctx, tx, next, outcome{}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var status State
+	var code string
+	if err := store.DB.QueryRow(`SELECT d.status,a.error_code FROM notification_deliveries d JOIN notification_attempts a ON d.id=a.delivery_id WHERE d.id=? AND a.attempt_no=1`, id).
+		Scan(&status, &code); err != nil || status != Sent || code != "LEASE_EXPIRED" {
+		t.Fatal(status, code, err)
+	}
+}
