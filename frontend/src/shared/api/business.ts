@@ -7,22 +7,32 @@ export const sessionExpired = 'netsentinel:session-expired'
 export const sessionCheck = 'netsentinel:session-check'
 
 type JSONDecoder = (source: string) => unknown
+const requestTimeoutMS = 30_000
 
 export async function requestAPI<T>(path: string, options: RequestInit = {}, csrf?: string, decode?: JSONDecoder): Promise<T> {
   const headers = new Headers(options.headers)
   headers.set('Accept', 'application/json')
   if (csrf) headers.set('X-CSRF-Token', csrf)
+  const deadline = AbortSignal.timeout(requestTimeoutMS)
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
+  function throwIfAborted() {
+    if (!signal.aborted) return
+    if (deadline.aborted && signal.reason === deadline.reason) {
+      throw new ApiError('请求超时，请重试。已填写内容仍保留。', 0)
+    }
+    throw signal.reason
+  }
   let response: Response
   try {
-    response = await fetch(`/api/v1${path}`, { ...options, headers, credentials: 'same-origin' })
+    response = await fetch(`/api/v1${path}`, { ...options, headers, credentials: 'same-origin', signal })
   } catch {
-    if (options.signal?.aborted) throw options.signal.reason
+    throwIfAborted()
     throw new ApiError('无法连接服务，请重试。已填写内容仍保留。', 0)
   }
   if (response.status === 401) window.dispatchEvent(new Event(sessionExpired))
   const payload = decode && response.ok ? response.text().then(decode) : response.json()
   const body = await payload.catch((failure: unknown) => {
-    if (options.signal?.aborted) throw options.signal.reason
+    throwIfAborted()
     if (failure instanceof ApiError) throw failure
     return null
   }) as { data?: T; error?: { message?: string; details?: { path: string; message: string }[] }; request_id?: string } | null
