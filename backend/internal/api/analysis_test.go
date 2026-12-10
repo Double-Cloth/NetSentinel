@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -506,4 +507,103 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Fatal("重跑改变处置", finalAlert.Body.String(), err)
 	}
 
+	t.Run("v0.2 已发布规则和原文证据", func(t *testing.T) {
+		var nginx strings.Builder
+		for i := range 20 {
+			fmt.Fprintf(&nginx, `{"time_iso8601":"2026-11-26T02:00:%02dZ","remote_addr":"192.0.2.20","request_method":"GET","request_uri":"/fixture/%02d","status":404,"body_bytes_sent":0}`+"\n", i, i)
+		}
+		ssh := string(raw) + "2026-11-26T10:05:00+08:00 server-node-01 sshd[21006]: Accepted password for root from 192.0.2.10 port 49106 ssh2\n"
+		for _, vector := range []struct {
+			ruleID, config, input string
+			evidenceCount         int
+		}{
+			{"R-002", `{"format":"nginx_json_v1","source_host":"web-node-01"}`, nginx.String(), 20},
+			{"R-003", `{"format":"ssh_rfc3339","source_host":"server-node-01"}`, ssh, 6},
+		} {
+			t.Run(vector.ruleID, func(t *testing.T) {
+				call := func(role, method, path string, body []byte, contentType, key string, status int, dest any) {
+					t.Helper()
+					reply := requestFor(t, role, method, path, body, contentType, key, method != "GET", status)
+					if dest != nil {
+						if err := json.Unmarshal(reply.Body.Bytes(), &struct {
+							Data any `json:"data"`
+						}{Data: dest}); err != nil {
+							t.Fatal(reply.Body.String(), err)
+						}
+					}
+				}
+				fixture, err := os.ReadFile("../../../engine/testdata/rules/" + vector.ruleID + ".json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				call("admin", "POST", "/rules", fixture, "application/json", "", 201, nil)
+				call("admin", "POST", "/rules/"+vector.ruleID+"/publish",
+					[]byte(`{"draft_revision":1,"row_version":0}`), "application/json", "", 201, nil)
+				upload, contentType := uploadBody(t, vector.config, vector.input)
+				var imported dataset.ImportResult
+				call("admin", "POST", "/datasets", upload, contentType, "", 201, &imported)
+				id := imported.Dataset.ID
+				var tasks auth.Page[analysis.Task]
+				call("auditor", "GET", "/tasks?dataset_id="+id, nil, "", "", 200, &tasks)
+				if len(tasks.Items) != 1 || tasks.Items[0].Origin != "automatic" {
+					t.Fatalf("补录应触发一个自动任务: %+v", tasks)
+				}
+				waitTask := func(task analysis.Task) analysis.Task {
+					t.Helper()
+					end := time.Now().Add(15 * time.Second)
+					for {
+						call("auditor", "GET", "/tasks/"+task.ID, nil, "", "", 200, &task)
+						if task.Status == "succeeded" {
+							return task
+						}
+						if task.Status == "failed" || time.Now().After(end) {
+							t.Fatalf("任务未完成: %+v", task)
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+				}
+				task := waitTask(tasks.Items[0])
+				var found auth.Page[analysis.Alert]
+				call("auditor", "GET", "/alerts?dataset_id="+id+"&rule_id="+vector.ruleID, nil, "", "", 200, &found)
+				if len(found.Items) != 1 || found.Items[0].Finding.RuleVersion != 1 {
+					t.Fatalf("应由已发布版本生成一条告警: %+v", found)
+				}
+				alert := found.Items[0]
+				if vector.ruleID == "R-002" && alert.Finding.ActualDistinct != 20 {
+					t.Fatalf("Distinct 应匹配 20 个不同路径: %+v", alert.Finding)
+				}
+				var evidence auth.Page[analysis.Evidence]
+				call("auditor", "GET", "/alerts/"+alert.ID+"/evidence", nil, "", "", 200, &evidence)
+				if len(evidence.Items) != vector.evidenceCount {
+					t.Fatalf("证据数量错误: %d", len(evidence.Items))
+				}
+				rawLines := strings.SplitAfter(vector.input, "\n")
+				for i, item := range evidence.Items {
+					stage := ""
+					if vector.ruleID == "R-003" {
+						stage = "start"
+						if i == 5 {
+							stage = "finish"
+						}
+					}
+					if item.Ordinal != i+1 || item.Event.DatasetID != id || item.Event.Index != int64(i+1) || item.StageID != stage {
+						t.Fatalf("证据顺序、归属或阶段错误: %+v", item)
+					}
+					var line struct {
+						Text string `json:"text"`
+					}
+					call("auditor", "GET", fmt.Sprintf("/datasets/%s/lines/%d", id, i+1), nil, "", "", 200, &line)
+					if line.Text != rawLines[i] {
+						t.Fatalf("第 %d 条原文与合成输入不一致: %q", i+1, line.Text)
+					}
+				}
+				var replay analysis.Task
+				call("analyst", "POST", "/tasks/"+task.ID+"/rerun", []byte(`{}`), "application/json", "v02-replay-"+vector.ruleID, 202, &replay)
+				replay = waitTask(replay)
+				if replay.SnapshotHash != task.SnapshotHash || replay.NewAlerts != 0 || replay.ReusedAlerts != 1 {
+					t.Fatalf("重跑应保留快照并复用原告警: %+v", replay)
+				}
+			})
+		}
+	})
 }
