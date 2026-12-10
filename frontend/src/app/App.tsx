@@ -46,10 +46,16 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
   function navigate(event: MouseEvent<HTMLAnchorElement>, target: string) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
+    const previousFocus = document.activeElement
     go(target)
     setMenuOpen(false)
     window.scrollTo(0, 0)
-    window.requestAnimationFrame(() => document.getElementById('page-heading')?.focus())
+    window.requestAnimationFrame(() => {
+      // 原文等深链接会主动定位到内容，保留目标页面已经设置的焦点。
+      if (document.activeElement === previousFocus || document.activeElement === document.body) {
+        document.getElementById('page-heading')?.focus()
+      }
+    })
   }
 
   function go(target: string) {
