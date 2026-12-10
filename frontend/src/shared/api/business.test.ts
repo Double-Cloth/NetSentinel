@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 describe('业务 API', () => {
   it('写入使用同源 Cookie、CSRF 与 JSON', async () => {
@@ -33,6 +36,25 @@ describe('业务 API', () => {
     await expect(requestAPI('/users')).rejects.toMatchObject({ status: 0 })
     const controller = new AbortController(); controller.abort('cancelled')
     await expect(requestAPI('/users', { signal: controller.signal })).rejects.toBe('cancelled')
+  })
+  it.each(['等待响应', '读取正文'])('%s超时后提示重试', async (phase) => {
+    const deadline = new AbortController()
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal)
+    vi.stubGlobal('fetch', vi.fn((_url, { signal }: RequestInit) => {
+      if (phase === '读取正文') {
+        return Promise.resolve(new Response(new ReadableStream({
+          start(stream) {
+            signal?.addEventListener('abort', () => stream.error(signal.reason))
+          },
+        })))
+      }
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason))
+      })
+    }))
+    const request = requestAPI('/tasks')
+    deadline.abort(new DOMException('timed out', 'TimeoutError'))
+    await expect(request).rejects.toMatchObject({ status: 0, message: '请求超时，请重试。已填写内容仍保留。' })
   })
   it('401 通知登录入口，时间筛选保留 UTC 口径', async () => {
     const dispatchEvent = vi.fn()
