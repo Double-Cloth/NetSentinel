@@ -12,7 +12,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   const [reason, setReason] = useState('')
   const [target, setTarget] = useState<Assignee>()
   const [pending, setPending] = useState(false)
-  const [conflict, setConflict] = useState(false)
+  const [recovery, setRecovery] = useState<'permission' | 'conflict'>()
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const locked = useRef(false)
@@ -22,10 +22,11 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   const canAct = session.permissions.includes('alerts.act') && (admin || alert.assignee_id === session.user.id)
   const claimable = session.permissions.includes('alerts.claim') && alert.status === 'open' && !alert.assignee_id
   const active = alert.status === 'acknowledged'
-  const disabled = pending || loading || conflict
+  const disabled = pending || loading || !!recovery
 
   function refresh() {
-    attempt.current = undefined; setConflict(false); setError('')
+    if (recovery) attempt.current = undefined
+    setRecovery(undefined); setError('')
     setMessage('正在读取最新状态，已填写内容仍保留。请核对负责人和状态后再提交。')
     onRefresh()
   }
@@ -49,7 +50,10 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
       onRefresh()
     } catch (failure) {
       setError(errorMessage(failure))
-      if (failure instanceof ApiError && failure.status === 409) setConflict(true)
+      if (failure instanceof ApiError) {
+        if (failure.status === 403) setRecovery('permission')
+        if (failure.status === 409) setRecovery('conflict')
+      }
       window.requestAnimationFrame(() => errorRef.current?.focus())
     } finally { locked.current = false; setPending(false) }
   }
@@ -75,7 +79,8 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
       <button type="submit" disabled={disabled || !reason.trim() || (action !== 'comment' && !active) || (action === 'assign' && !target)}>{pending ? '正在提交…' : '提交处置'}</button>
     </form>}
     {error && <p ref={errorRef} className="error-message" role="alert" tabIndex={-1}>{error}</p>}
-    {conflict && <p>请先点击“刷新状态并保留输入”，核对最新状态后再决定操作。</p>}
+    {recovery === 'permission' && <p>请点击“刷新状态并保留输入”，核对当前负责人和处置权限。只有管理员或当前负责人可以继续处置。</p>}
+    {recovery === 'conflict' && <p>请先点击“刷新状态并保留输入”，核对最新状态后再决定操作。</p>}
     {message && <p role="status">{message}</p>}
     <ActionHistory key={`${alert.id}:${alert.row_version}`} id={alert.id} />
   </section>
