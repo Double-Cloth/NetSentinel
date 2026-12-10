@@ -20,6 +20,7 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/config"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/notify"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
@@ -106,15 +107,21 @@ func run(logger *slog.Logger) error {
 	if err := collector.Recover(startup); err != nil {
 		return err
 	}
+	notifications, err := notify.NewService(store.DB, os.Getenv("NETSENTINEL_NOTIFICATION_KEY"), cfg.PublicOrigin)
+	if err != nil {
+		return err
+	}
 	handler := api.New(api.Dependencies{
 		DatabaseReady: store.Ready, DirectoryReady: func() error { return repository.WritableDirectory(cfg.DataDir) },
 		Logger: logger, Auth: identity, PublicOrigin: cfg.PublicOrigin, Datasets: datasets, Analysis: analyses, Collection: collector,
+		Notifications: notifications,
 	})
 	workerCtx, cancelWorker := context.WithCancel(ctx)
-	analysisDone, collectionDone := make(chan struct{}), make(chan struct{})
+	analysisDone, collectionDone, notificationDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go func() { defer close(analysisDone); analyses.Run(workerCtx, logger) }()
 	go func() { defer close(collectionDone); collector.Run(workerCtx, logger) }()
-	defer func() { cancelWorker(); <-collectionDone; <-analysisDone }()
+	go func() { defer close(notificationDone); notifications.Run(workerCtx, logger) }()
+	defer func() { cancelWorker(); <-notificationDone; <-collectionDone; <-analysisDone }()
 	server := &http.Server{Addr: cfg.Address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
 	listener, err := net.Listen("tcp", cfg.Address)
 	if err != nil {
