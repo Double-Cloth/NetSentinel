@@ -80,4 +80,17 @@ func TestOutboxPublicationRollbackAndReplay(t *testing.T) {
 	if err := store.DB.QueryRow(`SELECT status FROM notification_deliveries WHERE id=?`, id).Scan(&status); err != nil || status != "sent" {
 		t.Fatal("重跑改变了原投递状态", status, err)
 	}
+	if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(2,0,X'00',1,0,'')`); err != nil {
+		t.Fatal(err)
+	}
+	newInput := bytes.ReplaceAll(append(raw, finish...), []byte("2026-11-26"), []byte("2026-11-27"))
+	if _, err := datasets.Import(ctx, dataset.Input{Format: "ssh_rfc3339", SourceHost: "server-node-01"}, newInput, "admin", "paused-import"); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	if count(t, store, "alerts") != 4 || count(t, store, "notification_deliveries") != 1 {
+		t.Fatal("停用通知应保留新站内告警且不增加投递")
+	}
 }

@@ -156,6 +156,21 @@ func TestWorkerPausesAndExhaustsPinnedDelivery(t *testing.T) {
 	if err := store.DB.QueryRow(`SELECT count(*) FROM notification_attempts WHERE delivery_id=? AND error_code='TIMEOUT' AND finished_at IS NOT NULL`, id).Scan(&recorded); err != nil || recorded != maxAttempts {
 		t.Fatal(recorded, err)
 	}
+	retried, err := s.Retry(ctx, "admin", "manual-retry", "manual-retry", id,
+		RetryInput{RowVersion: int64(1 + maxAttempts*2), Reason: "remote_recovered"})
+	if err != nil || retried.CycleAttempts != 0 || retried.Attempts != maxAttempts {
+		t.Fatal(retried, err)
+	}
+	s.send = func(context.Context, credentials, string, time.Time) outcome { return outcome{} }
+	if err := s.process(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status State
+	var attemptNo, cycle int
+	if err := store.DB.QueryRow(`SELECT d.status,MAX(a.attempt_no),d.cycle_attempts FROM notification_deliveries d
+		JOIN notification_attempts a ON a.delivery_id=d.id WHERE d.id=? GROUP BY d.id`, id).Scan(&status, &attemptNo, &cycle); err != nil || status != Sent || attemptNo != maxAttempts+1 || cycle != 1 {
+		t.Fatal("人工重投未延续尝试序号", status, attemptNo, cycle, err)
+	}
 }
 
 func TestLeaseRecoveryFencesOldCompletion(t *testing.T) {
