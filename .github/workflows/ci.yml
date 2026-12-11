@@ -51,6 +51,10 @@ jobs:
           PY
       - name: 检查分析模型与需求追溯
         run: python3 models/check_models.py
+      - name: 检查课程交付证据
+        run: |
+          python3 Documentation/Delivery/check_delivery.py
+          python3 -m unittest discover -s Documentation/Delivery -p 'test_check_delivery.py'
       - name: 检查发布核验脚本
         run: python3 -m unittest discover -s deploy -p 'test_verify_release.py'
       - name: 检查 Markdown
