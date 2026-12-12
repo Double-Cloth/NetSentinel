@@ -1,6 +1,6 @@
 # 课程交付证据索引
 
-关联 #28。核对日期：2026-12-11；源码基线：`7885305`。
+关联 #28。核对日期：2026-12-12；源码基线：`c63a54b`。
 
 本索引按项目计划书第 7.2 节组织 D01—D10。已有证据表示文件可以查阅，不表示内容已经正式验收；部分就绪和待真人补充均保留具体缺口。自动校验不访问 GitHub、不验证外部链接或批准，也不重跑产品测试。
 
@@ -11,7 +11,7 @@
 | D01 | README 与项目章程 / A | 已有证据 | [README.md](../../README.md)、[项目章程.md](../Planning/项目章程.md) | 最终课堂版本与选题批准由成员核对 |
 | D02 | 调研、SRS 与变更 / A | 已有证据 | [需求调研报告.md](../Planning/需求调研报告.md)、[SRS_v1.0.md](../Requirements/SRS_v1.0.md)、[变更管理.md](../Requirements/变更管理.md)、[追溯矩阵_v1.md](../Requirements/追溯矩阵_v1.md)、[评审与发布记录.md](../Requirements/评审与发布记录.md) | 按最终范围核对需求基线与后续变更 |
 | D03 | 分析模型与规约 / B | 已有证据 | [README.md](../../models/README.md)、[crc.md](../../models/crc.md)、[check_models.py](../../models/check_models.py)、[需求分析规约_v1.md](../Requirements/需求分析规约_v1.md) | 结构检查不替代模型语义及课堂评审 |
-| D04 | 设计与 API 契约 / B/C | 已有证据 | [03_独立规则引擎详细设计.md](../Planning/03_独立规则引擎详细设计.md)、[04_前后端与数据实现设计.md](../Planning/04_前后端与数据实现设计.md)、[010_跨批次来源前缀回放.md](../ADR/010_跨批次来源前缀回放.md)、[012_告警处置事务与幂等.md](../ADR/012_告警处置事务与幂等.md) | 规划候选与实际接口差异以实施记录为准 |
+| D04 | 设计与 API 契约 / B/C | 已有证据 | [概要设计规约_v1.md](../Design/概要设计规约_v1.md)、[数据库设计_v1.md](../Design/数据库设计_v1.md)、[API契约_v1.md](../Design/API契约_v1.md)、[第14周设计评审.md](../Design/第14周设计评审.md)、[architecture-v1.svg](../../models/architecture-v1.svg)、[001_模块化单体与独立引擎.md](../ADR/001_模块化单体与独立引擎.md)、[03_独立规则引擎详细设计.md](../Planning/03_独立规则引擎详细设计.md)、[04_前后端与数据实现设计.md](../Planning/04_前后端与数据实现设计.md)、[010_跨批次来源前缀回放.md](../ADR/010_跨批次来源前缀回放.md)、[012_告警处置事务与幂等.md](../ADR/012_告警处置事务与幂等.md) | 第 14 周概要设计待人工评审与课堂签字，构件详细设计按第 15 周要求另行定稿 |
 | D05 | 源码、CI 与评审 / C | 部分就绪 | [CONTRIBUTING.md](../../CONTRIBUTING.md)、[ci.yml](../../.github/workflows/ci.yml)、[go.mod](../../engine/go.mod)、[go.mod](../../backend/go.mod)、[package.json](../../frontend/package.json) | 固定最终发布提交；归档对应 PR、CI 和人工 Review |
 | D06 | 测试与性能报告 / D | 部分就绪 | [WP-17_v0.2重跑与故障验收.md](../Testing/WP-17_v0.2重跑与故障验收.md)、[WP-16_告警与任务前端验收.md](../Testing/WP-16_告警与任务前端验收.md)、[WP-17_十万事件引擎性能基线.md](../Testing/WP-17_十万事件引擎性能基线.md) | 补完整链路基准和目标环境测量；通知及最终 UC 全量验收待补 |
 | D07 | 增量计划、评审与回顾 / A | 部分就绪 | [01_详细项目计划书.md](../Planning/01_详细项目计划书.md)、[v0.1.0_交付索引.md](../Implementation/v0.1.0_交付索引.md)、[v0.2_发布准备与回顾.md](../Iterations/v0.2_发布准备与回顾.md)、[v0.2_引擎与幂等抽样复核.md](../Iterations/v0.2_引擎与幂等抽样复核.md) | v0.2 放行与实际回顾未全部完成；补 v0.3 第二次正式评审及回顾 |

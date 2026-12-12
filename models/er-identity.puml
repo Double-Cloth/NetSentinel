@@ -1,0 +1,55 @@
+@startuml
+title 账号、访问记录与迁移
+skinparam defaultFontName Microsoft YaHei
+skinparam shadowing false
+skinparam classBackgroundColor #F1F7FA
+skinparam classBorderColor #2D566F
+skinparam arrowColor #7F9BAD
+skinparam nodesep 60
+skinparam ranksep 75
+hide circle
+hide empty methods
+
+entity registration_settings {
+  PK  id = 1
+  --
+  require_approval
+  row_version
+}
+entity users {
+  PK  id
+  UK  username
+  --
+  password_hash
+  role, enabled
+  registration_pending
+  row_version
+}
+entity sessions {
+  PK  token_hash
+  FK  user_id
+  --
+  expires_at
+}
+entity audit_logs {
+  PK  id
+  FK  actor_id
+  --
+  object_type, object_id
+  action, result, request_id
+  change_json, created_at
+}
+entity schema_migrations {
+  PK  name
+  --
+  checksum
+  applied_at
+}
+
+registration_settings ..right.. users : 注册时读取
+users "1" -- "0..*" sessions : 登录
+users "0..1" -- "0..*" audit_logs : 执行
+sessions -[hidden]right- audit_logs
+users -[hidden]right- schema_migrations
+caption 实线为外键，虚线为业务依赖。迁移记录由仓储创建。
+@enduml

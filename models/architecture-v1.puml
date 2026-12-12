@@ -1,0 +1,45 @@
+@startuml
+title NetSentinel  /  从授权日志到站内告警
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontColor #153650
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #385B70
+skinparam ArrowFontColor #24465E
+skinparam RectangleBorderColor #386782
+skinparam RectangleBackgroundColor #EDF6FA
+skinparam nodesep 66
+skinparam ranksep 52
+
+rectangle "浏览器  ·  React\n告警 / 来源 / 规则 / 任务" as Client #F1F3F5
+rectangle "Web  ·  Nginx\n静态文件与同源代理" as Web #F1F3F5
+rectangle "授权源  ·  SFTP\n追加文件与代次标识" as Source #FFF1D5
+rectangle "飞书机器人\n文本消息" as Feishu #FFF1D5
+
+rectangle "Go API 单实例  ·  api + auth\n会话、授权、请求校验" as API
+rectangle "collection\n计划与断点" as Collect
+rectangle "dataset + parser\n解析与批次发布" as Dataset
+rectangle "analysis\n规则、任务、告警与处置" as Analysis
+rectangle "notify\n投递与重试" as Notify
+rectangle "独立 Go module  ·  engine\n事件迭代器 → 检测 → Finding 接收器" as Engine #DBF4EA
+database "netsentinel-data  /  受控卷\nSQLite WAL、原始文件" as Volume #F1F3F5
+
+Client -right-> Web : 同源
+Web -down-> API : /api/v1
+API --> Collect
+API --> Dataset
+API --> Analysis
+API --> Notify
+Source -[hidden]right- Collect
+Collect -right-> Dataset : 完整行
+Dataset -right-> Analysis : 排队
+Analysis -right-> Notify : 入箱
+Analysis --> Engine : 固定快照
+Volume -[hidden]right- Engine
+Collect -left-> Source : 只读
+Notify -right-> Feishu : HTTPS
+Dataset --> Volume : 原文、批次与断点
+Analysis --> Volume : 任务与告警
+Notify --> Volume : 领取与回执
+caption 蓝色业务模块及绿色引擎在同一 Go 进程内。排队与入箱沿用调用方事务，网络投递发生在提交后。
+@enduml

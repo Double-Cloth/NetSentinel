@@ -1,9 +1,11 @@
-"""校验分析模型和追溯矩阵 v1，仅使用 Python 标准库。"""
+"""校验分析模型、追溯矩阵和概要设计图，仅使用 Python 标准库。"""
 
 import re
+import sqlite3
 import sys
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
+from contextlib import closing
 from pathlib import Path
 
 
@@ -11,8 +13,57 @@ ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "models"
 
 
-def check_models():
+def check_er():
+    """用空库执行真实迁移，核对各图的本区实体及键列。跨图引用不重复定义。"""
     errors = []
+    entities = {}
+    for source in MODELS.glob("er-*.puml"):
+        for name, body in re.findall(r"^entity (\w+) \{([^}]+)\}", source.read_text(encoding="utf-8"), re.M):
+            if name in entities:
+                errors.append(f"ER 图重复定义 {name}")
+            entities[name] = body
+
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        for migration in sorted((ROOT / "backend/migrations").glob("*.sql")):
+            db.executescript(migration.read_text(encoding="utf-8"))
+        tables = {row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*'"
+        )}
+        # schema_migrations 由仓储在 SQL 文件之外创建，只核对其图中声明。
+        for name in sorted((tables | {"schema_migrations"}) ^ entities.keys()):
+            errors.append(f"ER 图与迁移的表清单不一致：{name}")
+        for name in sorted(tables & entities.keys()):
+            pk = tuple(row[0] for row in db.execute(
+                "SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk", (name,)
+            ))
+            foreign = defaultdict(list)
+            for group, col in db.execute(
+                'SELECT id, "from" FROM pragma_foreign_key_list(?) ORDER BY id, seq', (name,)
+            ):
+                foreign[group].append(col)
+            expected = Counter([("PK", pk)])
+            expected.update(("FK", tuple(cols)) for cols in foreign.values())
+            for (index,) in db.execute(
+                """SELECT name FROM pragma_index_list(?) WHERE "unique" AND origin != 'pk' AND NOT partial""",
+                (name,),
+            ):
+                cols = db.execute("SELECT name FROM pragma_index_info(?) ORDER BY seqno", (index,))
+                expected["UK", tuple(row[0] for row in cols)] += 1
+
+            actual = Counter()
+            for line in entities[name].splitlines():
+                match = re.fullmatch(r"([PFU]K(?:, [PFU]K)*)\s+(.+)", line.strip())
+                if match:
+                    cols = tuple(match[2].split(" = ")[0].split(", "))
+                    actual.update((kind, cols) for kind in match[1].split(", "))
+            if actual != expected:
+                errors.append(f"{name} 键列不一致，缺少 {list(expected - actual)}，多出 {list(actual - expected)}")
+    return errors
+
+
+def check_models():
+    errors = check_er()
     class_source = (MODELS / "analysis-classes.puml").read_text(encoding="utf-8")
     definitions = re.findall(r"^\s*class (\w+)\s*\{([^}]+)\}", class_source, re.M)
     classes = {name for name, _ in definitions}
@@ -37,6 +88,7 @@ def check_models():
         "activity-disposition", "state-task", "state-alert",
         "sequence-automatic-analysis", "sequence-manual-analysis",
         "use-cases", "deployment-v01",
+        "architecture-v1", "er-identity", "er-collection", "er-analysis", "er-alerts",
     }
     missing_sources = required_sources - {source.stem for source in sources}
     if missing_sources:
@@ -173,7 +225,7 @@ def check_models():
 if __name__ == "__main__":
     try:
         errors, class_count, requirement_count, source_count = check_models()
-    except (OSError, ValueError, StopIteration) as error:
+    except (OSError, ValueError, StopIteration, sqlite3.Error) as error:
         sys.exit(f"模型文件或追溯表结构错误：{error}")
     if errors:
         sys.exit("\n".join(errors))

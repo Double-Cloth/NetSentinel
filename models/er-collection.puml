@@ -1,0 +1,87 @@
+@startuml
+title 从采集断点到原始证据
+skinparam defaultFontName Microsoft YaHei
+skinparam shadowing false
+skinparam classBackgroundColor #F1F7FA
+skinparam classBorderColor #2D566F
+skinparam arrowColor #7F9BAD
+skinparam nodesep 78
+skinparam ranksep 75
+hide circle
+hide empty methods
+hide empty members
+
+entity users #FFEAC5
+entity log_sources {
+  PK  id
+  UK  source_ref
+  --
+  binding_hash, row_version
+  file_generation, anchor_hash
+  next_offset, next_line, next_at
+}
+entity collection_requests {
+  PK  actor_id, operation, request_key
+  FK  actor_id
+  --
+  request_hash, response_json
+}
+entity collection_attempts {
+  PK  id
+  FK  source_id
+  FK  actor_id
+  FK  batch_id
+  --
+  source_version, kind, status
+  consumed_bytes, error_code
+}
+entity collection_batches {
+  PK, FK  dataset_id
+  FK  source_id
+  UK  source_id, generation, start_offset
+  --
+  end_offset, first_line
+}
+entity datasets {
+  PK  id
+  UK  digest
+  --
+  format, source_host, parser_version
+  status, total_lines, valid_lines
+  ignored_lines, error_lines
+}
+entity source_files {
+  PK  id
+  FK, UK  dataset_id
+  UK  storage_name
+  --
+  raw_hash, byte_size
+}
+entity raw_lines {
+  PK  file_id, line_no
+  FK  file_id
+  --
+  byte_offset, byte_length, raw_hash
+  classification, code
+}
+entity events {
+  PK  id
+  FK  dataset_id
+  UK  dataset_id, event_index
+  FK, UK  file_id, line_no
+  --
+  event_time_us, event_json
+}
+
+users "1" -- "0..*" collection_requests
+users "0..1" -- "0..*" collection_attempts
+log_sources "1" -- "0..*" collection_attempts
+log_sources "1" -- "0..*" collection_batches
+collection_attempts "0..*" -- "0..1" datasets : batch_id
+collection_batches "0..1" -- "1" datasets
+datasets "1" -- "0..1" source_files
+datasets "1" -- "0..*" events
+source_files "1" -- "0..*" raw_lines
+raw_lines "1" -right- "0..1" events
+caption 实线为外键，浅黄色为跨图引用。基数按数据库约束标注。
+@enduml
