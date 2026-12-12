@@ -151,6 +151,8 @@ go build ./...
 
 ## 文档导航
 
+课程 D01—D10 的实际文件、未完成项及演示准备见 [交付证据索引](Documentation/Delivery/README.md)。索引区分已有材料、部分就绪与待真人补充，不代表课程验收或发布批准。
+
 三类检测器共用规则发布、分析任务和沙箱入口。八条候选规则夹具与历史 Count 指纹验证见 [WP-09 交付记录](Documentation/Implementation/WP-09_三类检测与规则夹具.md)。逐条发布、整数证据精度、慢查询轮询及万条事件基准见 [分析链路稳定性验证](Documentation/Implementation/WP-08_固定规则分析与告警.md#2026-12-04-分析链路稳定性验证)。
 
 WP-17 的 100,000 条事件、8 条规则独立引擎基准与未完成的全链路验收项见 [性能基线记录](Documentation/Testing/WP-17_十万事件引擎性能基线.md)。
