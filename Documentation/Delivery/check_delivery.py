@@ -27,8 +27,12 @@ def render(manifest, root=ROOT):
     for item in sorted(items, key=lambda entry: entry["id"]):
         if item["status"] not in STATUS or not item["evidence"]:
             raise ValueError(f"{item['id']} 状态或证据列表无效")
-        if item["status"] != "available" and not item["gaps"]:
-            raise ValueError(f"{item['id']} 必须列出未完成事项")
+        if item["status"] != "available" and (
+            not isinstance(item["gaps"], list)
+            or not item["gaps"]
+            or any(not isinstance(gap, str) or not gap.strip() for gap in item["gaps"])
+        ):
+            raise ValueError(f"{item['id']} 必须列出非空白的未完成事项")
         links = []
         for name in item["evidence"]:
             path = (root / name).resolve()
