@@ -1,0 +1,96 @@
+package analysis
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+)
+
+func TestOutboxPublicationRollbackAndReplay(t *testing.T) {
+	s, datasets, store := setup(t)
+	ctx := t.Context()
+	publishFixture(t, s, "R-003", 1)
+	if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(1,1,X'00',1,0,'https://netsentinel.example');
+		CREATE TRIGGER reject_outbox BEFORE INSERT ON notification_deliveries BEGIN SELECT RAISE(ABORT,'synthetic'); END`); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../../testdata/logs/ssh_r001_hit.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.SplitAfter(raw, []byte{'\n'})
+	finish := bytes.Replace(lines[4], []byte("Failed password"), []byte("Accepted password"), 1)
+	finish = bytes.Replace(finish, []byte("10:04:00"), []byte("10:05:00"), 1)
+	input, err := datasets.Import(ctx, dataset.Input{Format: "ssh_rfc3339", SourceHost: "server-node-01"}, append(raw, finish...), "admin", "outbox-import")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err == nil {
+		t.Fatal("Outbox 写入故障未使任务失败", worked, err)
+	}
+	page, err := s.Tasks(ctx, Filter{Limit: 10, DatasetID: input.Dataset.ID})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Status != "failed" || page.Items[0].ErrorCode != "RESULT_COMMIT_FAILED" {
+		t.Fatal(page, err)
+	}
+	for _, table := range []string{"alerts", "alert_evidence", "task_alerts", "notification_deliveries"} {
+		if count(t, store, table) != 0 {
+			t.Fatalf("%s 留下部分结果", table)
+		}
+	}
+	if _, err := store.DB.Exec(`DROP TRIGGER reject_outbox`); err != nil {
+		t.Fatal(err)
+	}
+	rerun := func(taskID, key string) Task {
+		t.Helper()
+		task, err := s.Create(ctx, "analyst", key, key, "", taskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if worked, err := s.processNext(ctx); !worked || err != nil {
+			t.Fatal(worked, err)
+		}
+		task, err = s.Task(ctx, task.ID)
+		if err != nil || task.Status != "succeeded" {
+			t.Fatal(task, err)
+		}
+		return task
+	}
+	success := rerun(page.Items[0].ID, "outbox-recover")
+	if success.NewAlerts != 2 || count(t, store, "notification_deliveries") != 1 {
+		t.Fatal("只有新高危告警应入队")
+	}
+	var id, msg, ruleID string
+	var version int64
+	if err := store.DB.QueryRow(`SELECT n.id,n.message,a.rule_id,n.config_revision FROM notification_deliveries n JOIN alerts a ON n.alert_id=a.id`).
+		Scan(&id, &msg, &ruleID, &version); err != nil || ruleID != "R-003" || version != 1 ||
+		!strings.Contains(msg, "https://netsentinel.example/alerts/") || strings.Contains(msg, "192.0.2.10") || strings.Contains(msg, "Accepted password") {
+		t.Fatal("固定消息缺少关联或未脱敏", msg, err)
+	}
+	if _, err := store.DB.Exec(`UPDATE notification_deliveries SET status='sent',next_at=NULL WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	replay := rerun(success.ID, "outbox-replay")
+	if replay.NewAlerts != 0 || replay.ReusedAlerts != 2 || count(t, store, "notification_deliveries") != 1 {
+		t.Fatal("重跑不得产生新的 Outbox", replay)
+	}
+	var status string
+	if err := store.DB.QueryRow(`SELECT status FROM notification_deliveries WHERE id=?`, id).Scan(&status); err != nil || status != "sent" {
+		t.Fatal("重跑改变了原投递状态", status, err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(2,0,X'00',1,0,'')`); err != nil {
+		t.Fatal(err)
+	}
+	newInput := bytes.ReplaceAll(append(raw, finish...), []byte("2026-11-26"), []byte("2026-11-27"))
+	if _, err := datasets.Import(ctx, dataset.Input{Format: "ssh_rfc3339", SourceHost: "server-node-01"}, newInput, "admin", "paused-import"); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	if count(t, store, "alerts") != 4 || count(t, store, "notification_deliveries") != 1 {
+		t.Fatal("停用通知应保留新站内告警且不增加投递")
+	}
+}

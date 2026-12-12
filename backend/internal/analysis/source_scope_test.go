@@ -195,6 +195,9 @@ func TestCrossBatchDistinctAndSequence(t *testing.T) {
 		s, datasets, store := setup(t)
 		ctx := context.Background()
 		publishFixture(t, s, "R-003", 1)
+		if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(1,1,X'00',1,0,'')`); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := store.DB.Exec(`INSERT INTO log_sources(id,source_ref,binding_hash,name,enabled,interval_seconds,format,year,timezone,row_version,file_generation)
 			VALUES('ssh-source','synthetic',?,'server-node-01',1,30,'ssh_rfc3339',0,'',1,'generation-1')`, strings.Repeat("0", 64)); err != nil {
 			t.Fatal(err)
@@ -239,6 +242,10 @@ func TestCrossBatchDistinctAndSequence(t *testing.T) {
 		if sequenceID == "" {
 			t.Fatal("跨批次成功事件没有触发 Sequence")
 		}
+		var notified string
+		if err := store.DB.QueryRow(`SELECT alert_id FROM notification_deliveries`).Scan(&notified); err != nil || notified != sequenceID {
+			t.Fatal("跨批次高危告警未关联 Outbox", notified, err)
+		}
 		evidence, err := s.Evidence(ctx, sequenceID, Filter{Limit: 10})
 		if err != nil || len(evidence.Items) != 6 || evidence.Items[0].Event.DatasetID == evidence.Items[5].Event.DatasetID {
 			t.Fatal(evidence, err)
@@ -264,7 +271,8 @@ func TestCrossBatchDistinctAndSequence(t *testing.T) {
 			t.Fatal(worked, err)
 		}
 		rerun, err = s.Task(ctx, rerun.ID)
-		if err != nil || rerun.NewAlerts != 0 || rerun.ReusedAlerts != 1 || count(t, store, "alerts") != 2 {
+		if err != nil || rerun.NewAlerts != 0 || rerun.ReusedAlerts != 1 || count(t, store, "alerts") != 2 ||
+			count(t, store, "notification_deliveries") != 1 {
 			t.Fatal(rerun, err)
 		}
 	})
