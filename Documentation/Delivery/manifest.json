@@ -1,0 +1,158 @@
+{
+  "checked_on": "2026-12-11",
+  "source_commit": "7885305",
+  "items": [
+    {
+      "id": "D01",
+      "title": "README 与项目章程",
+      "owner": "A",
+      "status": "available",
+      "evidence": [
+        "README.md",
+        "Documentation/Planning/项目章程.md"
+      ],
+      "gaps": [
+        "最终课堂版本与选题批准由成员核对"
+      ]
+    },
+    {
+      "id": "D02",
+      "title": "调研、SRS 与变更",
+      "owner": "A",
+      "status": "available",
+      "evidence": [
+        "Documentation/Planning/需求调研报告.md",
+        "Documentation/Requirements/SRS_v1.0.md",
+        "Documentation/Requirements/变更管理.md",
+        "Documentation/Requirements/追溯矩阵_v1.md",
+        "Documentation/Requirements/评审与发布记录.md"
+      ],
+      "gaps": [
+        "按最终范围核对需求基线与后续变更"
+      ]
+    },
+    {
+      "id": "D03",
+      "title": "分析模型与规约",
+      "owner": "B",
+      "status": "available",
+      "evidence": [
+        "models/README.md",
+        "models/crc.md",
+        "models/check_models.py",
+        "Documentation/Requirements/需求分析规约_v1.md"
+      ],
+      "gaps": [
+        "结构检查不替代模型语义及课堂评审"
+      ]
+    },
+    {
+      "id": "D04",
+      "title": "设计与 API 契约",
+      "owner": "B/C",
+      "status": "available",
+      "evidence": [
+        "Documentation/Planning/03_独立规则引擎详细设计.md",
+        "Documentation/Planning/04_前后端与数据实现设计.md",
+        "Documentation/ADR/010_跨批次来源前缀回放.md",
+        "Documentation/ADR/012_告警处置事务与幂等.md"
+      ],
+      "gaps": [
+        "规划候选与实际接口差异以实施记录为准"
+      ]
+    },
+    {
+      "id": "D05",
+      "title": "源码、CI 与评审",
+      "owner": "C",
+      "status": "partial",
+      "evidence": [
+        "CONTRIBUTING.md",
+        ".github/workflows/ci.yml",
+        "engine/go.mod",
+        "backend/go.mod",
+        "frontend/package.json"
+      ],
+      "gaps": [
+        "固定最终发布提交",
+        "归档对应 PR、CI 和人工 Review"
+      ]
+    },
+    {
+      "id": "D06",
+      "title": "测试与性能报告",
+      "owner": "D",
+      "status": "partial",
+      "evidence": [
+        "Documentation/Testing/WP-17_v0.2重跑与故障验收.md",
+        "Documentation/Testing/WP-16_告警与任务前端验收.md",
+        "Documentation/Testing/WP-17_十万事件引擎性能基线.md"
+      ],
+      "gaps": [
+        "补完整链路基准和目标环境测量",
+        "通知及最终 UC 全量验收待补"
+      ]
+    },
+    {
+      "id": "D07",
+      "title": "增量计划、评审与回顾",
+      "owner": "A",
+      "status": "partial",
+      "evidence": [
+        "Documentation/Planning/01_详细项目计划书.md",
+        "Documentation/Implementation/v0.1.0_交付索引.md",
+        "Documentation/Iterations/v0.2_发布准备与回顾.md",
+        "Documentation/Iterations/v0.2_引擎与幂等抽样复核.md"
+      ],
+      "gaps": [
+        "v0.2 放行与实际回顾未全部完成",
+        "补 v0.3 第二次正式评审及回顾"
+      ]
+    },
+    {
+      "id": "D08",
+      "title": "部署与演示",
+      "owner": "C/D",
+      "status": "partial",
+      "evidence": [
+        "Documentation/Implementation/WP-18_发布资产与干净环境验证.md",
+        "Documentation/Implementation/WP-18_离线数据卷备份恢复.md",
+        "Documentation/Implementation/WP-18_版本回滚演练.md",
+        "Documentation/Delivery/答辩演示脚本.md"
+      ],
+      "gaps": [
+        "以最终版本复核部署资产",
+        "填写真实排练版本卡"
+      ]
+    },
+    {
+      "id": "D09",
+      "title": "AI 使用报告与台账",
+      "owner": "D",
+      "status": "partial",
+      "evidence": [
+        "Documentation/Delivery/AI辅助工作记录.md",
+        "Documentation/Implementation/WP-12_规则沙箱与证据时间线.md",
+        "Documentation/Implementation/WP-14_告警认领与处置.md"
+      ],
+      "gaps": [
+        "各成员补充实际使用及人工核验记录",
+        "导出后核对 2—3 页课程格式"
+      ]
+    },
+    {
+      "id": "D10",
+      "title": "贡献互评与答辩分工",
+      "owner": "A/全员",
+      "status": "pending",
+      "evidence": [
+        "Documentation/Delivery/贡献核验与真人待办.md",
+        "Documentation/Delivery/答辩演示脚本.md"
+      ],
+      "gaps": [
+        "真人填写主讲、有效 PR、分工和互评",
+        "实际排练及最终批准待完成"
+      ]
+    }
+  ]
+}
