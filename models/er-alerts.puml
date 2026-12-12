@@ -1,0 +1,102 @@
+@startuml
+title 告警发布、证据、处置与通知
+skinparam defaultFontName Microsoft YaHei
+skinparam shadowing false
+skinparam classBackgroundColor #F1F7FA
+skinparam classBorderColor #2D566F
+skinparam arrowColor #7F9BAD
+skinparam nodesep 44
+skinparam ranksep 92
+hide circle
+hide empty methods
+hide empty members
+
+entity "users（处置）" as users #FFEAC5
+entity "users（通知）" as operator_account #FFEAC5
+entity datasets #FFEAC5
+entity rule_versions #FFEAC5
+entity events #FFEAC5
+entity analysis_tasks #FFEAC5
+entity alerts {
+  PK  id
+  UK  fingerprint
+  FK  dataset_id
+  FK  rule_id, rule_version
+  FK  assignee_id
+  --
+  result_digest, payload_json
+  severity, trigger_time_us
+  status, row_version
+}
+entity task_alerts {
+  PK  task_id, alert_id
+  FK  task_id
+  FK  alert_id
+  --
+  is_new
+}
+entity alert_evidence {
+  PK  alert_id, ordinal
+  FK  alert_id
+  FK  event_id
+  UK  alert_id, event_id
+  --
+  stage_id
+}
+entity alert_actions {
+  PK  id
+  FK  alert_id
+  FK  actor_id
+  FK  from_assignee_id
+  FK  to_assignee_id
+  UK  alert_id, row_version
+  UK  actor_id, operation, idempotency_key
+  --
+  action, reason, from_status, to_status
+}
+entity notification_configs {
+  PK  revision
+  --
+  enabled, sealed, public_origin
+}
+entity notification_deliveries {
+  PK  id
+  FK  alert_id
+  FK  config_revision
+  UK  alert_id, channel
+  --
+  message, status, attempts, cycle_attempts
+  next_at, lease_until, row_version
+}
+entity notification_attempts {
+  PK  delivery_id, attempt_no
+  FK  delivery_id
+  --
+  started_at, finished_at, error_code
+}
+entity notification_commands {
+  PK  actor_id, operation, key
+  FK  actor_id
+  FK  delivery_id
+  --
+  request_hash
+}
+
+datasets "1" -- "0..*" alerts
+rule_versions "1" -- "0..*" alerts
+users "0..1" -- "0..*" alerts : 负责人
+analysis_tasks "1" -- "0..*" task_alerts
+alerts "1" -- "0..*" task_alerts
+events "1" -- "0..*" alert_evidence
+alerts "1" -- "0..*" alert_evidence
+alerts "1" -- "0..*" alert_actions
+users "1" -- "0..*" alert_actions : 操作者
+users "0..1" -- "0..*" alert_actions : 原负责人
+users "0..1" -- "0..*" alert_actions : 新负责人
+alerts "0..1" -- "0..1" notification_deliveries
+notification_configs "1" -- "0..*" notification_deliveries
+notification_deliveries "1" -- "0..*" notification_attempts
+notification_deliveries "1" -- "0..*" notification_commands
+operator_account "1" -- "0..*" notification_commands
+caption 实线为外键，浅黄色为跨图引用。飞书为唯一通道，测试投递可无告警。
+@enduml

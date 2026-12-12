@@ -109,7 +109,7 @@ npm run dev
 | `POST /api/v1/alerts/{id}/{claim,assign,actions}` | 按权限认领、转派、备注、关闭或标记误报，校验对象版本和幂等键，同事务保存历史与审计 |
 | `GET /api/v1/alerts/{id}/actions`、`GET /api/v1/alerts/assignees` | 三角色分页查看处置历史；admin 读取启用的可转派账号 |
 
-响应使用 `data` / `error` 与 `request_id`，原始目录及内部错误只保留在服务端。
+上表摘录常用入口。完整的请求、响应、权限、分页、冲突与通知管理接口见 [HTTP API 契约 v1](Documentation/Design/API契约_v1.md)。响应使用 `data` / `error` 与 `request_id`，原始目录及内部错误只保留在服务端。
 
 首次管理员登录后，可在系统设置创建账号、审核访客申请或关闭注册审核。访客可选择 auditor 或 analyst；默认审核开启，审核关闭时新注册账号立即启用，已有待审核账号仍须逐一启用。补录 `backend/testdata/logs/ssh_r001_hit.log`（格式 `ssh_rfc3339`、来源主机 `server-node-01`）可复现自动任务、一条告警和五条原文证据。升级已有部署前备份完整数据卷并执行新迁移；分析服务仅支持单实例，运行预算与故障恢复见上述实施记录。
 
@@ -150,6 +150,8 @@ go build ./...
 [SRS v1.0 发布候选](Documentation/Requirements/SRS_v1.0.md)、[追溯矩阵 v0](Documentation/Requirements/追溯矩阵_v0.md)、[用例图](Documentation/Requirements/用例图.md)、[变更管理](Documentation/Requirements/变更管理.md)及[评审与发布记录](Documentation/Requirements/评审与发布记录.md)对应 Issue #6。按用户 2026-11-25 最新指令，第 11 周任务以其他成员批准 PR、CI 通过并合入 main 为完成条件，不再要求教师签字。来源冲突与技术待办保留供成员评审及后续实现跟踪；`srs-v1.0.0` Release 作为合并后的归档，不作为额外完成门槛。候选需求不代表产品能力已实现。
 
 ## 文档导航
+
+第 14 周 [#111](https://github.com/Double-Cloth/NetSentinel/issues/111) 的[概要设计规约](Documentation/Design/概要设计规约_v1.md)从一条跨批次告警讲解系统架构、内外接口和 ADR。配套材料包括[数据库设计与 ER 图](Documentation/Design/数据库设计_v1.md)、[API 契约](Documentation/Design/API契约_v1.md)及[课堂讲解与评审记录](Documentation/Design/第14周设计评审.md)。文档 CI 在内存 SQLite 中执行迁移，核对 ER 实体与键列。
 
 课程 D01—D10 的实际文件、未完成项及演示准备见 [交付证据索引](Documentation/Delivery/README.md)。索引区分已有材料、部分就绪与待真人补充，不代表课程验收或发布批准。
 

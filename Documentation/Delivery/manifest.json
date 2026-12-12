@@ -1,6 +1,6 @@
 {
-  "checked_on": "2026-12-11",
-  "source_commit": "7885305",
+  "checked_on": "2026-12-12",
+  "source_commit": "c63a54b",
   "items": [
     {
       "id": "D01",
@@ -52,13 +52,19 @@
       "owner": "B/C",
       "status": "available",
       "evidence": [
+        "Documentation/Design/概要设计规约_v1.md",
+        "Documentation/Design/数据库设计_v1.md",
+        "Documentation/Design/API契约_v1.md",
+        "Documentation/Design/第14周设计评审.md",
+        "models/architecture-v1.svg",
+        "Documentation/ADR/001_模块化单体与独立引擎.md",
         "Documentation/Planning/03_独立规则引擎详细设计.md",
         "Documentation/Planning/04_前后端与数据实现设计.md",
         "Documentation/ADR/010_跨批次来源前缀回放.md",
         "Documentation/ADR/012_告警处置事务与幂等.md"
       ],
       "gaps": [
-        "规划候选与实际接口差异以实施记录为准"
+        "第 14 周概要设计待人工评审与课堂签字，构件详细设计按第 15 周要求另行定稿"
       ]
     },
     {

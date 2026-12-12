@@ -1,4 +1,20 @@
-# NetSentinel 分析模型包
+# NetSentinel 分析与设计模型
+
+## 第 14 周概要设计
+
+按[概要设计规约](../Documentation/Design/概要设计规约_v1.md)和[数据库设计](../Documentation/Design/数据库设计_v1.md)阅读下面五张图。历史部署图保留 v0.1 提案时的范围。
+
+| 视图 | 图源与渲染 | 阅读重点 |
+| --- | --- | --- |
+| 系统架构 | [PlantUML](architecture-v1.puml) · [SVG](architecture-v1.svg) | 单实例 Go 进程、独立引擎、网络与存储边界 |
+| 账号与审计 | [PlantUML](er-identity.puml) · [SVG](er-identity.svg) | 会话、注册设置及迁移记录 |
+| 采集与数据集 | [PlantUML](er-collection.puml) · [SVG](er-collection.svg) | 来源、尝试、断点、行与事件 |
+| 规则与分析 | [PlantUML](er-analysis.puml) · [SVG](er-analysis.svg) | 发布版本、任务、意图、暂存和沙箱 |
+| 告警与通知 | [PlantUML](er-alerts.puml) · [SVG](er-alerts.svg) | 证据、处置、投递和尝试 |
+
+根目录运行 `python models/check_models.py` 时会在内存 SQLite 执行所有迁移。每张业务表在一张图中用 `entity 表名 {` 定义一次，其他图仅声明引用。键行用 `PK`、`FK`、`UK` 标记，复合列按 SQL 顺序用逗号加空格分隔。检查覆盖主键、外键列及无条件唯一键，仓储创建的 `schema_migrations` 只检查声明。关系线、引用目标、可空性、部分索引及业务语义仍需对照迁移评审。渲染命令见[本周验证记录](../Documentation/Design/第14周设计评审.md)。
+
+## 第 13 周需求分析
 
 第 13 周定稿作业见[需求分析规约与正式评审记录](../Documentation/Requirements/需求分析规约_v1.md)和[追溯矩阵 v1](../Documentation/Requirements/追溯矩阵_v1.md)。历史的第 12 周复核和验证记录保留在下方。
 
@@ -19,7 +35,7 @@
 | UC-13 手动复核顺序 | [PlantUML](sequence-manual-analysis.puml) · [SVG](sequence-manual-analysis.svg) | Web/API 认证、幂等受理、Worker、Engine、Repository、Outbox 与失败回滚 |
 | 用例与部署上下文 | [用例源](use-cases.puml) · [SVG](use-cases.svg)；[部署源](deployment-v01.puml) · [SVG](deployment-v01.svg) | 三角色权限、访客注册、22 个功能用例、2 个质量场景及网络/持久化边界 |
 
-类属性与操作表达分析职责，类型名为领域概念，不要求实现为同名 Go 方法或逐字段映射到数据库。不可变 Dataset、RuleVersion、Finding、Evidence 的操作仅构造或读取值；发布后禁止修改内容。类图只保留指导设计所需的关键字段，HTTP 全量字段以[交接契约](fixtures/v01-api.ts)为准。`ordinal` 为告警证据展示顺序，原始事件仍以 `event_index` 保持输入顺序。
+类属性与操作表达分析职责，类型名为领域概念，不要求实现为同名 Go 方法或逐字段映射到数据库。不可变 Dataset、RuleVersion、Finding、Evidence 的操作仅构造或读取值，发布后禁止修改内容。类图只保留指导设计所需的关键字段。当前 HTTP 接口见[契约 v1](../Documentation/Design/API契约_v1.md)，[早期交接夹具](fixtures/v01-api.ts)保留原有范围。`ordinal` 为告警证据展示顺序，原始事件仍以 `event_index` 保持输入顺序。
 
 图中完整规则治理、Distinct、Sequence、人工处置及通知包含后续增量的分析职责，不表示已经实现。v0.1 只在单批次运行固定 R-001；跨批次窗口与历史指纹兼容继续由 #18 跟踪。
 

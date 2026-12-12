@@ -1,0 +1,85 @@
+@startuml
+title 规则、快照与任务
+skinparam defaultFontName Microsoft YaHei
+skinparam shadowing false
+skinparam classBackgroundColor #F1F7FA
+skinparam classBorderColor #2D566F
+skinparam arrowColor #7F9BAD
+skinparam nodesep 50
+skinparam ranksep 96
+hide circle
+hide empty methods
+hide empty members
+
+entity users #FFEAC5
+entity datasets #FFEAC5
+entity rule_drafts {
+  PK  rule_id
+  --
+  revision, spec_json, spec_hash
+}
+entity rule_versions {
+  PK  rule_id, version
+  FK  published_by
+  --
+  draft_revision, spec_json
+  spec_hash, engine_semantics_version
+}
+entity rule_states {
+  PK  rule_id
+  FK  rule_id, latest_version
+  --
+  enabled, row_version
+}
+entity analysis_tasks {
+  PK  id
+  FK  dataset_id
+  FK  created_by
+  --
+  origin, status, phase
+  snapshot_json, snapshot_hash
+  total_events, processed_events
+}
+entity analysis_intents {
+  PK  dataset_id, rule_set_hash
+  FK  dataset_id
+  FK, UK  task_id
+}
+entity idempotency_records {
+  PK  actor_id, operation, key
+  FK  actor_id
+  FK  resource_id
+  --
+  request_hash
+}
+entity task_findings {
+  PK  task_id, fingerprint
+  FK  task_id
+  --
+  result_digest, payload_json
+}
+entity sandbox_tasks {
+  PK  id
+  FK  actor_id
+  FK  dataset_id
+  UK  actor_id, idempotency_key
+  --
+  snapshot_json, result_json
+  status, expires_at
+}
+
+users "0..1" -- "0..*" rule_versions
+rule_drafts "0..1" .. "0..*" rule_versions : 同一规则
+rule_versions "1" -- "0..1" rule_states
+rule_versions "1..*" .. "0..*" analysis_tasks : 版本快照
+users "0..1" -- "0..*" analysis_tasks
+users "1" -- "0..*" idempotency_records
+users "1" -- "0..*" sandbox_tasks
+datasets "1" -- "0..*" sandbox_tasks
+datasets "1" -- "0..*" analysis_tasks
+datasets "1" -- "0..*" analysis_intents
+analysis_tasks "1" -- "0..1" analysis_intents
+analysis_tasks "1" -- "0..*" idempotency_records
+analysis_tasks "1" -- "0..*" task_findings
+caption 实线为外键，虚线为业务关联，浅黄色为跨图引用。
+@enduml
