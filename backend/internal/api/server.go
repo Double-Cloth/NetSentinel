@@ -15,6 +15,7 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/notify"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
 
@@ -27,6 +28,7 @@ type Dependencies struct {
 	Datasets       *dataset.Service
 	Analysis       *analysis.Service
 	Collection     *collection.Service
+	Notifications  *notify.Service
 }
 
 type Health struct {
@@ -110,6 +112,8 @@ func New(deps Dependencies) http.Handler {
 				status = handleAnalysis(w, r, deps, &result)
 			} else if r.URL.Path == sourcesPath || strings.HasPrefix(r.URL.Path, sourcesPath+"/") {
 				status = handleCollection(w, r, deps, &result)
+			} else if strings.HasPrefix(r.URL.Path, notificationsPath+"/") {
+				status = handleNotifications(w, r, deps, &result)
 			} else if r.URL.Path == "/api/v1/users" || strings.HasPrefix(r.URL.Path, "/api/v1/users/") {
 				status = handleUsers(w, r, deps, &result)
 			} else if r.URL.Path == "/api/v1/datasets" || strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") {

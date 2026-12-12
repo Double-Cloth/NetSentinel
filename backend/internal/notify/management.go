@@ -1,0 +1,220 @@
+package notify
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"slices"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+)
+
+var commandKey = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
+
+type Delivery struct {
+	ID             string `json:"id"`
+	AlertID        string `json:"alert_id,omitempty"`
+	Channel        string `json:"channel"`
+	Status         State  `json:"status"`
+	ConfigRevision int64  `json:"config_revision"`
+	Attempts       int    `json:"attempts"`
+	CycleAttempts  int    `json:"cycle_attempts"`
+	NextAt         *int64 `json:"next_at_us"`
+	ErrorCode      string `json:"error_code,omitempty"`
+	CreatedAt      int64  `json:"created_at_us"`
+	UpdatedAt      int64  `json:"updated_at_us"`
+	RowVersion     int64  `json:"row_version"`
+}
+
+type Attempt struct {
+	Number     int    `json:"attempt_no"`
+	StartedAt  int64  `json:"started_at_us"`
+	FinishedAt *int64 `json:"finished_at_us"`
+	ErrorCode  string `json:"error_code,omitempty"`
+}
+
+type RetryInput struct {
+	RowVersion int64  `json:"row_version"`
+	Reason     string `json:"reason"`
+}
+
+const deliveryColumns = `id,COALESCE(alert_id,''),channel,status,config_revision,attempts,cycle_attempts,
+	next_at,error_code,created_at,updated_at,row_version`
+
+type scanner interface{ Scan(...any) error }
+
+func scanDelivery(row scanner) (Delivery, error) {
+	var d Delivery
+	err := row.Scan(&d.ID, &d.AlertID, &d.Channel, &d.Status, &d.ConfigRevision, &d.Attempts, &d.CycleAttempts,
+		&d.NextAt, &d.ErrorCode, &d.CreatedAt, &d.UpdatedAt, &d.RowVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return d, err
+}
+
+func (s *Service) Deliveries(ctx context.Context, status State, alertID string, limit, offset int) (auth.Page[Delivery], error) {
+	page := auth.Page[Delivery]{Items: []Delivery{}, Limit: limit, Offset: offset}
+	if limit < 1 || limit > 100 || offset < 0 || offset > 1_000_000 || len(alertID) > 128 ||
+		(status != "" && !slices.Contains([]State{Pending, Sending, Sent, RetryWait, Dead}, status)) {
+		return page, ErrInput
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+deliveryColumns+` FROM notification_deliveries
+		WHERE (?='' OR status=?) AND (?='' OR alert_id=?) ORDER BY created_at DESC,id LIMIT ? OFFSET ?`,
+		status, status, alertID, alertID, limit+1, offset)
+	if err != nil {
+		return page, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if len(page.Items) == limit {
+			page.HasMore = true
+			break
+		}
+		d, err := scanDelivery(rows)
+		if err != nil {
+			return page, err
+		}
+		page.Items = append(page.Items, d)
+	}
+	return page, rows.Err()
+}
+
+func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (auth.Page[Attempt], error) {
+	page := auth.Page[Attempt]{Items: []Attempt{}, Limit: limit, Offset: offset}
+	if id == "" || len(id) > 128 || limit < 1 || limit > 100 || offset < 0 || offset > 1_000_000 {
+		return page, ErrInput
+	}
+	var exists bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notification_deliveries WHERE id=?)`, id).Scan(&exists); err != nil {
+		return page, err
+	}
+	if !exists {
+		return page, ErrNotFound
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT attempt_no,started_at,finished_at,error_code FROM notification_attempts
+		WHERE delivery_id=? ORDER BY attempt_no DESC LIMIT ? OFFSET ?`, id, limit+1, offset)
+	if err != nil {
+		return page, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if len(page.Items) == limit {
+			page.HasMore = true
+			break
+		}
+		var a Attempt
+		if err := rows.Scan(&a.Number, &a.StartedAt, &a.FinishedAt, &a.ErrorCode); err != nil {
+			return page, err
+		}
+		page.Items = append(page.Items, a)
+	}
+	return page, rows.Err()
+}
+
+func (s *Service) TestDelivery(ctx context.Context, actor, requestID, key string, revision int64) (Delivery, error) {
+	if revision < 1 {
+		return Delivery{}, ErrInput
+	}
+	return s.command(ctx, actor, "test", key, revision, func(tx *sql.Tx, cfg Config) (string, error) {
+		if revision != cfg.Revision {
+			return "", ErrConflict
+		}
+		id, err := enqueue(ctx, tx, revision, "", "NetSentinel 飞书通知测试")
+		if err != nil {
+			return "", err
+		}
+		return id, audit(ctx, tx, actor, "notification.test", "notification_delivery", id, requestID,
+			map[string]int64{"revision": revision})
+	})
+}
+
+func (s *Service) Retry(ctx context.Context, actor, requestID, key, id string, in RetryInput) (Delivery, error) {
+	// 审计只接收明确的理由代码，防止把手工粘贴的凭据写入审计。
+	if id == "" || len(id) > 128 || in.RowVersion < 1 ||
+		!slices.Contains([]string{"remote_recovered", "configuration_verified", "operator_recheck"}, in.Reason) {
+		return Delivery{}, ErrInput
+	}
+	input := struct {
+		ID string
+		RetryInput
+	}{id, in}
+	return s.command(ctx, actor, "retry", key, input, func(tx *sql.Tx, _ Config) (string, error) {
+		current, err := scanDelivery(tx.QueryRowContext(ctx, `SELECT `+deliveryColumns+` FROM notification_deliveries WHERE id=?`, id))
+		if err != nil {
+			return "", err
+		}
+		if current.Status != Dead || current.RowVersion != in.RowVersion {
+			return "", ErrConflict
+		}
+		now := s.now().UnixMicro()
+		if _, err := tx.ExecContext(ctx, `UPDATE notification_deliveries SET status='pending',cycle_attempts=0,error_code='',
+			next_at=?,updated_at=?,row_version=row_version+1 WHERE id=?`, now, now, id); err != nil {
+			return "", err
+		}
+		return id, audit(ctx, tx, actor, "notification.retry", "notification_delivery", id, requestID,
+			map[string]any{"reason": in.Reason, "row_version": in.RowVersion + 1, "previous_attempts": current.Attempts})
+	})
+}
+
+func (s *Service) command(ctx context.Context, actor, operation, key string, input any, enqueue func(*sql.Tx, Config) (string, error)) (Delivery, error) {
+	if !commandKey.MatchString(key) {
+		return Delivery{}, ErrInput
+	}
+	if s.aead == nil {
+		return Delivery{}, ErrUnavailable
+	}
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return Delivery{}, err
+	}
+	digest := sha256.Sum256(raw)
+	requestHash := hex.EncodeToString(digest[:])
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Delivery{}, err
+	}
+	defer tx.Rollback()
+	if err := requireAdmin(ctx, tx, actor); err != nil {
+		return Delivery{}, err
+	}
+	var oldHash string
+	var id string
+	err = tx.QueryRowContext(ctx, `SELECT request_hash,delivery_id FROM notification_commands WHERE actor_id=? AND operation=? AND key=?`,
+		actor, operation, key).Scan(&oldHash, &id)
+	if err == nil {
+		if oldHash != requestHash {
+			return Delivery{}, ErrConflict
+		}
+		return scanDelivery(tx.QueryRowContext(ctx, `SELECT `+deliveryColumns+` FROM notification_deliveries WHERE id=?`, id))
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Delivery{}, err
+	}
+	cfg, sealed, err := currentConfig(ctx, tx)
+	if err != nil {
+		return Delivery{}, err
+	}
+	if !cfg.Enabled {
+		return Delivery{}, ErrDisabled
+	}
+	if _, err := s.open(cfg.Revision, sealed); err != nil {
+		return Delivery{}, err
+	}
+	id, err = enqueue(tx, cfg)
+	if err != nil {
+		return Delivery{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO notification_commands VALUES(?,?,?,?,?)`, actor, operation, key, requestHash, id); err != nil {
+		return Delivery{}, err
+	}
+	delivery, err := scanDelivery(tx.QueryRowContext(ctx, `SELECT `+deliveryColumns+` FROM notification_deliveries WHERE id=?`, id))
+	if err != nil {
+		return Delivery{}, err
+	}
+	return delivery, tx.Commit()
+}
