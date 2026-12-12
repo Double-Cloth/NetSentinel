@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/notify"
 	"github.com/Double-Cloth/NetSentinel/engine/finding"
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
 )
@@ -124,6 +125,9 @@ func publishAlert(ctx context.Context, tx *sql.Tx, task Task, f finding.Finding,
 			return false, err
 		}
 		if err := insertEvidence(ctx, tx, task, id, raw, len(f.Evidence)); err != nil {
+			return false, err
+		}
+		if err := notify.EnqueueAlert(ctx, tx, id, task.DatasetID, f); err != nil {
 			return false, err
 		}
 	case err != nil:

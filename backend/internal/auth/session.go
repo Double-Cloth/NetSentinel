@@ -203,10 +203,10 @@ func sessionFor(user User, token string) Session {
 	mac.Write([]byte("csrf-v1"))
 	permissions := []string{"auth.me", "auth.logout"}
 	if user.Role.Valid() {
-		permissions = append(permissions, "datasets.read", "sources.read", "audit.read", "rules.read", "tasks.read", "alerts.read")
+		permissions = append(permissions, "datasets.read", "sources.read", "audit.read", "rules.read", "tasks.read", "alerts.read", "notifications.read")
 	}
 	if user.Role == Admin {
-		permissions = append(permissions, "datasets.import", "users.manage", "sources.manage", "rules.draft", "rules.publish", "rules.enable", "alerts.assign")
+		permissions = append(permissions, "datasets.import", "users.manage", "sources.manage", "rules.draft", "rules.publish", "rules.enable", "alerts.assign", "notifications.manage")
 	}
 	if user.Role == Admin || user.Role == Analyst {
 		permissions = append(permissions, "tasks.create", "rules.validate", "rules.sandbox", "alerts.claim", "alerts.act")

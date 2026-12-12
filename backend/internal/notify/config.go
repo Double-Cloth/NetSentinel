@@ -1,0 +1,197 @@
+package notify
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"time"
+)
+
+var (
+	ErrInput       = errors.New("通知参数无效")
+	ErrPermission  = errors.New("仅启用的管理员可管理通知")
+	ErrConflict    = errors.New("配置或投递状态已变化，请刷新后重试")
+	ErrUnavailable = errors.New("通知密钥未配置或无法解密配置")
+	ErrDisabled    = errors.New("飞书通知已停用")
+	ErrNotFound    = errors.New("通知投递不存在")
+)
+
+type Service struct {
+	db     *sql.DB
+	aead   cipher.AEAD
+	origin string
+	send   func(context.Context, credentials, string, time.Time) outcome
+	now    func() time.Time
+}
+
+// NewService 接受标准 Base64 编码的 32 字节环境密钥。
+func NewService(db *sql.DB, key, publicOrigin string) (*Service, error) {
+	s := &Service{db: db, origin: publicOrigin, send: newFeishuSender(nil).send, now: time.Now}
+	if key == "" {
+		return s, nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(key)
+	if err != nil || len(raw) != 32 {
+		return nil, errors.New("NETSENTINEL_NOTIFICATION_KEY 需要 Base64 编码的 32 字节密钥")
+	}
+	block, err := aes.NewCipher(raw)
+	clear(raw)
+	if err != nil {
+		return nil, err
+	}
+	s.aead, err = cipher.NewGCMWithRandomNonce(block)
+	return s, err
+}
+
+type Config struct {
+	Revision         int64  `json:"revision"`
+	Enabled          bool   `json:"enabled"`
+	Configured       bool   `json:"configured"`
+	SecretConfigured bool   `json:"secret_configured"`
+	KeyAvailable     bool   `json:"key_available"`
+	Webhook          string `json:"webhook_masked,omitempty"`
+}
+
+type ConfigUpdate struct {
+	Revision    *int64 `json:"revision"`
+	Enabled     *bool  `json:"enabled"`
+	Webhook     string `json:"webhook"`
+	Secret      string `json:"secret"`
+	ClearSecret bool   `json:"clear_secret"`
+}
+
+type configReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func currentConfig(ctx context.Context, db configReader) (Config, []byte, error) {
+	var cfg Config
+	var sealed []byte
+	err := db.QueryRowContext(ctx, `SELECT revision,enabled,has_webhook,has_secret,sealed
+		FROM notification_configs ORDER BY revision DESC LIMIT 1`).
+		Scan(&cfg.Revision, &cfg.Enabled, &cfg.Configured, &cfg.SecretConfigured, &sealed)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return cfg, sealed, err
+}
+
+func (s *Service) viewConfig(cfg Config) Config {
+	cfg.KeyAvailable = s.aead != nil
+	if cfg.Configured {
+		cfg.Webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/••••"
+	}
+	return cfg
+}
+
+func (s *Service) Config(ctx context.Context) (Config, error) {
+	cfg, _, err := currentConfig(ctx, s.db)
+	return s.viewConfig(cfg), err
+}
+
+func (s *Service) UpdateConfig(ctx context.Context, actor, requestID string, in ConfigUpdate) (Config, error) {
+	if in.Revision == nil || *in.Revision < 0 || in.Enabled == nil ||
+		(in.Webhook != "" && !validWebhook(in.Webhook)) || len(in.Secret) > 256 ||
+		(in.ClearSecret && in.Secret != "") {
+		return Config{}, ErrInput
+	}
+	if s.aead == nil {
+		return Config{}, ErrUnavailable
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Config{}, err
+	}
+	defer tx.Rollback()
+	if err := requireAdmin(ctx, tx, actor); err != nil {
+		return Config{}, err
+	}
+	cfg, sealed, err := currentConfig(ctx, tx)
+	if err != nil {
+		return Config{}, err
+	}
+	if *in.Revision != cfg.Revision {
+		return Config{}, ErrConflict
+	}
+	var creds credentials
+	if cfg.Revision != 0 {
+		creds, err = s.open(cfg.Revision, sealed)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if in.Webhook != "" {
+		creds.Webhook = in.Webhook
+	}
+	if in.Secret != "" || in.ClearSecret {
+		creds.Secret = in.Secret
+	}
+	if *in.Enabled && creds.Webhook == "" {
+		return Config{}, ErrInput
+	}
+	cfg.Revision++
+	cfg.Enabled, cfg.Configured, cfg.SecretConfigured = *in.Enabled, creds.Webhook != "", creds.Secret != ""
+	raw, err := json.Marshal(creds)
+	if err != nil {
+		return Config{}, err
+	}
+	sealed = s.aead.Seal(nil, nil, raw, configAAD(cfg.Revision))
+	clear(raw)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO notification_configs VALUES(?,?,?,?,?,?)`,
+		cfg.Revision, cfg.Enabled, sealed, cfg.Configured, cfg.SecretConfigured, s.origin); err != nil {
+		return Config{}, err
+	}
+	id := strconv.FormatInt(cfg.Revision, 10)
+	if err := audit(ctx, tx, actor, "notification.config", "notification_config", id, requestID,
+		map[string]any{"revision": cfg.Revision, "enabled": cfg.Enabled, "configured": cfg.Configured, "secret_configured": cfg.SecretConfigured}); err != nil {
+		return Config{}, err
+	}
+	return s.viewConfig(cfg), tx.Commit()
+}
+
+func configAAD(revision int64) []byte {
+	return []byte("netsentinel/feishu/" + strconv.FormatInt(revision, 10))
+}
+
+func (s *Service) open(revision int64, sealed []byte) (credentials, error) {
+	if s.aead == nil {
+		return credentials{}, ErrUnavailable
+	}
+	raw, err := s.aead.Open(nil, nil, sealed, configAAD(revision))
+	if err != nil {
+		return credentials{}, ErrUnavailable
+	}
+	defer clear(raw)
+	var creds credentials
+	if err := json.Unmarshal(raw, &creds); err != nil {
+		return credentials{}, ErrUnavailable
+	}
+	return creds, nil
+}
+
+func requireAdmin(ctx context.Context, tx *sql.Tx, id string) error {
+	var allowed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND enabled=1)`, id).Scan(&allowed); err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrPermission
+	}
+	return nil
+}
+
+func audit(ctx context.Context, tx *sql.Tx, actor, action, kind, id, requestID string, change any) error {
+	raw, err := json.Marshal(change)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+		VALUES(?,?,?,?,?,?,?,'success',?)`, rand.Text(), actor, action, kind, id, requestID, string(raw), time.Now().UnixMicro())
+	return err
+}
