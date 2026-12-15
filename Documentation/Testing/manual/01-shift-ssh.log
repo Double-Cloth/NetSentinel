@@ -1,0 +1,10 @@
+2026-12-14T08:59:46+08:00 lab-gateway sshd[30411]: Accepted publickey for deploy from 198.51.100.7 port 41103 ssh2
+2026-12-14T09:00:10+08:00 lab-gateway sshd[30417]: Failed password for ops from 192.0.2.42 port 51218 ssh2
+2026-12-14T09:00:12+08:00 lab-gateway sshd[30417]: Connection closed by authenticating user ops 192.0.2.42 port 51218 [preauth]
+2026-12-14T09:01:05+08:00 lab-gateway sshd[30436]: Failed password for ops from 192.0.2.42 port 51272 ssh2
+2026-12-14T09:01:58+08:00 lab-gateway sshd[30452]: Failed password for ops from 192.0.2.42 port 51326 ssh2
+2026-12-14T09:02:10+08:00 lab-gateway sshd[30460]: Failed password for intern from 192.0.2.42 port 51345 ssh2
+2026-12-14T09:03:22+08:00 lab-gateway sshd[30489]: Failed password for ops from 192.0.2.42 port 51428 ssh2
+2026-12-14T09:04:06+08:00 lab-gateway sshd[30498]: Accepted publickey for backup from 203.0.113.8 port 38422 ssh2
+2026-12-14T09:04:51+08:00 lab-gateway sshd[30512]: Failed password for ops from 192.0.2.42 port 51514 ssh2
+2026-12-14T09:05:02+08:00 lab-gateway sshd[30519]: Accepted password for ops from 192.0.2.42 port 51529 ssh2

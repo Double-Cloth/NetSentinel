@@ -1,3 +1,4 @@
+import { Icon } from '../../shared/ui/Icon'
 import { useAPI, formatTime, type Page } from '../../shared/api/business'
 import { QueryState } from '../../shared/ui/QueryState'
 import type { DatasetNavigation } from '../datasets/DatasetsPanel'
@@ -33,8 +34,10 @@ function Attention({ status, onNavigate }: Links & { status: 'dead' | 'retry_wai
   const target = settingsPath + filter
   const query = useAPI<Page<Delivery>>(deliveryPath + filter + '&limit=1', () => true)
   const item = query.data?.items[0]
-  return <div>
-    <a href={target} onClick={event => onNavigate(event, target)}>{statusNames[status]}</a>
+  return <div className="delivery-row">
+    <a href={target} onClick={event => onNavigate(event, target)}>
+      <Icon name={status === 'dead' ? 'error' : 'clock'} />{statusNames[status]}
+    </a>
     <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
     {query.data && <div role="status">{item
       ? <><span>{item.alert_id ? '告警通知' : '测试消息'} · </span><DeliveryStatus item={item} />{query.data.has_more && ' · 还有其他记录'}</>
@@ -43,12 +46,12 @@ function Attention({ status, onNavigate }: Links & { status: 'dead' | 'retry_wai
 }
 
 export function DeliverySummary({ onNavigate }: Links) {
-  return <section className="panel notification-panel" aria-labelledby="notify-summary">
+  return <section className="notification-panel" aria-labelledby="notify-summary">
     <div className="section-heading">
       <h2 id="notify-summary">飞书通知</h2>
-      <a href={settingsPath} onClick={event => onNavigate(event, settingsPath)}>全部投递记录</a>
+      <a href={settingsPath} onClick={event => onNavigate(event, settingsPath)}>全部投递记录<Icon name="arrow" size={16} /></a>
     </div>
-    <div className="overview-pair">
+    <div>
       <Attention status="dead" onNavigate={onNavigate} />
       <Attention status="retry_wait" onNavigate={onNavigate} />
     </div>

@@ -89,7 +89,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
     query.reload()
   }
   return <>
-    <p className="page-description"><a href="/settings" onClick={event => onNavigate(event, '/settings')}>返回系统设置</a> · 飞书通知失败不影响站内告警和处置。</p>
+    <p className="page-description">飞书通知失败不影响站内告警和处置。</p>
     {manager ? <QueryState {...config} retry={config.reload} /> : <p>当前为只读访问。请联系管理员核对配置或重投。</p>}
     {manager && config.data && <ConfigPanel key={config.data.revision} config={config.data} csrf={session.csrf_token} reload={config.reload}
       onSaved={saved => { setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}

@@ -58,7 +58,7 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
               <th scope="row">{rule.name}<br /><code>{rule.rule_id}</code></th>
               <td>{ruleKinds[rule.type]} / {rule.source.toUpperCase()}</td>
               <td><a href={history} aria-label={rule.rule_id + ' v' + rule.snapshot.version + ' 版本历史'} onClick={event => onNavigate(event, history)}>v{rule.snapshot.version} · 版本历史</a></td>
-              <td>{rule.enabled ? '已启用' : '已停用'}</td>
+              <td><span className="state" data-tone={rule.enabled ? 'success' : undefined}>{rule.enabled ? '已启用' : '已停用'}</span></td>
               <td><div className="actions">{canDraft && <a href={edit} onClick={event => onNavigate(event, edit)}>编辑草稿</a>}
                 {session.permissions.includes('rules.enable') && <button type="button" disabled={!!pendingID} onClick={() => void toggle(rule)}
                   aria-label={(rule.enabled ? '停用 ' : '启用 ') + rule.rule_id}>{rule.enabled ? '停用' : '启用'}</button>}
