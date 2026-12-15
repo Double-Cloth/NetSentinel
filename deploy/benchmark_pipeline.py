@@ -251,15 +251,32 @@ def query_benchmark(binary):
             done = wait_task(browser, origin, tasks[0]["id"])
             require(done["new_alerts"] == 2000 and done["processed_events"] == 20000, "查询负载不符")
         prefix = "/alerts?status=active&rule_id=R-006&severity=high&limit=25"
-        latencies, ids = [], []
-        for offset in range(0, 2500, 25):
-            start = time.perf_counter()
-            page = get(browser, origin, prefix + "&offset=" + str(offset))
-            latencies.append(round((time.perf_counter() - start) * 1000, 3))
-            require(page["total"] == 10000 and len(page["items"]) == 25 and page["has_more"], "分页错误")
-            ids.extend(a["id"] for a in page["items"])
+        latencies = {"full": [], "summary": []}
+        sizes = {"full": 0, "summary": 0}
+        ids = []
+        for index, offset in enumerate(range(0, 2500, 25)):
+            pages = {}
+            # 交替先后次序，两种视图使用同一库、同一筛选和同一页。
+            for view in (("summary", "full") if index % 2 else ("full", "summary")):
+                path = prefix + "&offset=" + str(offset) + ("&view=summary" if view == "summary" else "")
+                start = time.perf_counter()
+                with browser.open(origin + "/api/v1" + path, timeout=10) as response:
+                    raw = response.read()
+                page = json.loads(raw)["data"]
+                latencies[view].append(round((time.perf_counter() - start) * 1000, 3))
+                sizes[view] += len(raw)
+                require(page["total"] == 10000 and len(page["items"]) == 25 and page["has_more"], "分页错误")
+                pages[view] = page["items"]
+            for full, summary in zip(pages["full"], pages["summary"]):
+                expected = {key: full["finding"][key] for key in (
+                    "rule_id", "rule_version", "severity", "trigger_time_us", "group_values"
+                )}
+                require(summary == {**full, "finding": expected}, "摘要与完整列表不一致")
+                ids.append(full["id"])
         require(ids == sorted(set(ids)), "同一触发时间的多个页存在重复或错序")
-        return {"query": prefix, "offset_step": 25, "ms": latencies, "p95_ms": sorted(latencies)[94]}
+        return {"query": prefix, "offset_step": 25, "ms": latencies["full"],
+                "p95_ms": sorted(latencies["full"])[94], "summary_ms": latencies["summary"],
+                "summary_p95_ms": sorted(latencies["summary"])[94], "response_bytes": sizes}
 
 
 def main():

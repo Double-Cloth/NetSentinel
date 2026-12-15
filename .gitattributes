@@ -16,6 +16,7 @@ go.sum text eol=lf
 *.sql text eol=lf
 *.log text eol=lf
 *.sh text eol=lf
+*.py text eol=lf
 .editorconfig text eol=lf
 .gitattributes text eol=lf
 .gitignore text eol=lf
