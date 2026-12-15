@@ -25,9 +25,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
+func setupSFTPCollection(t *testing.T, dir, logfile, generation string) (*Service, *analysis.Service, entry) {
+	t.Helper()
 	ctx := t.Context()
-	dir := t.TempDir()
 	store, err := repository.Open(ctx, filepath.Join(dir, "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -47,8 +47,6 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logfile := filepath.Join(dir, "ssh.log")
-	generation := filepath.Join(dir, "generation")
 	writeTestFile(t, logfile, nil)
 	writeTestFile(t, generation, []byte("synthetic-1\n"))
 	config := syntheticSFTP(t, dir, logfile, generation)
@@ -56,6 +54,16 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return service, analyses, config
+}
+
+func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	logfile := filepath.Join(dir, "ssh.log")
+	generation := filepath.Join(dir, "generation")
+	service, analyses, config := setupSFTPCollection(t, dir, logfile, generation)
+	datasets := service.datasets
 	now := time.Now().UTC()
 	service.now = func() time.Time { return now }
 	input := Input{Name: "server-node-01", Format: "ssh_rfc3339", Interval: 30, Enabled: false}
@@ -190,7 +198,7 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 	writeTestFile(t, logfile, full)
 
 	// 在自动任务意图写入时失败，数据集、原文引用和断点一起回滚。
-	if _, err := store.DB.Exec(`CREATE TRIGGER test_abort BEFORE INSERT ON analysis_intents BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END`); err != nil {
+	if _, err := service.db.Exec(`CREATE TRIGGER test_abort BEFORE INSERT ON analysis_intents BEGIN SELECT RAISE(ABORT,'synthetic rollback'); END`); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(30 * time.Second)
@@ -206,7 +214,7 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 	if err != nil || len(files) != 1 {
 		t.Fatal(files, err)
 	}
-	if _, err := store.DB.Exec("DROP TRIGGER test_abort"); err != nil {
+	if _, err := service.db.Exec("DROP TRIGGER test_abort"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Submit(ctx, source.ID, "retry", source.Version, "admin", "recover", "retry-test-2"); err != nil {
@@ -234,7 +242,7 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 		t.Fatal(current, err)
 	}
 	var batches int
-	if err := store.DB.QueryRow(`SELECT count(*) FROM collection_batches`).Scan(&batches); err != nil || batches != 2 {
+	if err := service.db.QueryRow(`SELECT count(*) FROM collection_batches`).Scan(&batches); err != nil || batches != 2 {
 		t.Fatal(batches, err)
 	}
 
@@ -247,7 +255,7 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 		t.Fatal(invalid)
 	}
 	var intents int
-	if err := store.DB.QueryRow("SELECT count(*) FROM analysis_intents").Scan(&intents); err != nil || intents != 2 {
+	if err := service.db.QueryRow("SELECT count(*) FROM analysis_intents").Scan(&intents); err != nil || intents != 2 {
 		t.Fatal(intents, err)
 	}
 

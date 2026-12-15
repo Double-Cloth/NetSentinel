@@ -374,13 +374,6 @@ func (s *Service) pull(ctx context.Context, j job, config entry) (chunk, error) 
 	result.raw = raw[:consumed]
 	result.generation = generation
 	result.backlogged = int64(consumed) < info.Size()-offset && (toRead == int64(maxBytes) || consumed < bytes.LastIndexByte(raw, '\n')+1)
-	finalGeneration, err := readGeneration(reader, config.GenerationPath)
-	if err != nil {
-		return result, remoteError(ctx, err, "SOURCE_FILE_UNAVAILABLE")
-	}
-	if finalGeneration != generation {
-		return result, problem("SOURCE_GENERATION_CHANGED")
-	}
 	// 从授权路径重新打开文件，以验证停用换代规范被破坏时的截断或末端替换。
 	check, err := reader.OpenRegular(config.LogPath)
 	if err != nil {
@@ -412,6 +405,14 @@ func (s *Service) pull(ctx context.Context, j job, config entry) (chunk, error) 
 	}
 	if !bytes.Equal(anchor, prior) || !bytes.Equal(expected, next) {
 		return result, problem("SOURCE_CURSOR_MISMATCH")
+	}
+	// 代次核验覆盖重新打开日志和复读锚点，避免相同内容的换代被误判为续写。
+	finalGeneration, err := readGeneration(reader, config.GenerationPath)
+	if err != nil {
+		return result, remoteError(ctx, err, "SOURCE_FILE_UNAVAILABLE")
+	}
+	if finalGeneration != generation {
+		return result, problem("SOURCE_GENERATION_CHANGED")
 	}
 	result.anchor = digest(next)
 	if test && consumed != 0 {
