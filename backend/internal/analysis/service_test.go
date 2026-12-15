@@ -14,7 +14,7 @@ import (
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
 
-func setup(t *testing.T) (*Service, *dataset.Service, *repository.Store) {
+func setup(t testing.TB) (*Service, *dataset.Service, *repository.Store) {
 	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
