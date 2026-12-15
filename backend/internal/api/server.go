@@ -81,6 +81,8 @@ func New(deps Dependencies) http.Handler {
 			status = handleRegistrationSettings(w, r, deps, &result)
 		case "/api/v1/audit-logs":
 			status = handleAudit(w, r, deps, &result)
+		case "/api/v1/metrics/summary":
+			status = handleAnalysis(w, r, deps, &result)
 		case "/api/v1/health/live", "/api/v1/health/ready":
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				status = http.StatusMethodNotAllowed

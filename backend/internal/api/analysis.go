@@ -20,10 +20,13 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	if parts[0] == "alerts" && ((len(parts) == 3 && slices.Contains([]string{"claim", "assign", "actions"}, parts[2])) || path == "alerts/assignees") {
 		return handleAlertActions(w, r, deps, result, parts)
 	}
-	write := r.Method != http.MethodGet
+	write := r.Method != http.MethodGet && path != "metrics/summary"
 	session, status := businessSession(r, deps, result, false, write)
 	if status != 0 {
 		return status
+	}
+	if path == "metrics/summary" && r.Method != http.MethodGet {
+		return ruleMethod(w, result, "GET")
 	}
 	if write && session.User.Role == auth.Auditor {
 		return businessError(result, 403, "PERMISSION_DENIED", "审计者仅可查看分析与告警")
@@ -64,6 +67,8 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		f, err = analysisFilter(r)
 		if err == nil {
 			switch {
+			case path == "metrics/summary":
+				result.Data, err = deps.Analysis.Summary(r.Context(), f.FromUS, f.ToUS)
 			case path == "tasks":
 				result.Data, err = deps.Analysis.Tasks(r.Context(), f)
 			case len(parts) == 2 && parts[0] == "tasks":
@@ -93,6 +98,9 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	case errors.Is(err, analysis.ErrEngineVersion):
 		return businessError(result, 409, "ENGINE_VERSION_UNAVAILABLE", err.Error())
 	case errors.Is(err, analysis.ErrInput), errors.Is(err, auth.ErrInput):
+		if path == "metrics/summary" {
+			return businessError(result, 422, "METRICS_INPUT_INVALID", "请核对统计范围和时间顺序")
+		}
 		return businessError(result, 422, "ANALYSIS_INPUT_INVALID", analysis.ErrInput.Error())
 	case errors.Is(err, analysis.ErrPermission):
 		return businessError(result, 403, "PERMISSION_DENIED", err.Error())
@@ -114,6 +122,11 @@ func analysisFilter(r *http.Request) (analysis.Filter, error) {
 	parts := strings.Split(path, "/")
 	allowed := []string{}
 	switch {
+	case path == "metrics/summary":
+		if r.URL.Query().Has("offset") || r.URL.Query().Has("limit") {
+			return analysis.Filter{}, analysis.ErrInput
+		}
+		allowed = []string{"from_us", "to_us"}
 	case path == "tasks":
 		allowed = []string{"status", "dataset_id"}
 	case path == "alerts":

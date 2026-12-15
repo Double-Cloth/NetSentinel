@@ -103,6 +103,22 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Helper()
 		return requestFor(t, role, method, path, body, contentType, key, csrf, want)
 	}
+	t.Run("工作台指标权限与范围", func(t *testing.T) {
+		const path = "/metrics/summary"
+		requestFor(t, "", "GET", path, nil, "", "", false, 401)
+		for _, role := range []string{"admin", "analyst", "auditor"} {
+			res := requestFor(t, role, "GET", path+"?from_us=0&to_us=0", nil, "", "", false, 200)
+			if !strings.Contains(res.Body.String(), `"events_per_second":null`) || !strings.Contains(res.Body.String(), `"rule_hits":{}`) {
+				t.Fatal(res.Body.String())
+			}
+		}
+		for _, filter := range []string{"from_us=2&to_us=1", "from_us=one", "to_us=", "to_us=1&to_us=2", "limit=5", "offset=1", "user_id=admin"} {
+			requestFor(t, "admin", "GET", path+"?"+filter, nil, "", "", false, 422)
+		}
+		requestFor(t, "admin", "POST", path, nil, "", "", false, 405)
+		requestFor(t, "auditor", "GET", "/log-sources?order=attention&limit=5", nil, "", "", false, 200)
+		requestFor(t, "admin", "GET", "/log-sources?order=unsupported", nil, "", "", false, 422)
+	})
 	t.Run("写接口权限矩阵", func(t *testing.T) {
 		session, token, err := identity.Login(ctx, "admin", "synthetic-password", "127.0.0.1", "", "matrix-login")
 		if err != nil {
