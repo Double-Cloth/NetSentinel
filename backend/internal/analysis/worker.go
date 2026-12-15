@@ -162,7 +162,10 @@ func (s *Service) execute(ctx context.Context, task Task) (engine.RunStats, erro
 		}
 		compiled = append(compiled, c)
 	}
-	iterator := &storedIterator{service: s, task: task.ID, dataset: task.DatasetID, scope: task.Snapshot.SourceScope}
+	iterator := &storedIterator{
+		service: s, task: task.ID, dataset: task.DatasetID,
+		scope: task.Snapshot.SourceScope, maxEvents: task.Snapshot.Options.MaxEvents,
+	}
 	stats, err := engine.Run(ctx, iterator, compiled, task.Snapshot.Options, &stagingSink{service: s, task: task.ID})
 	if err != nil {
 		return stats, err
@@ -178,13 +181,58 @@ type storedIterator struct {
 	service       *Service
 	task, dataset string
 	scope         *SourceScope
+	maxEvents     int
+	eventIDs      []string
 	batch         []event.Event
-	batchOffsets  []int64
 	position      int
 	lastIndex     int64
-	lastTime      int64
-	lastOffset    int64
 	processed     int
+}
+
+// 同代次前缀只排序一次。多取一个 ID，让引擎仍能区分恰好到达配额与输入超限。
+func (i *storedIterator) loadSourceEventIDs(ctx context.Context) error {
+	rows, err := i.service.db.QueryContext(ctx, `SELECT e.id FROM collection_batches b
+		JOIN events e ON e.dataset_id=b.dataset_id
+		JOIN raw_lines l ON l.file_id=e.file_id AND l.line_no=e.line_no
+		WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?
+		ORDER BY e.event_time_us,b.start_offset+l.byte_offset LIMIT ?`,
+		i.scope.SourceID, i.scope.Generation, i.scope.EndOffset, i.maxEvents+1)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		i.eventIDs = append(i.eventIDs, id)
+	}
+	return rows.Err()
+}
+
+// 每页取完即释放 SQLite 单连接，供进度更新和 Finding 暂存写入使用。
+func (i *storedIterator) readPage(ctx context.Context) (*sql.Rows, error) {
+	const pageSize = 100
+	if i.scope == nil {
+		return i.service.db.QueryContext(ctx, `SELECT event_json FROM events WHERE dataset_id=? AND event_index>? ORDER BY event_index LIMIT ?`, i.dataset, i.lastIndex, pageSize)
+	}
+	if i.processed == 0 {
+		if err := i.loadSourceEventIDs(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if i.processed == len(i.eventIDs) {
+		return nil, nil
+	}
+	end := min(i.processed+pageSize, len(i.eventIDs))
+	page, err := json.Marshal(i.eventIDs[i.processed:end])
+	if err != nil {
+		return nil, err
+	}
+	// 数组下标固定页内顺序。缺失的事件产生 NULL，扫描时明确失败。
+	return i.service.db.QueryContext(ctx, `SELECT e.event_json FROM json_each(?) p
+		LEFT JOIN events e ON e.id=p.value ORDER BY p.key`, string(page))
 }
 
 func (i *storedIterator) Next(ctx context.Context) (event.Event, bool, error) {
@@ -194,35 +242,16 @@ func (i *storedIterator) Next(ctx context.Context) (event.Event, bool, error) {
 				return event.Event{}, false, err
 			}
 		}
-		var rows *sql.Rows
-		var err error
-		if i.scope == nil {
-			rows, err = i.service.db.QueryContext(ctx, `SELECT event_json FROM events WHERE dataset_id=? AND event_index>? ORDER BY event_index LIMIT 100`, i.dataset, i.lastIndex)
-		} else {
-			rows, err = i.service.db.QueryContext(ctx, `SELECT e.event_json,b.start_offset+l.byte_offset FROM events e
-				JOIN collection_batches b ON b.dataset_id=e.dataset_id
-				JOIN raw_lines l ON l.file_id=e.file_id AND l.line_no=e.line_no
-				WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?
-				AND (?=0 OR (e.event_time_us,b.start_offset+l.byte_offset)>(?,?))
-				ORDER BY e.event_time_us,b.start_offset+l.byte_offset LIMIT 100`,
-				i.scope.SourceID, i.scope.Generation, i.scope.EndOffset, i.processed, i.lastTime, i.lastOffset)
-		}
-		if err != nil {
+		rows, err := i.readPage(ctx)
+		if err != nil || rows == nil {
 			return event.Event{}, false, err
 		}
-		i.batch = nil
-		i.batchOffsets = nil
+		i.batch = i.batch[:0]
 		i.position = 0
 		for rows.Next() {
 			var raw string
 			var e event.Event
-			var offset int64
-			if i.scope == nil {
-				err = rows.Scan(&raw)
-			} else {
-				err = rows.Scan(&raw, &offset)
-			}
-			if err != nil {
+			if err := rows.Scan(&raw); err != nil {
 				rows.Close()
 				return e, false, err
 			}
@@ -231,11 +260,14 @@ func (i *storedIterator) Next(ctx context.Context) (event.Event, bool, error) {
 				return e, false, err
 			}
 			if i.scope != nil {
+				if e.ID != i.eventIDs[i.processed+len(i.batch)] {
+					rows.Close()
+					return e, false, ErrInput
+				}
 				e.DatasetID = i.scope.datasetID()
 				e.Index = int64(i.processed + len(i.batch) + 1)
 			}
 			i.batch = append(i.batch, e)
-			i.batchOffsets = append(i.batchOffsets, offset)
 		}
 		err = rows.Err()
 		rows.Close()
@@ -247,12 +279,9 @@ func (i *storedIterator) Next(ctx context.Context) (event.Event, bool, error) {
 		}
 	}
 	e := i.batch[i.position]
-	offset := i.batchOffsets[i.position]
 	i.position++
 	i.processed++
 	i.lastIndex = e.Index
-	i.lastTime = e.TimeUS
-	i.lastOffset = offset
 	return e, true, nil
 }
 
