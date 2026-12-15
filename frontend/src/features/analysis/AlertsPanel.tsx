@@ -14,10 +14,11 @@ import { alertStatus, severityNames, type Alert, type Evidence } from './types'
 export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Alert>>(`/alerts?${params}`)
+  const query = useAPI<Page<Alert> & { total: number }>(`/alerts?${params}`)
   return <>
     <p className="page-description">查看引擎实际命中的线索及完整证据。没有告警不代表没有风险。可在告警详情核对处置历史与飞书通知。</p>
     <search><form key={search} className="filter-form" method="get" action="/alerts" aria-label="筛选告警" onSubmit={event => { event.preventDefault(); go(`/alerts?${filterParams(event.currentTarget)}`) }}>
+      <input type="hidden" name="dataset_id" value={params.get('dataset_id') ?? ''} />
       <input type="hidden" name="assignee_id" value={params.get('assignee_id') ?? ''} />
       <div className="field"><label htmlFor="alert-rule">规则 ID</label><input id="alert-rule" name="rule_id" defaultValue={params.get('rule_id') ?? ''} /></div>
       <div className="field"><label htmlFor="alert-severity">严重性</label><select id="alert-severity" name="severity" defaultValue={params.get('severity') ?? ''}><option value="">全部严重性</option>{Object.entries(severityNames).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
@@ -29,7 +30,14 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
       <button type="submit">筛选告警</button><button type="button" onClick={() => { params.set('assignee_id', session.user.id); params.delete('offset'); go(`/alerts?${params}`) }}>只看我负责的</button><button type="button" onClick={() => go('/alerts')}>清除筛选</button>
     </form></search>
     <section className="panel" aria-labelledby="alerts-heading"><div className="section-heading"><h2 id="alerts-heading">站内告警</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新告警</button></div><QueryState {...query} retry={query.reload} />
-      {query.data && <>{query.data.items.length === 0 ? <p>没有符合条件的告警。请同时核对输入、任务状态及解析诊断。</p> : <AlertTable alerts={query.data.items} onNavigate={onNavigate} returnTo={'/alerts' + (search ? '?' + search : '')} />}<Pagination offset={query.data.offset} pageSize={query.data.limit} count={query.data.items.length} hasMore={query.data.has_more} onPage={offset => { params.set('offset', String(offset)); go(`/alerts?${params}`) }} /></>}
+      {query.data && <>
+        <p role="status">符合条件的告警共 {query.data.total} 条</p>
+        {query.data.items.length === 0 ? query.data.total > 0
+          ? <button type="button" onClick={() => { params.delete('offset'); go(`/alerts?${params}`) }}>当前页为空，返回第一页</button>
+          : <p>没有符合条件的告警。请同时核对输入、任务状态及解析诊断。</p>
+          : <AlertTable alerts={query.data.items} onNavigate={onNavigate} returnTo={'/alerts' + (search ? '?' + search : '')} />}
+        <Pagination offset={query.data.offset} pageSize={query.data.limit} count={query.data.items.length} hasMore={query.data.has_more} onPage={offset => { params.set('offset', String(offset)); go(`/alerts?${params}`) }} />
+      </>}
     </section>
   </>
 }

@@ -81,6 +81,21 @@ func TestQueuedRuleSetSurvivesPublicationAndDisable(t *testing.T) {
 	if found["R-001"] != 5 || found["R-003"] != 6 {
 		t.Fatal("Count 或 Sequence 未保留完整证据", found)
 	}
+	t.Run("组合筛选分页统计正式告警而非证据行", func(t *testing.T) {
+		filter := Filter{TaskID: original.ID, DatasetID: datasetID, Status: "active", IP: "192.0.2.10", Limit: 1}
+		for offset, want := range []string{"R-003", "R-001"} {
+			filter.Offset = offset
+			part, err := s.Alerts(ctx, filter)
+			if err != nil || part.Total != 2 || part.HasMore != (offset == 0) || len(part.Items) != 1 || part.Items[0].Finding.RuleID != want {
+				t.Fatal(offset, part, err)
+			}
+		}
+		filter.Offset, filter.Severity, filter.RuleID = 0, "high", "R-001"
+		empty, err := s.Alerts(ctx, filter)
+		if err != nil || empty.Total != 0 || empty.HasMore || len(empty.Items) != 0 {
+			t.Fatal(empty, err)
+		}
+	})
 	items, err = s.Alerts(ctx, Filter{Limit: 20, TaskID: newTask.ID})
 	if err != nil || len(items.Items) != 1 || items.Items[0].Finding.RuleVersion != 2 {
 		t.Fatal(items, err)

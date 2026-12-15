@@ -96,8 +96,13 @@ func (s *Service) Alert(ctx context.Context, id string) (Alert, error) {
 	return scanAlert(s.db.QueryRowContext(ctx, `SELECT `+alertColumns+` FROM alerts a WHERE a.id=?`, id))
 }
 
-func (s *Service) Alerts(ctx context.Context, f Filter) (auth.Page[Alert], error) {
-	page := auth.Page[Alert]{Items: []Alert{}, Limit: f.Limit, Offset: f.Offset}
+type AlertPage struct {
+	auth.Page[Alert]
+	Total int `json:"total"`
+}
+
+func (s *Service) Alerts(ctx context.Context, f Filter) (AlertPage, error) {
+	page := AlertPage{Page: auth.Page[Alert]{Items: []Alert{}, Limit: f.Limit, Offset: f.Offset}}
 	if !f.valid() {
 		return page, ErrInput
 	}
@@ -129,8 +134,22 @@ func (s *Service) Alerts(ctx context.Context, f Filter) (auth.Page[Alert], error
 		where = append(where, "a.trigger_time_us<=?")
 		args = append(args, *f.ToUS)
 	}
-	args = append(args, f.Limit+1, f.Offset)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+alertColumns+` FROM alerts a WHERE `+strings.Join(where, " AND ")+` ORDER BY a.trigger_time_us DESC,a.id LIMIT ? OFFSET ?`, args...)
+	// 计数与分页使用同一快照，避免查询之间的处置或新告警改变筛选结果。
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return page, err
+	}
+	defer tx.Rollback()
+	filter := ` FROM alerts a WHERE ` + strings.Join(where, " AND ")
+	if err := tx.QueryRowContext(ctx, `SELECT count(*)`+filter, args...).Scan(&page.Total); err != nil {
+		return page, err
+	}
+	if f.Offset >= page.Total {
+		return page, nil
+	}
+	page.HasMore = f.Offset+f.Limit < page.Total
+	args = append(args, f.Limit, f.Offset)
+	rows, err := tx.QueryContext(ctx, `SELECT `+alertColumns+filter+` ORDER BY a.trigger_time_us DESC,a.id LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return page, err
 	}
@@ -139,10 +158,6 @@ func (s *Service) Alerts(ctx context.Context, f Filter) (auth.Page[Alert], error
 		alert, err := scanAlert(rows)
 		if err != nil {
 			return page, err
-		}
-		if len(page.Items) == f.Limit {
-			page.HasMore = true
-			break
 		}
 		page.Items = append(page.Items, alert)
 	}

@@ -279,13 +279,19 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Fatal("重跑快照变化")
 	}
 	var alerts struct {
-		Data auth.Page[analysis.Alert] `json:"data"`
+		Data analysis.AlertPage `json:"data"`
 	}
 	w := read("auditor", "/alerts?src_ip=192.0.2.10&rule_id=R-001&severity=medium", 200)
-	if err := json.Unmarshal(w.Body.Bytes(), &alerts); err != nil || len(alerts.Data.Items) != 1 {
+	if err := json.Unmarshal(w.Body.Bytes(), &alerts); err != nil || len(alerts.Data.Items) != 1 || alerts.Data.Total != 1 {
 		t.Fatal("真实告警缺失", w.Body, err)
 	}
 	alert := alerts.Data.Items[0]
+	for _, path := range []string{"/alerts?status=active&offset=1", "/tasks/" + manual.ID + "/alerts?offset=1"} {
+		w := read("analyst", path, 200)
+		if err := json.Unmarshal(w.Body.Bytes(), &alerts); err != nil || alerts.Data.Total != 1 || alerts.Data.Items == nil || len(alerts.Data.Items) != 0 || alerts.Data.HasMore {
+			t.Fatal("空页未保留实际总数", path, w.Body, err)
+		}
+	}
 	read("analyst", "/alerts/"+alert.ID, 200)
 	read("auditor", "/alerts/"+alert.ID+"/evidence?limit=2", 200)
 	read("auditor", "/tasks/"+manual.ID+"/alerts", 200)

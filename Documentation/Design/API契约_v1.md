@@ -121,7 +121,7 @@
 | `GET /api/v1/metrics/summary` | 全部 | 按创建时间汇总数据集、解析错误行、正式告警及分析任务。可选 `from_us,to_us`，不接受分页参数。口径见[工作台指标](../Implementation/WP-16_工作台指标与来源状态.md) |
 | `GET /api/v1/tasks/{id}` | 全部 | 返回任务、冻结的输入和运行统计 |
 | `POST /api/v1/tasks/{id}/rerun` | 分析，需键 | 正文为 `{}`，仅对 `succeeded` 或 `failed` 的任务按原快照重跑，202 返回新任务 |
-| `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |
+| `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，`total` 返回当前筛选的总条数，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |
 
 省略 `rules` 时，选取与来源匹配、当前启用的最新发布版本。显式选择时传 1–100 条来源兼容的发布记录，规则 ID 不重复，版本为正整数，允许已停用规则的历史版本。默认选择无匹配时手动创建返回 422 `NO_MATCHING_RULES`。运行中重跑或幂等键冲突返回 409 `ANALYSIS_CONFLICT`，语义版本不匹配返回 409 `ENGINE_VERSION_UNAVAILABLE`，活动任务达 256 个时返回 429 `ANALYSIS_QUEUE_FULL`。
 
@@ -133,7 +133,7 @@
 
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
-| `GET /api/v1/alerts` | 全部 | 告警分页，支持 `status,dataset_id,severity,rule_id,src_ip,task_id,assignee_id,from_us,to_us`。按触发时间倒序，IP 匹配任一证据 |
+| `GET /api/v1/alerts` | 全部 | 告警分页，支持 `status,dataset_id,severity,rule_id,src_ip,task_id,assignee_id,from_us,to_us`。`total` 为分页前符合条件的告警总数，超出末页仍返回总数。与当前页共用只读快照。按触发时间倒序、同一微秒按告警 ID 升序。IP 匹配任一证据，每条告警只计一次 |
 | `GET /api/v1/alerts/{id}` | 全部 | 返回 `id,finding,status,assignee_id,assignee_username,row_version,created_at_us`，未分配时负责人字段为空字符串 |
 | `GET /api/v1/alerts/{id}/evidence` | 全部 | 证据分页，每项含 `ordinal,stage_id,event`，按从 1 开始的序号升序 |
 | `GET /api/v1/alerts/assignees` | 管理 | 可转派账号分页，返回已启用的管理员与分析员的 `id,username,role` |
