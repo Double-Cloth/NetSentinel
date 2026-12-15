@@ -18,7 +18,9 @@ Codex 在本聊天中阅读项目规划、源码和工作区，辅助完成 #19 
 | [#111](https://github.com/Double-Cloth/NetSentinel/issues/111)，2026-12-12 | 对照 `c63a54b` 和课程要求整理概要设计、ER、接口契约及 ADR，扩展模型校验 | 两个 Go 模块测试、内存迁移和键列检查、图源渲染、文档核对。真实评语与签字待补 | [第 14 周设计评审](../Design/第14周设计评审.md) |
 | [#118](https://github.com/Double-Cloth/NetSentinel/issues/118)，2026-12-15 | Codex 定位同代次分页的重复排序，修改读取逻辑，补边界回归和基准 | 合成 SQLite 夹具核对排序、截止位置和超限失败，测量迭代器耗时。未测完整采集延迟。DC2-lgtm 批准，合入 `413f670` | [读取回归与基准](../Testing/WP-17_v0.2重跑与故障验收.md#同代次前缀读取回归)、[PR #119](https://github.com/Double-Cloth/NetSentinel/pull/119) |
 | [#18](https://github.com/Double-Cloth/NetSentinel/issues/18)，2026-12-15 | Codex 复现锚点复核时换代漏检，调整核验顺序并起草受控轮转方案 | 修复前误消费 111 字节，修复后本地只读 SFTP 竞态回归连续 5 次通过。DC2-lgtm 批准，合入 `5242cda` | [PR #120](https://github.com/Double-Cloth/NetSentinel/pull/120) |
-| [#18](https://github.com/Double-Cloth/NetSentinel/issues/18)，2026-12-15 | Codex 按 ADR-013 接入逐源交接、代次迁移和跨代次回放，更新 ER 图及契约，修正 Windows 迁移测试临时库未关闭的问题 | 用合成 SFTP 与临时 SQLite 检查失败回滚、跨代次三类规则、历史任务、处置和 Outbox。未接触生产来源 | [受控轮转](../ADR/013_受控日志轮转与跨代次回放.md)、[验证记录](../Testing/WP-17_v0.2重跑与故障验收.md#受控轮转与历史重跑) |
+| [#18](https://github.com/Double-Cloth/NetSentinel/issues/18)，2026-12-15 | Codex 按 ADR-013 接入逐源交接、代次迁移和跨代次回放，更新 ER 图及契约，修正 Windows 迁移测试临时库未关闭的问题 | 用合成 SFTP 与临时 SQLite 检查失败回滚、跨代次三类规则、历史任务、处置和 Outbox。未接触生产来源。DC2-lgtm 在 [#121](https://github.com/Double-Cloth/NetSentinel/pull/121) 批准，合入 `4fbb140` | [受控轮转](../ADR/013_受控日志轮转与跨代次回放.md)、[验证记录](../Testing/WP-17_v0.2重跑与故障验收.md#受控轮转与历史重跑) |
+
+2026-12-15，[#20](https://github.com/Double-Cloth/NetSentinel/issues/20) 由 Codex 核对金标准与故障路径、构建 `4fbb140` 镜像、生成校验清单、补充三类规则的部署烟测，整理[书面回顾](../Iterations/v0.2_发布准备与回顾.md)和[抽样复核](../Iterations/v0.2_引擎与幂等抽样复核.md)。两轮三规则烟测结果一致。人工评语与放行以关联 PR 的实际记录为准。
 
 其他工作包的 AI 使用范围引用各自实施记录。当前记录不声称本聊天实施了其他成员的性能基准、部署演练或通知 PR。
 
