@@ -69,7 +69,8 @@ func FieldType(source, field string) string {
 	return ""
 }
 
-func (e Event) Field(field string) (any, bool) {
+// StringField 在谓词和校验的热路径直接返回字符串，避免装箱。
+func (e Event) StringField(field string) (string, bool) {
 	switch field {
 	case "source_host":
 		return e.SourceHost, e.SourceHost != ""
@@ -80,10 +81,6 @@ func (e Event) Field(field string) (any, bool) {
 	case "user.name":
 		if e.User != nil {
 			return e.User.Name, true
-		}
-	case "ssh.invalid_user":
-		if e.SSH != nil && e.SSH.InvalidUser != nil {
-			return *e.SSH.InvalidUser, true
 		}
 	case "ssh.auth_method":
 		if e.SSH != nil && e.SSH.AuthMethod != "" {
@@ -97,6 +94,16 @@ func (e Event) Field(field string) (any, bool) {
 		if e.HTTP != nil {
 			return e.HTTP.Path, true
 		}
+	}
+	return "", false
+}
+
+func (e Event) Field(field string) (any, bool) {
+	switch field {
+	case "ssh.invalid_user":
+		if e.SSH != nil && e.SSH.InvalidUser != nil {
+			return *e.SSH.InvalidUser, true
+		}
 	case "http.status":
 		if e.HTTP != nil {
 			return e.HTTP.Status, true
@@ -104,6 +111,10 @@ func (e Event) Field(field string) (any, bool) {
 	case "http.bytes_sent":
 		if e.HTTP != nil && e.HTTP.BytesSent != nil {
 			return *e.HTTP.BytesSent, true
+		}
+	default:
+		if text, ok := e.StringField(field); ok {
+			return text, true
 		}
 	}
 	return nil, false
@@ -145,7 +156,7 @@ func (e Event) Validate() error {
 		}
 	}
 	for _, field := range []string{"user.name", "ssh.auth_method", "http.method", "http.path"} {
-		if value, ok := e.Field(field); ok && len(value.(string)) > 8192 {
+		if value, ok := e.StringField(field); ok && len(value) > 8192 {
 			return fmt.Errorf("INPUT_EVENT_INVALID: 字符串超过长度限制")
 		}
 	}

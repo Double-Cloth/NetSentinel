@@ -304,3 +304,22 @@ func TestR001SplitBatchBoundary(t *testing.T) {
 		t.Fatalf("完整快照应产生一条五证据告警，实际 %+v", output.results)
 	}
 }
+
+func TestBudgetAcrossRules(t *testing.T) {
+	rules := []rule.CompiledRule{advancedRule(t, "R-003", func(map[string]any) {}), compiled(t)}
+	input := eventsAt(0, 1, 2, 3, 700_000_000)
+	input[1].Kind = "ssh.auth_success"
+	input[3].Kind = "ssh.auth_success"
+	options := engine.DefaultOptions()
+	options.MaxBufferedRefs = 3
+	stats, err := engine.Run(t.Context(), &iterator{events: input}, rules, options, &sink{})
+	if err != nil || stats.PeakBufferedRefs != 3 || stats.PeakGroups != 2 || stats.Rules["R-003"].MatchedEvents != 5 {
+		t.Fatalf("跨规则回收或消费后计数错误 %+v %v", stats, err)
+	}
+	options.MaxBufferedRefs = 2
+	stats, err = engine.Run(t.Context(), &iterator{events: input}, rules, options, &sink{})
+	var failure *engine.Error
+	if !errors.As(err, &failure) || failure.Code != "ENGINE_RESOURCE_LIMIT" || stats.InputEvents != 3 {
+		t.Fatalf("跨规则累加应触发配额 %+v %v", stats, err)
+	}
+}
