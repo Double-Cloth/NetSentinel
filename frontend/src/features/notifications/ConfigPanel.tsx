@@ -1,0 +1,73 @@
+import { useState, type FormEvent } from 'react'
+import { errorMessage, jsonRequest, requestAPI } from '../../shared/api/business'
+import { ApiError } from '../../shared/api/client'
+import { deliveryCommand, type Config, type Delivery } from './delivery'
+
+interface Props {
+  config: Config
+  csrf: string
+  reload: () => void
+  onSaved: (value: Config) => void
+  onQueued: (result: Delivery) => void
+}
+
+export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) {
+  const [test] = useState(deliveryCommand)
+  const [pending, setPending] = useState<'save' | 'test'>()
+  const [error, setError] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [clear, setClear] = useState(false)
+  const [enabled, setEnabled] = useState(config.enabled)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    setPending('save')
+    setError('')
+    try {
+      const body = { revision: config.revision, enabled, webhook: fields.get('webhook'), secret: fields.get('secret') ?? '', clear_secret: clear }
+      onSaved(await requestAPI<Config>('/notifications/config', jsonRequest('PUT', body), csrf))
+    } catch (failure) {
+      setError(errorMessage(failure))
+      setConflict(failure instanceof ApiError && failure.status === 409)
+    } finally { setPending(undefined) }
+  }
+
+  async function sendTest() {
+    setPending('test')
+    setError('')
+    try {
+      onQueued(await test('/notifications/test', { revision: config.revision }, csrf))
+    } catch (failure) {
+      setError(errorMessage(failure))
+      setConflict(failure instanceof ApiError && failure.status === 409)
+    } finally { setPending(undefined) }
+  }
+
+  return <section className="panel notification-panel" aria-labelledby="config-heading">
+    <h2 id="config-heading">飞书机器人 · {config.enabled ? '已启用' : '已停用'} · v{config.revision}</h2>
+    {!config.key_available ? <p>未配置服务端通知密钥，投递已暂停。请配置 NETSENTINEL_NOTIFICATION_KEY 并重启服务后刷新。</p> : <>
+      <form aria-labelledby="config-heading" className="business-form" autoComplete="off" method="post" onSubmit={submit} onChange={() => setDirty(true)}>
+        <div className="field">
+          <label htmlFor="notify-webhook">Webhook 地址（{config.configured ? '已配置，留空保留' : '启用时必填'}）</label>
+          <input id="notify-webhook" name="webhook" type="password" autoComplete="new-password" disabled={!!pending} required={enabled && !config.configured} />
+          <small>仅接受飞书官方 HTTPS 机器人地址。保存后不回显凭据。</small>
+        </div>
+        <div className="field">
+          <label htmlFor="notify-secret">签名密钥（{config.secret_configured ? '已配置，留空保留' : '可选'}）</label>
+          <input id="notify-secret" name="secret" type="password" autoComplete="new-password" disabled={clear || !!pending} />
+        </div>
+        {config.secret_configured && <label className="choice"><input type="checkbox" checked={clear} disabled={!!pending} onChange={event => setClear(event.target.checked)} />保存时删除原签名密钥</label>}
+        <label className="choice"><input type="checkbox" checked={enabled} disabled={!!pending} onChange={event => setEnabled(event.target.checked)} />启用高危和严重告警的自动通知</label>
+        <div className="actions">
+          <button type="submit" disabled={!!pending || conflict || !dirty}>{pending === 'save' ? '正在保存…' : '保存通知配置'}</button>
+          {config.enabled && <button type="button" disabled={!!pending || conflict || dirty} onClick={sendTest}>{pending === 'test' ? '正在提交…' : '发送测试消息'}</button>}
+        </div>
+        {config.enabled && <small>测试会向已保存的机器人发送消息。修改后请先保存。停用后暂停投递，正在发送的消息仍可能送达。</small>}
+      </form>
+    </>}
+    {error && <p role="alert" className="error-message">{error}</p>}
+    {(conflict || error || dirty || !config.key_available) && <button type="button" disabled={!!pending} onClick={reload}>{dirty ? '放弃输入并重新读取配置' : '重新读取配置'}</button>}
+  </section>
+}

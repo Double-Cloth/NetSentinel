@@ -35,6 +35,6 @@ Worker 在发起网络请求前持久化 30 秒租约和尝试序号，单次请
 - 测试用真实 SQLite 注入 Outbox 写入错误，确认正式告警、证据与任务关联均回滚。同一快照及同一文件代次内的跨批次 Sequence 重跑保持一条自动投递。
 - 已执行 HTTP 权限、CSRF、敏感值脱敏、版本冲突、测试发送和手动重投的幂等回归。飞书投递由 Mock 验证，未向真实群发送通知。
 - 在 macOS arm64、Go 1.27.4 和 Docker 29.5.2 上验证。独立 Compose 空卷执行迁移与启动，固定 SSH 夹具生成一个数据集、一条站内告警和五条原文证据。部署烟测后已清理测试容器和数据卷。
-- 飞书通知状态页面与 TA-13 的产品界面联调由 [#24](https://github.com/Double-Cloth/NetSentinel/issues/24) 跟踪，跨文件代次轮转由 [#18](https://github.com/Double-Cloth/NetSentinel/issues/18) 跟踪。
+- [#24](https://github.com/Double-Cloth/NetSentinel/issues/24) 已接入工作台、告警详情与 `/settings/notifications`。三角色可从工作台按失败或等待重试筛选，或从告警详情查看单条告警的记录。管理员可修改配置、发送测试消息和重投失败终态的消息。测试和重投的 202 仅表示受理。发送状态、尝试和下次计划以投递记录为准，见[界面验证](../Testing/WP-16_告警与任务前端验收.md)。
 
 Codex 辅助实现及执行上述测试，人工批准及部署放行在 PR 中记录。
