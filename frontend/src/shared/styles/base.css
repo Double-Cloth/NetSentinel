@@ -77,6 +77,12 @@ tbody tr:last-child > * { border-bottom: 0; }
 .skip-link:focus { top: 8px; }
 .account-name { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .sandbox-finding + .sandbox-finding { border-top: 1px solid var(--border); margin-top: 32px; padding-top: 24px; }
+.delivery-list { padding: 0; list-style: none; }
+.delivery-list > li { padding-block: 16px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.delivery-list .error-message { margin-top: 0; }
+.delivery-list .filter-form { margin-bottom: 0; }
+.notification-panel, .stage-note { overflow-wrap: anywhere; }
+.notification-panel .section-heading { flex-wrap: wrap; }
 .action-history-section { margin-top: 32px; }
 .action-history { list-style: none; padding: 0; }
 .action-history li { border-bottom: 1px solid var(--border); padding-block: 12px; }

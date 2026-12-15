@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { AlertDelivery } from '../notifications/DeliverySummary'
+import { settingsPath } from '../notifications/delivery'
 import { DispositionPanel } from './DispositionPanel'
 import type { Session } from '../../shared/api/session'
 import { EvidenceTimeline } from './EvidenceTimeline'
@@ -14,7 +16,7 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
   if (!params.has('limit')) params.set('limit', '25')
   const query = useAPI<Page<Alert>>(`/alerts?${params}`)
   return <>
-    <p className="page-description">查看引擎实际命中的线索及完整证据。没有告警不代表没有风险；支持认领、处置与历史追溯，飞书通知仍在开发中。</p>
+    <p className="page-description">查看引擎实际命中的线索及完整证据。没有告警不代表没有风险。可在告警详情核对处置历史与飞书通知。</p>
     <search><form key={search} className="filter-form" method="get" action="/alerts" aria-label="筛选告警" onSubmit={event => { event.preventDefault(); go(`/alerts?${filterParams(event.currentTarget)}`) }}>
       <input type="hidden" name="assignee_id" value={params.get('assignee_id') ?? ''} />
       <div className="field"><label htmlFor="alert-rule">规则 ID</label><input id="alert-rule" name="rule_id" defaultValue={params.get('rule_id') ?? ''} /></div>
@@ -43,14 +45,14 @@ export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavi
   const current = query.data ?? retained
   const params = new URLSearchParams(search)
   const returnTo = params.get('back') ?? '/alerts'
-  const back = /^\/(?:alerts)?(?:\?[^#]*)?$/.test(returnTo) ? returnTo : '/alerts'
+  const back = /^\/(?:alerts|settings\/notifications)?(?:\?[^#]*)?$/.test(returnTo) ? returnTo : '/alerts'
   const evidenceParams = new URLSearchParams(params)
   evidenceParams.delete('back')
   const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`)
   const finding = current?.finding
   return <>
-    <p><a href={back} onClick={event => onNavigate(event, back)}>{back.startsWith('/alerts') ? '返回告警列表' : '返回工作台'}</a></p><QueryState {...query} retry={query.reload} />
-    {current && finding && <section className="panel" aria-labelledby="alert-detail-heading"><h2 id="alert-detail-heading">告警详情 · {alertStatus[current.status]}</h2><FindingSummary finding={finding} /><p>飞书通知仍在开发中。</p></section>}
+    <p><a href={back} onClick={event => onNavigate(event, back)}>{back.startsWith(settingsPath) ? '返回投递记录' : back.startsWith('/alerts') ? '返回告警列表' : '返回工作台'}</a></p><QueryState {...query} retry={query.reload} />
+    {current && finding && <section className="panel" aria-labelledby="alert-detail-heading"><h2 id="alert-detail-heading">告警详情 · {alertStatus[current.status]}</h2><FindingSummary finding={finding} /><AlertDelivery id={current.id} onNavigate={onNavigate} /></section>}
     {current && <DispositionPanel alert={current} session={session} loading={query.loading || !!query.error} onRefresh={query.reload} />}
     <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} retry={evidence.reload} />
       {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><Pagination offset={evidence.data.offset} pageSize={evidence.data.limit} count={evidence.data.items.length} hasMore={evidence.data.has_more} onPage={offset => { const next = new URLSearchParams(params); next.set('limit', String(evidence.data!.limit)); next.set('offset', String(offset)); go(`/alerts/${id}?${next}`) }} /></>}
