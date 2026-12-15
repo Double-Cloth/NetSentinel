@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Brand, Icon } from '../../shared/ui/Icon'
 import { App } from '../../app/App'
 import { ApiError } from '../../shared/api/client'
 import { requestSession, type Session } from '../../shared/api/session'
@@ -24,6 +25,15 @@ export function AuthGate() {
     return () => window.removeEventListener('popstate', updatePath)
   }, [])
 
+  function enter(session: Session) {
+    // 认证页没有对应的业务模块，其余深链接保留路径和筛选条件。
+    if (window.location.pathname === '/login' || window.location.pathname === '/register') {
+      window.history.replaceState(null, '', '/')
+      setPath('/')
+    }
+    setState({ phase: 'authenticated', session })
+  }
+
   function navigate(target: '/login' | '/register') {
     window.history.pushState(null, '', target)
     setPath(target)
@@ -42,7 +52,7 @@ export function AuthGate() {
   useEffect(() => {
     const controller = new AbortController()
     requestSession('me', { signal: controller.signal }).then(
-      session => setState({ phase: 'authenticated', session }),
+      enter,
       (failure: ApiError) => {
         if (controller.signal.aborted) return
         setState(failure.status === 401 ? { phase: 'anonymous' } : { phase: 'error', message: failure.message })
@@ -99,7 +109,7 @@ export function AuthGate() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: values.get('username'), password: values.get('password') }),
       })
-      setState({ phase: 'authenticated', session })
+      enter(session)
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : '登录失败，请重试。')
       if (password instanceof HTMLInputElement) {
@@ -135,8 +145,11 @@ export function AuthGate() {
 
   return (
     <main className="sign-in">
-      <section className="panel" aria-labelledby="sign-in-heading">
-        <p className="sign-in-brand">NetSentinel</p>
+      <div className="sign-in-art">
+        <Brand />
+        <p>日志分析与告警平台</p>
+      </div>
+      <section className="auth-content" aria-labelledby="sign-in-heading">
         <h1 id="sign-in-heading">{path === '/register' ? '申请账号' : '登录'}</h1>
         {state.phase === 'loading' && <p role="status">正在检查会话…</p>}
         {state.phase === 'error' && <>
@@ -145,9 +158,9 @@ export function AuthGate() {
         </>}
         {state.phase === 'anonymous' && path === '/register' && (registrationDone ? <>
           <p role="status" className="stage-note">{registrationDone === 'active' ? '注册成功，账号已启用，可以登录。' : '申请已提交，账号将在管理员审核启用后可登录。'}</p>
-          <a href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>返回登录</a>
+          <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>返回登录</a>
         </> : <>
-          <p className="muted">选择所需角色并提交。管理员开启审核时，账号需审核启用后才能登录。</p>
+          <p className="muted">若已开启审核，请在管理员批准后登录。</p>
           <form className="sign-in-form" method="post" onSubmit={register}>
             <label htmlFor="register-username">用户名</label>
             <input id="register-username" name="username" pattern="[a-z0-9_]{3,32}" minLength={3} maxLength={32} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required aria-describedby="register-username-help" />
@@ -164,19 +177,19 @@ export function AuthGate() {
             <button type="submit" disabled={pending}>{pending ? '正在提交…' : '提交申请'}</button>
             {error && <p className="error-message" role="alert">{error}</p>}
           </form>
-          <a href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>已有账号？返回登录</a>
+          <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>已有账号？返回登录</a>
         </>)}
         {state.phase === 'anonymous' && path !== '/register' && (
           <form className="sign-in-form" method="post" onSubmit={login}>
             <label htmlFor="username">用户名</label>
-            <input id="username" name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+            <input id="username" name="username" placeholder="请输入用户名" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
             <label htmlFor="password">密码</label>
-            <input id="password" name="password" type="password" autoComplete="current-password" enterKeyHint="done" required />
-            <button type="submit" disabled={pending}>{pending ? '正在登录…' : '登录'}</button>
+            <input id="password" name="password" placeholder="请输入密码" type="password" autoComplete="current-password" enterKeyHint="done" required />
+            <button type="submit" disabled={pending}>{pending ? '正在登录…' : <>登录<Icon name="arrow" /></>}</button>
             <p className="error-message" role="alert">{error}</p>
           </form>
         )}
-        {state.phase === 'anonymous' && path !== '/register' && <p><a href="/register" onClick={event => { event.preventDefault(); navigate('/register') }}>申请新账号</a></p>}
+        {state.phase === 'anonymous' && path !== '/register' && <p className="auth-link">还没有账号？ <a href="/register" onClick={event => { event.preventDefault(); navigate('/register') }}>申请新账号</a></p>}
       </section>
     </main>
   )

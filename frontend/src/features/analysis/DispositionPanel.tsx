@@ -61,7 +61,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void send(action) }
 
   return <section className="panel" aria-labelledby="disposition-heading">
-    <div className="section-heading"><h2 id="disposition-heading">告警处置</h2><button type="button" disabled={pending || loading} onClick={refresh}>刷新状态并保留输入</button></div>
+    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><button type="button" disabled={pending || loading} onClick={refresh}>刷新状态并保留输入</button></div>
     <p>状态：{alertStatus[alert.status]} · 负责人：{alert.assignee_username || '未认领'}</p>
     {claimable && <button type="button" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}

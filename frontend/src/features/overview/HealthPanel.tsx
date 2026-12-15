@@ -1,3 +1,4 @@
+import { Icon } from '../../shared/ui/Icon'
 import { useEffect, useRef, useState } from 'react'
 import { fetchHealth, type Health } from '../../shared/api/client'
 
@@ -42,10 +43,10 @@ export function HealthPanel() {
   }
 
   return (
-    <section className="panel" aria-labelledby="health-heading" aria-busy={loading}>
+    <section className="health-panel" aria-labelledby="health-heading" aria-busy={loading}>
       <div className="section-heading">
         <h2 id="health-heading">服务状态</h2>
-        <button type="button" onClick={refresh} disabled={loading}>{loading ? '检查中…' : '重新检查'}</button>
+        <button type="button" onClick={refresh} disabled={loading}>{loading ? '检查中…' : '重新检查'}<Icon name="refresh" size={15} /></button>
       </div>
       <div aria-live="polite">
         {error ? <p className="error-message" role="alert">{error}</p> : null}
@@ -55,7 +56,7 @@ export function HealthPanel() {
             if (loading) status = '检查中…'
             else if (health) status = health.checks[key] === 'ready' ? '就绪' : '不可用'
             else if (error) status = '连接失败'
-            return <div key={key}><dt>{label}</dt><dd className={health?.checks[key] === 'ready' ? 'ready' : ''}>{status}</dd></div>
+            return <div key={key}><dt>{label}</dt><dd className="state" data-tone={health?.checks[key] === 'ready' ? 'success' : loading ? undefined : 'danger'}>{status}</dd></div>
           })}
         </dl>
         {health?.status === 'unavailable' ? <p className="error-message">部分检查未通过，请检查后端运行环境后重试。</p> : null}

@@ -1,3 +1,4 @@
+import { Icon } from '../../shared/ui/Icon'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
@@ -54,10 +55,15 @@ const refreshSources = () => true
 function pendingAttempt(attempt: Attempt) { return attempt.status === 'queued' || attempt.status === 'running' }
 function pendingAttempts(page: Page<Attempt>) { return page.items.some(pendingAttempt) }
 
+function SourceHealth({ health }: Pick<Source, 'health'>) {
+  const tone = health === 'failed' ? 'danger' : health === 'backlogged' ? 'warning' : health === 'healthy' ? 'success' : undefined
+  return <span className="state" data-tone={tone}>{healthLabels[health]}</span>
+}
+
 export function RecentSources({ session, onNavigate }: Pick<DatasetNavigation, 'onNavigate'> & { session: Session }) {
   const query = useAPI<Page<Source>>('/log-sources?order=attention&limit=3', refreshSources)
-  return <section className="panel" aria-labelledby="recent-sources-heading">
-    <div className="section-heading"><h2 id="recent-sources-heading">日志源状态</h2><a href={sourcePath} onClick={event => onNavigate(event, sourcePath)}>查看全部来源</a></div>
+  return <section className="panel sources-preview" aria-labelledby="recent-sources-heading">
+    <div className="section-heading"><h2 id="recent-sources-heading">日志源状态</h2><a href={sourcePath} onClick={event => onNavigate(event, sourcePath)}>查看全部来源<Icon name="arrow" size={16} /></a></div>
     <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
     {query.data && (query.data.items.length === 0
       ? <p className="overview-empty">暂无已配置的日志源。{session.permissions.includes('sources.manage')
@@ -66,15 +72,15 @@ export function RecentSources({ session, onNavigate }: Pick<DatasetNavigation, '
       : <ul className="recent-list">{query.data.items.map(source => {
         const url = sourcePath + '/' + source.id
         const age = source.last_success_age_us
-        const delayed = source.health === 'failed' || source.health === 'backlogged'
         return <li key={source.id}>
-          <div className="overview-row">
-            <a href={url} onClick={event => onNavigate(event, url)}>{source.name}</a>
-            <strong className={delayed ? 'attention' : undefined}>{healthLabels[source.health]}</strong>
+          <a href={url} onClick={event => onNavigate(event, url)}>{source.name}</a>
+          <SourceHealth health={source.health} />
+          <div className="source-times">
+            <span>最近成功 {utcTime(source.last_success_at_us)}</span>
+            <span>下次采集 {source.enabled ? utcTime(source.next_collection_at_us) : '已停用'}</span>
           </div>
+          {age != null && <small>{Math.floor(age / 1e6)} 秒前成功</small>}
           {source.enabled && source.last_error && <strong className="attention">{source.last_error.message}</strong>}
-          <span>最近成功 {utcTime(source.last_success_at_us)}{age != null && `（${Math.floor(age / 1e6)} 秒前）`}</span>
-          <span>下次采集 {source.enabled ? utcTime(source.next_collection_at_us) : '已停用'}</span>
         </li>
       })}</ul>)}
   </section>
@@ -88,7 +94,7 @@ function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<t
         <tbody>{data.items.map(source => {
           const url = sourcePath + '/' + source.id
           return <tr key={source.id}><th scope="row"><a href={url} onClick={event => onNavigate(event, url)}>{source.name}</a></th>
-            <td><span className={source.health === 'failed' ? 'error-message' : undefined}>{healthLabels[source.health]}</span>
+            <td><SourceHealth health={source.health} />
               {source.enabled && source.last_error && <><br />{source.last_error.message}</>}</td>
             <td>{utcTime(source.last_success_at_us)}</td><td>{utcTime(source.next_collection_at_us)}</td></tr>
         })}</tbody>

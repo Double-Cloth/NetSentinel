@@ -12,7 +12,6 @@ export function UsersPanel({ session }: { session: Session }) {
   if (!session.permissions.includes('users.manage')) return <section className="panel">
     <h2>当前账号</h2><p>{session.user.username} · {roleNames[session.user.role]}（{session.user.role}）</p>
     <p>当前角色可以查看数据集、事件、原文和审计记录。用户管理仅向管理员开放。</p>
-    <p className="muted">飞书通知仍在开发中。</p>
   </section>
   return <UserAdministration session={session} />
 }
@@ -31,7 +30,7 @@ function UserAdministration({ session }: { session: Session }) {
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
         <div className="table-scroll" role="region" aria-label="用户列表" tabIndex={0}><table className="data-table"><thead><tr><th scope="col">用户名</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead><tbody>
-          {query.data.items.map(user => <tr key={user.id}><th scope="row">{user.username}{user.id === session.user.id ? '（本人）' : ''}</th><td>{roleNames[user.role]}</td><td>{user.registration_pending ? '待审核' : user.enabled ? '启用' : '停用'}</td><td>{formatTime(user.created_at_us)}</td><td><button type="button" onClick={() => { setEditing(user); setNotice(''); window.requestAnimationFrame(() => document.getElementById('user-form-heading')?.focus()) }}>{user.registration_pending ? '审核' : '编辑'} {user.username}</button></td></tr>)}
+          {query.data.items.map(user => <tr key={user.id}><th scope="row">{user.username}{user.id === session.user.id ? '（本人）' : ''}</th><td>{roleNames[user.role]}</td><td><span className="state" data-tone={user.registration_pending ? 'warning' : user.enabled ? 'success' : undefined}>{user.registration_pending ? '待审核' : user.enabled ? '启用' : '停用'}</span></td><td>{formatTime(user.created_at_us)}</td><td><button type="button" onClick={() => { setEditing(user); setNotice(''); window.requestAnimationFrame(() => document.getElementById('user-form-heading')?.focus()) }}>{user.registration_pending ? '审核' : '编辑'} {user.username}</button></td></tr>)}
         </tbody></table></div>
         {query.data.items.length === 0 && <p>暂无用户。</p>}
         <Pagination offset={offset} count={query.data.items.length} hasMore={query.data.has_more} onPage={setOffset} />
@@ -43,7 +42,6 @@ function UserAdministration({ session }: { session: Session }) {
       query.reload()
       if (user.id === session.user.id) window.dispatchEvent(new Event(sessionCheck))
     }} />
-    <p className="muted">飞书通知仍在开发中。</p>
   </>
 }
 

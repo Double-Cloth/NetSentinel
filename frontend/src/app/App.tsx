@@ -1,23 +1,21 @@
 import { SandboxDetail } from '../features/analysis/SandboxPanel'
-import { useEffect, useState, type MouseEvent } from 'react'
-import { RecentSources, SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
-import { HealthPanel } from '../features/overview/HealthPanel'
-import { modules } from './modules'
-import { DeliverySummary } from '../features/notifications/DeliverySummary'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
+import { Brand, Icon } from '../shared/ui/Icon'
+import { modules, settingsLinks } from './modules'
 import { NotificationsPanel } from '../features/notifications/NotificationsPanel'
 import { settingsPath } from '../features/notifications/delivery'
-import { MetricsPanel } from '../features/overview/MetricsPanel'
+import { Overview } from '../features/overview/Overview'
 import { UsersPanel, roleNames } from '../features/users/UsersPanel'
 import { AuditPanel } from '../features/audit/AuditPanel'
 import type { Session } from '../shared/api/session'
 import { DatasetsPanel } from '../features/datasets/DatasetsPanel'
 import { DatasetDetail } from '../features/datasets/DatasetDetail'
-import { RecentDatasets } from '../features/overview/RecentDatasets'
 import { RuleEditor } from '../features/analysis/RuleEditor'
 import { RuleHistory } from '../features/analysis/RuleHistory'
 import { RulesPanel } from '../features/analysis/RulesPanel'
 import { TasksPanel, TaskDetail } from '../features/analysis/TasksPanel'
-import { AlertsPanel, AlertDetail, RecentAlerts } from '../features/analysis/AlertsPanel'
+import { AlertsPanel, AlertDetail } from '../features/analysis/AlertsPanel'
 
 interface AppProps {
   session: Session
@@ -30,6 +28,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
   const [url, setURL] = useState(window.location.pathname + window.location.search)
   const [path, search = ''] = url.split('?')
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
   const datasetID = /^\/datasets\/([^/]+)$/.exec(path)?.[1]
   const taskID = /^\/tasks\/([^/]+)$/.exec(path)?.[1]
   const alertID = /^\/alerts\/([^/]+)$/.exec(path)?.[1]
@@ -37,7 +36,11 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
   const sandboxID = /^\/rules\/sandbox\/([A-Za-z0-9_-]+)$/.exec(path)?.[1]
   const ruleEditID = /^\/rules\/([A-Za-z0-9_-]+)\/edit$/.exec(path)?.[1]
   const ruleVersion = /^\/rules\/([A-Za-z0-9_-]+)\/versions\/([1-9][0-9]*)$/.exec(path)
-  const page = modules.find(item => item.path === path || (item.path === '/settings' && (path === settingsPath || path === '/settings/users' || path === '/settings/sources' || sourceID)) || (item.path === '/rules' && (sandboxID || ruleEditID || ruleVersion || path === '/rules/new')) || (item.path === '/datasets' && datasetID) || (item.path === '/tasks' && taskID) || (item.path === '/alerts' && alertID))
+  const settingsTab = sourceID ? '/settings/sources' : path === '/settings/users' ? '/settings' : path
+  const modulePath = settingsLinks.some(link => link.path === settingsTab) ? '/settings'
+    : sandboxID || ruleEditID || ruleVersion || path === '/rules/new' ? '/rules'
+    : datasetID ? '/datasets' : taskID ? '/tasks' : alertID ? '/alerts' : path
+  const page = modules.find(item => item.path === modulePath)
 
   useEffect(() => {
     const update = () => { setURL(window.location.pathname + window.location.search); setMenuOpen(false) }
@@ -67,50 +70,70 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
     setURL(target)
   }
 
+  const navigation = { onNavigate: navigate, go }
+  const props = { ...navigation, session, search }
+
+  function renderPage() {
+    if (path === '/') return <Overview {...props} />
+    if (taskID) return <TaskDetail key={taskID} id={taskID} {...props} />
+    if (alertID) return <AlertDetail key={alertID} id={alertID} {...props} />
+    if (path === '/tasks') return <TasksPanel {...props} />
+    if (path === '/alerts') return <AlertsPanel {...props} />
+    if (ruleVersion) return <RuleHistory key={ruleVersion[1]} id={ruleVersion[1]} version={ruleVersion[2]} search={search} {...navigation} />
+    if (sandboxID && !ruleEditID) return <SandboxDetail key={sandboxID} id={sandboxID} session={session} onNavigate={navigate} />
+    if (path === '/rules/new' || ruleEditID) return <RuleEditor key={path} id={ruleEditID} session={session} {...navigation} />
+    if (path === '/rules') return <RulesPanel {...props} />
+    if (datasetID) return <DatasetDetail key={datasetID} id={datasetID} search={search} {...navigation} />
+    if (path === '/datasets') return <DatasetsPanel {...props} />
+    if (sourceID) return <SourceDetail key={sourceID} id={sourceID} {...props} />
+    if (path === '/settings/sources') return <SourcesPanel session={session} {...navigation} />
+    if (path === settingsPath) return <NotificationsPanel {...props} />
+    if (page?.path === '/settings') return <UsersPanel session={session} />
+    if (path === '/audit') return <AuditPanel search={search} onSearch={value => go(value ? '/audit?' + value : '/audit')} />
+    return <p>请通过侧导航访问项目页面。</p>
+  }
+
   return (
-    <div className="app-shell">
-      <a className="skip-link" href="#main">跳到主要内容</a>
-      <header className="topbar">
-        <a className="brand" href="/" onClick={event => navigate(event, '/')}>NetSentinel</a>
-        <button className="menu-toggle" type="button" aria-expanded={menuOpen} aria-controls="navigation" onClick={() => setMenuOpen(value => !value)}>菜单</button>
-        <div className="account-controls">
-          <span className="account-name">{session.user.username} · {roleNames[session.user.role]}</span>
-          <button type="button" disabled={logoutPending} onClick={onLogout}>{logoutPending ? '正在退出…' : '退出登录'}</button>
+    <div className="app-shell" onKeyDown={event => {
+      if (event.key === 'Escape' && menuOpen) {
+        setMenuOpen(false)
+        menuButton.current?.focus()
+      }
+    }}>
+      <a className="skip-link" href="#main" onClick={() => setMenuOpen(false)}>跳到主要内容</a>
+      <header className="sidebar">
+        <div className="brand-row">
+          <a href="/" onClick={event => navigate(event, '/')}><Brand /></a>
+          <button className="menu-toggle" ref={menuButton} type="button" aria-expanded={menuOpen}
+            aria-controls="navigation" onClick={() => setMenuOpen(value => !value)}>
+            <Icon name={menuOpen ? 'close' : 'menu'} />菜单
+          </button>
+        </div>
+        <div id="navigation" className={menuOpen ? 'is-open' : undefined}>
+          <nav aria-label="主要导航">
+            {modules.map(item => <a key={item.path} href={item.path} aria-current={page === item ? 'page' : undefined}
+              onClick={event => navigate(event, item.path)}>
+              <Icon name={item.icon} size={21} />{item.label}
+            </a>)}
+          </nav>
+          <div className="account-controls">
+            <span className="avatar" aria-hidden="true">{session.user.username[0].toUpperCase()}</span>
+            <div><strong>{session.user.username}</strong><span>{roleNames[session.user.role]}</span></div>
+            <button type="button" disabled={logoutPending} onClick={onLogout} title="退出登录"
+              aria-label={logoutPending ? '正在退出…' : '退出登录'}><Icon name="logout" size={21} /></button>
+          </div>
         </div>
       </header>
-      <aside className={`sidebar ${menuOpen ? 'is-open' : ''}`}>
-        <nav id="navigation" aria-label="主要导航">
-          {modules.map(item => <a key={item.path} href={item.path} aria-current={page?.path === item.path ? 'page' : undefined} onClick={event => navigate(event, item.path)}>{item.label}</a>)}
-        </nav>
-      </aside>
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         <div className="content">
           {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
-          <h1 id="page-heading" tabIndex={-1}>{page?.label ?? '页面不存在'}</h1>
-          {path === '/' ? <>
-            <p className="page-description">查看待处置告警，核对日志源是否按计划采集。{session.user.role === 'auditor' && '当前为只读访问。'}</p>
-            <div className="overview-pair">
-              <RecentAlerts search={search} onNavigate={navigate} />
-              <RecentSources session={session} onNavigate={navigate} />
-            </div>
-            <DeliverySummary onNavigate={navigate} />
-            <MetricsPanel search={search} go={go} onNavigate={navigate} />
-            <div className="overview-pair">
-              <RecentDatasets onNavigate={navigate} />
-              <HealthPanel />
-            </div>
-          </> : taskID ? <TaskDetail key={taskID} id={taskID} session={session} onNavigate={navigate} go={go} /> : alertID ? <AlertDetail key={alertID} id={alertID} session={session} search={search} onNavigate={navigate} go={go} /> : path === '/tasks' ? <TasksPanel session={session} search={search} onNavigate={navigate} go={go} /> : path === '/alerts' ? <AlertsPanel session={session} search={search} onNavigate={navigate} go={go} /> : ruleVersion ? <RuleHistory key={ruleVersion[1]} id={ruleVersion[1]} version={ruleVersion[2]} search={search} onNavigate={navigate} go={go} /> :
-            sandboxID && !ruleEditID ? <SandboxDetail key={sandboxID} id={sandboxID} session={session} onNavigate={navigate} /> : path === '/rules/new' || ruleEditID ? <RuleEditor key={path} id={ruleEditID} session={session} onNavigate={navigate} go={go} /> :
-            path === '/rules' ? <RulesPanel session={session} search={search} onNavigate={navigate} go={go} /> : datasetID ? <DatasetDetail key={datasetID} id={datasetID} search={search} onNavigate={navigate} go={go} /> : path === '/datasets' ? <DatasetsPanel session={session} search={search} onNavigate={navigate} go={go} /> : sourceID ? <SourceDetail key={sourceID} session={session} id={sourceID} search={search} onNavigate={navigate} go={go} /> : path === '/settings/sources' ? <SourcesPanel session={session} onNavigate={navigate} go={go} /> : path === settingsPath ? <NotificationsPanel session={session} search={search} onNavigate={navigate} go={go} /> :
-            page?.path === '/settings' ? <><p><a href={settingsPath} onClick={event => navigate(event, settingsPath)}>飞书通知与投递记录</a></p><p><a href="/settings/sources" onClick={event => navigate(event, '/settings/sources')}>日志源与采集设置</a></p><UsersPanel session={session} /></> : path === '/audit' ? <AuditPanel search={search} onSearch={value => {
-            const target = `/audit${value ? `?${value}` : ''}`
-            window.history.pushState(null, '', target)
-            setURL(target)
-          }} /> : page ? <section className="module-state" aria-labelledby="module-heading">
-            <h2 id="module-heading">模块基础已建立</h2>
-            <p>{page.current}</p><p className="muted">{page.next}</p>
-            <a href="/" onClick={event => navigate(event, '/')}>返回工作台</a>
-          </section> : <p>请通过侧导航访问项目页面。</p>}
+          {path !== '/' && <h1 id="page-heading" tabIndex={-1}>{page?.label ?? '页面不存在'}</h1>}
+          {page?.path === '/settings' && <nav className="view-links" aria-label="设置分类">
+            {settingsLinks.map(item => <a key={item.path} href={item.path}
+              aria-current={settingsTab === item.path ? 'page' : undefined}
+              onClick={event => navigate(event, item.path)}>{item.label}</a>)}
+          </nav>}
+          {renderPage()}
         </div>
       </main>
     </div>
