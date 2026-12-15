@@ -43,13 +43,13 @@ export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavi
   const current = query.data ?? retained
   const params = new URLSearchParams(search)
   const returnTo = params.get('back') ?? '/alerts'
-  const back = /^\/alerts(?:\?[^#]*)?$/.test(returnTo) ? returnTo : '/alerts'
+  const back = /^\/(?:alerts)?(?:\?[^#]*)?$/.test(returnTo) ? returnTo : '/alerts'
   const evidenceParams = new URLSearchParams(params)
   evidenceParams.delete('back')
   const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`)
   const finding = current?.finding
   return <>
-    <p><a href={back} onClick={event => onNavigate(event, back)}>返回告警列表</a></p><QueryState {...query} retry={query.reload} />
+    <p><a href={back} onClick={event => onNavigate(event, back)}>{back.startsWith('/alerts') ? '返回告警列表' : '返回工作台'}</a></p><QueryState {...query} retry={query.reload} />
     {current && finding && <section className="panel" aria-labelledby="alert-detail-heading"><h2 id="alert-detail-heading">告警详情 · {alertStatus[current.status]}</h2><FindingSummary finding={finding} /><p>飞书通知仍在开发中。</p></section>}
     {current && <DispositionPanel alert={current} session={session} loading={query.loading || !!query.error} onRefresh={query.reload} />}
     <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} retry={evidence.reload} />
@@ -58,7 +58,25 @@ export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavi
   </>
 }
 
-export function RecentAlerts({ onNavigate }: Pick<DatasetNavigation, 'onNavigate'>) {
-  const query = useAPI<Page<Alert>>('/alerts?status=active&limit=5')
-  return <section className="panel" aria-labelledby="recent-alerts-heading"><div className="section-heading"><h2 id="recent-alerts-heading">最近待处置告警</h2><a href="/alerts" onClick={event => onNavigate(event, '/alerts')}>查看全部告警</a></div><QueryState {...query} retry={query.reload} />{query.data && (query.data.items.length ? <AlertTable alerts={query.data.items} onNavigate={onNavigate} /> : <p>暂无待处置告警，请同时检查输入和分析任务；无告警不代表无风险。</p>)}</section>
+export function RecentAlerts({ onNavigate, search }: Pick<DatasetNavigation, 'onNavigate'> & { search: string }) {
+  const path = '/alerts?status=active'
+  const query = useAPI<Page<Alert>>(path + '&limit=3', () => true)
+  return <section className="panel" aria-labelledby="recent-alerts-heading">
+    <div className="section-heading"><h2 id="recent-alerts-heading">待处置告警</h2><a href={path} onClick={event => onNavigate(event, path)}>查看全部</a></div>
+    <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    {query.data && (query.data.items.length === 0
+      ? <p className="overview-empty">暂无待处置告警。请同时核对来源与任务状态。</p>
+      : <ul className="recent-list">{query.data.items.map(alert => {
+        const url = `/alerts/${alert.id}?back=${encodeURIComponent(search ? '/?' + search : '/')}`
+        const { severity, rule_id, rule_version, group_values, trigger_time_us } = alert.finding
+        return <li key={alert.id}>
+          <div className="overview-row">
+            <a href={url} onClick={event => onNavigate(event, url)}>{rule_id} v{rule_version} · 查看证据</a>
+            <strong className={severity === 'high' || severity === 'critical' ? 'attention' : undefined}>{severity === 'critical' ? '严重' : severityNames[severity] + '危'}</strong>
+          </div>
+          <span>{group_values.map(String).join(' / ')} · {alert.assignee_username || '未认领'}</span>
+          <span>触发于 {formatTime(trigger_time_us)}</span>
+        </li>
+      })}</ul>)}
+  </section>
 }

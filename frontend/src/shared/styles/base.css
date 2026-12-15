@@ -73,6 +73,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 .muted { color: var(--muted); }
 .menu-toggle { display: none; }
 .skip-link { position: fixed; left: 16px; top: -80px; z-index: 10; padding: 8px 16px; background: var(--background); }
+.skip-link:not(:focus) { clip-path: inset(50%); }
 .skip-link:focus { top: 8px; }
 .account-name { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .sandbox-finding + .sandbox-finding { border-top: 1px solid var(--border); margin-top: 32px; padding-top: 24px; }
@@ -110,6 +111,27 @@ code { font-family: ui-monospace, Consolas, monospace; }
 .recent-list li { display: grid; gap: 4px; padding-block: 12px; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .recent-list li:last-child { border-bottom: 0; }
 .recent-list span { color: var(--muted); font-size: 14px; }
+.overview-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.overview-pair .section-heading { flex-wrap: wrap; }
+.overview-empty { color: var(--muted); margin: 16px 0 0; }
+.overview-row { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.overview-row a { font-weight: 600; }
+.attention { color: var(--danger); }
+.metric-values { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 16px; gap: 16px; border-radius: 6px; background: var(--surface); }
+.metric-values dt { font-size: 14px; color: var(--muted); }
+.metric-values dd { color: var(--text); font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.execution-status { padding: 16px 0; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.severity-list { display: flex; gap: 8px 24px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.rule-counts { margin: 8px 0; }
+.rule-counts > div { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.overview-metrics details p { margin-top: 8px; }
+.overview-metrics > p:last-child { margin: 16px 0 0; font-size: 14px; }
+button.secondary { background: var(--background); color: var(--accent); }
+button.secondary:hover { background: var(--accent-soft); }
+@media (max-width: 1040px) {
+  .overview-pair { grid-template-columns: minmax(0, 1fr); }
+  .metric-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 760px) {
   .topbar { height: 64px; padding-right: 16px; }
   .brand { width: auto; padding: 0 20px; font-size: 21px; }
@@ -118,6 +140,8 @@ code { font-family: ui-monospace, Consolas, monospace; }
   .account-controls { margin-left: auto; padding-left: 20px; flex-wrap: wrap; gap: 8px; }
   .account-name { max-width: 180px; }
   .filter-form .field { flex-basis: 100%; }
+  .metric-values { padding: 12px; gap: 12px; }
+  .metric-values dd { font-size: 19px; }
   .menu-toggle { display: block; padding: 6px 14px; }
   .sidebar { display: none; position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 12px 16px; }
   .sidebar.is-open { display: block; }

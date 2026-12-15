@@ -2,7 +2,7 @@
 
 第 14 周 · WP-04 / D04 · [任务 #111](https://github.com/Double-Cloth/NetSentinel/issues/111) · [概要设计](概要设计规约_v1.md) · 评审稿 · 2026-12-12
 
-本契约按 `main` 的 `c63a54b` 核对[路由分派](../../backend/internal/api/server.go)、服务类型及测试。表内列出可调用的方法与路径，响应栏描述 `data` 内部。产品发布版本、接口前缀和引擎语义版本分别维护。[规划稿第 6 节](../Planning/04_前后端与数据实现设计.md)中的补录预览、导入重试、独立错误列表和指标汇总接口尚未提供。读取补录诊断使用行列表的 `classification=error`。
+本契约按 `main` 的 `c63a54b` 核对[路由分派](../../backend/internal/api/server.go)、服务类型及测试。表内列出可调用的方法与路径，响应栏描述 `data` 内部。产品发布版本、接口前缀和引擎语义版本分别维护。[规划稿第 6 节](../Planning/04_前后端与数据实现设计.md)中的补录预览、导入重试和独立错误列表尚未提供。读取补录诊断使用行列表的 `classification=error`。
 
 ## 调用约定
 
@@ -55,7 +55,7 @@
 | --- | --- | --- |
 | `GET /api/v1/log-sources/options` | 管理 | 返回授权条目数组，每项仅含 `source_ref,label`，地址、路径及连接凭据由部署者管理 |
 | `POST /api/v1/log-sources` | 管理，需键 | `source_ref` 加来源配置，201 返回来源。同一授权条目重复绑定返回 409 `SOURCE_ALREADY_BOUND` |
-| `GET /api/v1/log-sources` | 全部 | 来源分页，按名称、ID 排序 |
+| `GET /api/v1/log-sources` | 全部 | 来源分页，默认按名称、ID 排序。`order=attention` 在分页前优先显示失败、积压、未采集、正常、已停用的来源，同组沿用默认排序 |
 | `GET /api/v1/log-sources/{id}` | 全部 | 返回单个来源及其断点 |
 | `PATCH /api/v1/log-sources/{id}` | 管理 | 提交 `row_version` 及完整来源配置，返回新版本的来源，保持原绑定。过期版本返回 409 `VERSION_CONFLICT` |
 | `POST /api/v1/log-sources/{id}/test` | 管理，需键 | `row_version`，202 返回 `attempt_id`，停用时也可测试。最多检查 256 KiB、100 行，不推进断点 |
@@ -63,7 +63,7 @@
 | `GET /api/v1/log-sources/{id}/attempts` | 全部 | 采集尝试分页，按创建时间倒序 |
 | `GET /api/v1/log-sources/{id}/attempts/{attempt_id}` | 全部 | 读取该来源下的尝试。仅管理员可在测试完成后 10 分钟内读取可选 `preview[]`，每项含 `line_no,status` 和可选 `code` |
 
-来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`health` 取 `disabled,failed,backlogged,uncollected,healthy`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。部署清单可逐源开启[受控交接](../ADR/013_受控日志轮转与跨代次回放.md)。交接声明无效或未获启用时返回 `SOURCE_GENERATION_INVALID`，前代、长度、锚点或历史代次冲突返回 `SOURCE_HANDOFF_MISMATCH`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
+来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`last_success_age_us` 是服务端查询时刻距上次采集成功的微秒数，无成功记录或时钟倒退时为 `null`。`health` 取 `disabled,failed,backlogged,uncollected,healthy`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。部署清单可逐源开启[受控交接](../ADR/013_受控日志轮转与跨代次回放.md)。交接声明无效或未获启用时返回 `SOURCE_GENERATION_INVALID`，前代、长度、锚点或历史代次冲突返回 `SOURCE_HANDOFF_MISMATCH`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
 
 ## 数据集与原始证据
 
@@ -118,6 +118,7 @@
 | --- | --- | --- |
 | `POST /api/v1/tasks` | 分析，需键 | `dataset_id` 指向 `ready` 数据集。可传 `rules` 数组，每项含 `rule_id,version`，202 返回任务 |
 | `GET /api/v1/tasks` | 全部 | 任务分页，按创建时间倒序，支持 `dataset_id,status` |
+| `GET /api/v1/metrics/summary` | 全部 | 按创建时间汇总数据集、解析错误行、正式告警及分析任务。可选 `from_us,to_us`，不接受分页参数。口径见[工作台指标](../Implementation/WP-16_工作台指标与来源状态.md) |
 | `GET /api/v1/tasks/{id}` | 全部 | 返回任务、冻结的输入和运行统计 |
 | `POST /api/v1/tasks/{id}/rerun` | 分析，需键 | 正文为 `{}`，仅对 `succeeded` 或 `failed` 的任务按原快照重跑，202 返回新任务 |
 | `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |

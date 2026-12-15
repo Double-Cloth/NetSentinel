@@ -2,7 +2,8 @@ import { SandboxDetail } from '../features/analysis/SandboxPanel'
 import { useEffect, useState, type MouseEvent } from 'react'
 import { RecentSources, SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
 import { HealthPanel } from '../features/overview/HealthPanel'
-import { modules, progress } from './modules'
+import { modules } from './modules'
+import { MetricsPanel } from '../features/overview/MetricsPanel'
 import { UsersPanel, roleNames } from '../features/users/UsersPanel'
 import { AuditPanel } from '../features/audit/AuditPanel'
 import type { Session } from '../shared/api/session'
@@ -84,20 +85,16 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
           {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
           <h1 id="page-heading" tabIndex={-1}>{page?.label ?? '页面不存在'}</h1>
           {path === '/' ? <>
-            <p className="page-description">授权日志定时拉取、异常告警与证据追溯</p>
-            <RecentAlerts onNavigate={navigate} />
-            <RecentSources onNavigate={navigate} />
-            <RecentDatasets onNavigate={navigate} />
-            <HealthPanel />
-            <section className="panel" aria-labelledby="progress-heading">
-              <h2 id="progress-heading">开发进度</h2>
-              <div className="table-scroll" role="region" aria-label="模块开发进度" tabIndex={0}>
-                <table><thead><tr><th scope="col">模块</th><th scope="col">当前能力</th><th scope="col">后续计划</th></tr></thead>
-                  <tbody>{progress.map(([name, current, next]) => <tr key={name}><th scope="row">{name}</th><td>{current}</td><td>{next}</td></tr>)}</tbody>
-                </table>
-              </div>
-            </section>
-            <p className="stage-note">基础框架阶段，业务流程按项目增量计划接入。</p>
+            <p className="page-description">查看待处置告警，核对日志源是否按计划采集。{session.user.role === 'auditor' && '当前为只读访问。'}</p>
+            <div className="overview-pair">
+              <RecentAlerts search={search} onNavigate={navigate} />
+              <RecentSources session={session} onNavigate={navigate} />
+            </div>
+            <MetricsPanel search={search} go={go} onNavigate={navigate} />
+            <div className="overview-pair">
+              <RecentDatasets onNavigate={navigate} />
+              <HealthPanel />
+            </div>
           </> : taskID ? <TaskDetail key={taskID} id={taskID} session={session} onNavigate={navigate} go={go} /> : alertID ? <AlertDetail key={alertID} id={alertID} session={session} search={search} onNavigate={navigate} go={go} /> : path === '/tasks' ? <TasksPanel session={session} search={search} onNavigate={navigate} go={go} /> : path === '/alerts' ? <AlertsPanel session={session} search={search} onNavigate={navigate} go={go} /> : ruleVersion ? <RuleHistory key={ruleVersion[1]} id={ruleVersion[1]} version={ruleVersion[2]} search={search} onNavigate={navigate} go={go} /> :
             sandboxID && !ruleEditID ? <SandboxDetail key={sandboxID} id={sandboxID} session={session} onNavigate={navigate} /> : path === '/rules/new' || ruleEditID ? <RuleEditor key={path} id={ruleEditID} session={session} onNavigate={navigate} go={go} /> :
             path === '/rules' ? <RulesPanel session={session} search={search} onNavigate={navigate} go={go} /> : datasetID ? <DatasetDetail key={datasetID} id={datasetID} search={search} onNavigate={navigate} go={go} /> : path === '/datasets' ? <DatasetsPanel session={session} search={search} onNavigate={navigate} go={go} /> : sourceID ? <SourceDetail key={sourceID} session={session} id={sourceID} search={search} onNavigate={navigate} go={go} /> : path === '/settings/sources' ? <SourcesPanel session={session} onNavigate={navigate} go={go} /> : page?.path === '/settings' ? <><p><a href="/settings/sources" onClick={event => navigate(event, '/settings/sources')}>日志源与采集设置</a></p><UsersPanel session={session} /></> : path === '/audit' ? <AuditPanel search={search} onSearch={value => {

@@ -50,6 +50,7 @@ type Source struct {
 	Version                    int64    `json:"row_version"`
 	Health                     string   `json:"health"`
 	LastSuccess                *int64   `json:"last_success_at_us"`
+	LastSuccessAge             *int64   `json:"last_success_age_us"`
 	NextAt                     *int64   `json:"next_collection_at_us"`
 	LastError                  *Failure `json:"last_error"`
 	NextOffset                 int64    `json:"next_offset"`
@@ -179,6 +180,10 @@ func scanSource(row scanner, now int64) (Source, error) {
 		return s, err
 	}
 	s.LastError = failure(s.code)
+	if s.LastSuccess != nil && now >= *s.LastSuccess {
+		age := now - *s.LastSuccess
+		s.LastSuccessAge = &age
+	}
 	switch {
 	case !s.Enabled:
 		s.Health = "disabled"
@@ -198,14 +203,23 @@ func (s *Service) Get(ctx context.Context, id string) (Source, error) {
 	return scanSource(s.db.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), s.now().UnixMicro())
 }
 
-func (s *Service) List(ctx context.Context, limit, offset int) (dataset.Page[Source], error) {
+func (s *Service) List(ctx context.Context, limit, offset int, attentionFirst bool) (dataset.Page[Source], error) {
 	page := dataset.Page[Source]{Items: []Source{}, Limit: limit, Offset: offset}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sourceColumns+` FROM log_sources ORDER BY name,id LIMIT ? OFFSET ?`, limit+1, offset)
+	now := s.now().UnixMicro()
+	order := "name,id"
+	var args []any
+	if attentionFirst {
+		// 在分页前选出失败或积压来源，避免异常来源被按名称截掉。
+		order = `CASE WHEN enabled=0 THEN 4 WHEN last_error<>'' THEN 0
+			WHEN backlogged=1 OR next_at+interval_seconds*1000000<? THEN 1
+			WHEN last_success_at IS NULL THEN 2 ELSE 3 END, name,id`
+		args = append(args, now)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sourceColumns+` FROM log_sources ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit+1, offset)...)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
-	now := s.now().UnixMicro()
 	for rows.Next() {
 		if len(page.Items) == limit {
 			page.HasMore = true
