@@ -56,6 +56,10 @@ export interface Alert {
   assignee_username: string
   finding: Finding
 }
+export type AlertSummary = Omit<Alert, 'finding'> & {
+  finding: Pick<Finding, 'rule_id' | 'rule_version' | 'severity' | 'group_values' | 'trigger_time_us'>
+}
+
 export interface AlertAction {
   id: string; alert_id: string; actor_id: string; actor_username: string; action: string
   from_status: string; to_status: string; from_assignee_id: string; to_assignee_id: string

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
+import { errorMessage, filterParams, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
 import type { Dataset } from '../datasets/types'
@@ -12,11 +12,11 @@ const pollTasks = (page: Page<Task>) => page.items.some(isActive)
 export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Task>>(`/tasks?${params}`, pollTasks)
+  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks })
   return <>
     <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
     <search><form key={search} className="filter-form" method="get" action="/tasks" aria-label="筛选任务" onSubmit={event => {
-      event.preventDefault(); const next = new URLSearchParams(); new FormData(event.currentTarget).forEach((value, key) => { if (value) next.set(key, String(value)) }); go(`/tasks?${next}`)
+      event.preventDefault(); const next = filterParams(event.currentTarget); go(`/tasks?${next}`)
     }}><div className="field"><label htmlFor="task-status">任务状态</label><select id="task-status" name="status" defaultValue={params.get('status') ?? ''}><option value="">全部状态</option>{Object.entries(taskStatus).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div><div className="field"><label htmlFor="task-dataset">数据集 ID</label><input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} /></div><button type="submit">筛选任务</button></form></search>
     <section className="panel" aria-labelledby="tasks-heading"><div className="section-heading"><h2 id="tasks-heading">任务列表</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新任务</button></div>
       <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
@@ -49,7 +49,7 @@ function CreateTask({ session, datasetID, go }: { session: Session; datasetID: s
 }
 
 export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & { id: string; session: Session }) {
-  const query = useAPI<Task>(`/tasks/${id}`, isActive, true, decodeRuleJSON)
+  const query = useAPI<Task>(`/tasks/${id}`, { pollWhen: isActive, decode: decodeRuleJSON })
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [key] = useState(() => crypto.randomUUID())
@@ -60,7 +60,7 @@ export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & 
   }
   const task = query.data
   const snapshots = task?.snapshot.rules ?? (task?.snapshot.rule ? [task.snapshot.rule] : [])
-  const sourceInput = useAPI<Dataset>('/datasets/' + (task?.dataset_id ?? ''), undefined, !!task?.dataset_id)
+  const sourceInput = useAPI<Dataset>('/datasets/' + (task?.dataset_id ?? ''), { enabled: !!task?.dataset_id })
   const sourceLink = sourceInput.data?.batch ? '/settings/sources/' + sourceInput.data.batch.source_id : undefined
   return <>
     <p><a href="/tasks" onClick={event => onNavigate(event, '/tasks')}>返回任务列表</a></p>

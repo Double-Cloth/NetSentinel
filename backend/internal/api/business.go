@@ -2,14 +2,18 @@ package api
 
 import (
 	"crypto/hmac"
-	"encoding/json"
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"errors"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 )
 
 func businessError(result *response, status int, code, message string) int {
@@ -38,59 +42,99 @@ func businessSession(r *http.Request, deps Dependencies, result *response, admin
 	}
 	if write {
 		origin := expectedOrigin(r, deps.PublicOrigin)
-		if origin == "" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin {
+		if !validOrigin(r, origin) {
 			return session, businessError(result, 403, "ORIGIN_DENIED", "请求来源不受信任")
 		}
-		if len(r.Header.Values("X-CSRF-Token")) != 1 || !hmac.Equal([]byte(session.CSRFToken), []byte(r.Header.Get("X-CSRF-Token"))) {
+		if !validCSRF(r, session.CSRFToken) {
 			return session, businessError(result, 403, "CSRF_INVALID", "会话验证失败，请刷新后重试")
 		}
 	}
 	return session, 0
 }
 
+func validOrigin(r *http.Request, origin string) bool {
+	return origin != "" && len(r.Header.Values("Origin")) == 1 && r.Header.Get("Origin") == origin
+}
+
+func validCSRF(r *http.Request, token string) bool {
+	return token != "" && len(r.Header.Values("X-CSRF-Token")) == 1 && hmac.Equal([]byte(token), []byte(r.Header.Get("X-CSRF-Token")))
+}
+
 func readJSON(w http.ResponseWriter, r *http.Request, input any) error {
+	raw, err := readJSONBody(w, r, 8192)
+	if err != nil {
+		return err
+	}
+	return decodeObject(raw, input)
+}
+
+func readJSONBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
 	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || kind != "application/json" {
-		return auth.ErrInput
+	if err != nil || kind != "application/json" || len(r.Header.Values("Content-Type")) != 1 {
+		return nil, auth.ErrInput
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(input); err != nil {
-		return auth.ErrInput
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		return nil, auth.ErrInput
 	}
-	if decoder.Decode(new(any)) != io.EOF {
+	return raw, nil
+}
+
+// 所有命令都要求一个 JSON 对象。拒绝 null、重复字段及不符合契约的字段名。
+func decodeObject(raw []byte, input any) error {
+	if jsontext.Value(raw).Kind() != '{' || json.Unmarshal(raw, input, json.RejectUnknownMembers(true)) != nil {
 		return auth.ErrInput
 	}
 	return nil
 }
 
-func pageQuery(r *http.Request, extras ...string) (int, int, error) {
-	allowed := map[string]bool{"limit": true, "offset": true}
-	for _, key := range extras {
-		allowed[key] = true
+type listQuery struct {
+	url.Values
+	limit, offset int
+	from, to      *int64
+}
+
+func pageQuery(r *http.Request) (int, int, error) {
+	q, err := parseList(r, 25)
+	return q.limit, q.offset, err
+}
+
+// 使用 ParseQuery 显式处理非法转义，避免忽略损坏的筛选条件而返回更大的结果集。
+func parseList(r *http.Request, defaultLimit int, extras ...string) (listQuery, error) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return listQuery{}, auth.ErrInput
 	}
-	for key, values := range r.URL.Query() {
-		if !allowed[key] || len(values) != 1 {
-			return 0, 0, auth.ErrInput
+	q := listQuery{Values: values, limit: defaultLimit}
+	for key, entries := range values {
+		if len(entries) != 1 {
+			return listQuery{}, auth.ErrInput
 		}
-	}
-	limit, offset := 25, 0
-	var err error
-	if values, ok := r.URL.Query()["limit"]; ok {
-		limit, err = strconv.Atoi(values[0])
+		switch key {
+		case "limit":
+			q.limit, err = strconv.Atoi(entries[0])
+		case "offset":
+			q.offset, err = strconv.Atoi(entries[0])
+		default:
+			if !slices.Contains(extras, key) {
+				return listQuery{}, auth.ErrInput
+			}
+			if key == "from_us" || key == "to_us" {
+				var n int64
+				n, err = strconv.ParseInt(entries[0], 10, 64)
+				if key == "from_us" {
+					q.from = &n
+				} else {
+					q.to = &n
+				}
+			}
+		}
 		if err != nil {
-			return 0, 0, auth.ErrInput
+			return listQuery{}, auth.ErrInput
 		}
 	}
-	if values, ok := r.URL.Query()["offset"]; ok {
-		offset, err = strconv.Atoi(values[0])
-		if err != nil {
-			return 0, 0, auth.ErrInput
-		}
+	if !pagination.Valid(q.limit, q.offset) || (q.from != nil && q.to != nil && *q.from > *q.to) {
+		return listQuery{}, auth.ErrInput
 	}
-	if limit < 1 || limit > 100 || offset < 0 || offset > 1000000 {
-		return 0, 0, auth.ErrInput
-	}
-	return limit, offset, nil
+	return q, nil
 }

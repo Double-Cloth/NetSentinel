@@ -91,27 +91,11 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 			return stats, fail("ENGINE_CONFIG_INVALID", "initializing", fmt.Errorf("配额必须为正整数"))
 		}
 	}
-	ordered := append([]rule.CompiledRule(nil), rules...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Config().RuleID < ordered[j].Config().RuleID })
-	executions := make([]execution, 0, len(ordered))
-	for _, compiled := range ordered {
-		config := compiled.Config()
-		if (config.Type != "count" && config.Type != "distinct" && config.Type != "sequence") || stats.Rules[config.RuleID] != nil {
-			return stats, fail("ENGINE_CONFIG_INVALID", "initializing", fmt.Errorf("规则无效或 ID 重复"))
-		}
-		ruleStats := &RuleStats{}
-		stats.Rules[config.RuleID] = ruleStats
-		var state statefulDetector
-		switch config.Type {
-		case "count":
-			state = detector.NewCount(config)
-		case "distinct":
-			state = detector.NewDistinct(config)
-		case "sequence":
-			state = detector.NewSequence(compiled)
-		}
-		executions = append(executions, execution{compiled: compiled, config: config, detector: state, stats: ruleStats})
+	executions, err := prepare(rules, stats.Rules)
+	if err != nil {
+		return stats, fail("ENGINE_CONFIG_INVALID", "initializing", err)
 	}
+	var usage windowUsage
 	seen := map[string]bool{}
 	seenBytes := 0
 	var previous event.Event
@@ -142,43 +126,20 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 		seenBytes += len(e.ID)
 		previous = e
 		stats.InputEvents++
-		for _, run := range executions {
+		for i := range executions {
+			run := &executions[i]
 			if run.config.Source != e.Source {
 				continue
 			}
 			run.stats.EvaluatedEvents++
-			if !run.compiled.Match(e) && !run.compiled.MatchFinish(e) {
-				continue
-			}
-			run.stats.MatchedEvents++
-			values := make([]any, 0, len(run.config.GroupBy))
-			for _, field := range run.config.GroupBy {
-				value, ok := e.Field(field)
-				if !ok || value == "" {
-					break
-				}
-				values = append(values, value)
-			}
-			if len(values) != len(run.config.GroupBy) {
-				run.stats.SkippedMissingGroup++
-				continue
-			}
-			if run.config.Type == "distinct" {
-				value, ok := e.Field(run.config.DistinctField)
-				if !ok || value == "" {
-					run.stats.SkippedMissingDistinct++
-					continue
-				}
-			}
-			key, err := rule.CanonicalJSON(values)
-			if err != nil {
-				return stats, err
-			}
-			result, err := run.detector.Push(ctx, e, string(key), values)
+			result, changed, err := run.detect(ctx, e, &usage)
 			if err != nil {
 				return stats, fail("ENGINE_DETECTION_FAILED", "detecting", err)
 			}
-			if err := checkBudget(executions, options, e.TimeUS, seenBytes, &stats); err != nil {
+			if !changed {
+				continue
+			}
+			if err := usage.check(executions, options, e.TimeUS, seenBytes, &stats); err != nil {
 				return stats, err
 			}
 			if result == nil {
@@ -197,34 +158,98 @@ func Run(ctx context.Context, input EventIterator, rules []rule.CompiledRule, op
 			stats.EvidenceRefs += len(result.Evidence)
 			run.stats.Findings++
 		}
-		if err := checkBudget(executions, options, e.TimeUS, seenBytes, &stats); err != nil {
+		if err := usage.check(executions, options, e.TimeUS, seenBytes, &stats); err != nil {
 			return stats, err
 		}
 	}
 }
 
-func checkBudget(runs []execution, options RunOptions, now int64, seenBytes int, stats *RunStats) error {
-	groups, refs, bytes := 0, 0, seenBytes
-	for _, run := range runs {
-		g, r, b := run.detector.State()
-		groups += g
-		refs += r
-		bytes += b
+func prepare(rules []rule.CompiledRule, stats map[string]*RuleStats) ([]execution, error) {
+	runs := make([]execution, 0, len(rules))
+	for _, compiled := range rules {
+		config := compiled.Config()
+		if stats[config.RuleID] != nil {
+			return nil, fmt.Errorf("规则 ID 重复")
+		}
+		var state statefulDetector
+		switch config.Type {
+		case "count":
+			state = detector.NewCount(config)
+		case "distinct":
+			state = detector.NewDistinct(config)
+		case "sequence":
+			state = detector.NewSequence(compiled)
+		default:
+			return nil, fmt.Errorf("规则无效")
+		}
+		stats[config.RuleID] = &RuleStats{}
+		runs = append(runs, execution{compiled: compiled, config: config, detector: state, stats: stats[config.RuleID]})
 	}
-	if groups > options.MaxGroups || refs > options.MaxBufferedRefs || bytes > options.MaxStateBytes {
-		groups, refs, bytes = 0, 0, seenBytes
-		for _, run := range runs {
-			run.detector.Prune(now)
-			g, r, b := run.detector.State()
-			groups += g
-			refs += r
-			bytes += b
+	sort.Slice(runs, func(i, j int) bool { return runs[i].config.RuleID < runs[j].config.RuleID })
+	return runs, nil
+}
+
+// 只在可能改变窗口时构造规范分组键。无起点的 finish 仍计入匹配统计。
+func (run *execution) detect(ctx context.Context, e event.Event, usage *windowUsage) (*finding.Finding, bool, error) {
+	finish := run.compiled.MatchFinish(e)
+	if !finish && !run.compiled.Match(e) {
+		return nil, false, nil
+	}
+	run.stats.MatchedEvents++
+	groups, refs, size := run.detector.State()
+	if finish && groups == 0 {
+		return nil, false, nil
+	}
+	values := make([]any, 0, len(run.config.GroupBy))
+	for _, field := range run.config.GroupBy {
+		value, ok := e.Field(field)
+		if !ok || value == "" {
+			run.stats.SkippedMissingGroup++
+			return nil, false, nil
+		}
+		values = append(values, value)
+	}
+	if run.config.Type == "distinct" {
+		if value, ok := e.Field(run.config.DistinctField); !ok || value == "" {
+			run.stats.SkippedMissingDistinct++
+			return nil, false, nil
 		}
 	}
-	if groups > options.MaxGroups || refs > options.MaxBufferedRefs || bytes > options.MaxStateBytes {
-		return &Error{Code: "ENGINE_RESOURCE_LIMIT", Phase: "detecting", Cause: fmt.Errorf("窗口状态超限")}
+	key, err := rule.CanonicalJSON(values)
+	if err != nil {
+		return nil, false, err
 	}
-	stats.PeakGroups = max(stats.PeakGroups, groups)
-	stats.PeakBufferedRefs = max(stats.PeakBufferedRefs, refs)
+	result, err := run.detector.Push(ctx, e, string(key), values)
+	g, r, b := run.detector.State()
+	usage.groups += g - groups
+	usage.refs += r - refs
+	usage.bytes += b - size
+	return result, true, err
+}
+
+// 每次 Push 只更新当前规则的增量，触及上限才回收并重新汇总全部窗口。
+type windowUsage struct{ groups, refs, bytes int }
+
+func (u windowUsage) exceeds(o RunOptions, seenBytes int) bool {
+	return u.groups > o.MaxGroups || u.refs > o.MaxBufferedRefs || u.bytes+seenBytes > o.MaxStateBytes
+}
+
+func (u *windowUsage) check(runs []execution, options RunOptions, now int64, seenBytes int, stats *RunStats) error {
+	if u.exceeds(options, seenBytes) {
+		*u = windowUsage{}
+		for i := range runs {
+			state := runs[i].detector
+			state.Prune(now)
+			g, r, b := state.State()
+			u.groups += g
+			u.refs += r
+			u.bytes += b
+		}
+		if u.exceeds(options, seenBytes) {
+			return &Error{Code: "ENGINE_RESOURCE_LIMIT", Phase: "detecting", Cause: fmt.Errorf("窗口状态超限")}
+		}
+	}
+	stats.PeakGroups = max(stats.PeakGroups, u.groups)
+	stats.PeakBufferedRefs = max(stats.PeakBufferedRefs, u.refs)
 	return nil
 }

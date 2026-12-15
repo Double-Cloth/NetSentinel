@@ -173,7 +173,7 @@ p.error-message:not(:empty) { margin-block: 14px; }
 .severity[data-level="medium"] { background: #fff0ca; color: #8c5300; }
 .severity[data-level="low"] { background: var(--accent-soft); color: var(--accent); }
 
-.table-scroll { overflow-x: auto; border-radius: 8px; margin-top: 16px; }
+.table-scroll { overflow-x: auto; overscroll-behavior-inline: contain; border-radius: 8px; margin-top: 16px; }
 .data-table { width: 100%; border-collapse: collapse; text-align: left; min-width: 660px; }
 .data-table:has(th:nth-child(5)) { min-width: 820px; }
 .data-table th, .data-table td { padding: 14px; max-width: 340px; }
@@ -238,6 +238,16 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .filter-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
   .filter-fields { grid-template-columns: 1fr; }
   .narrow-evidence { display: block; }
+  .table-scroll:focus-visible { outline-offset: 2px; }
+  .table-scroll:has(.narrow-evidence) {
+    /* 滚动时显示边缘阴影，提示还有可以横向查看的列。 */
+    background:
+      linear-gradient(to right, var(--surface) 40%, transparent) left / 32px 100% local,
+      linear-gradient(to left, var(--surface) 40%, transparent) right / 32px 100% local,
+      linear-gradient(to right, rgb(18 28 38 / 10%), transparent) left / 12px 100% scroll,
+      linear-gradient(to left, rgb(18 28 38 / 10%), transparent) right / 12px 100% scroll;
+    background-repeat: no-repeat;
+  }
   .wide-evidence { display: none; }
   .finding-info div { grid-template-columns: 1fr; }
   .filter-form, .actions { gap: 10px 8px; }

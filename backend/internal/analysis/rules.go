@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
 )
@@ -123,8 +123,11 @@ func (s *Service) Version(ctx context.Context, id string, version int) (Publishe
 	return scanPublished(s.db.QueryRowContext(ctx, publishedSelect+" WHERE v.rule_id=? AND v.version=?", id, version))
 }
 
-func (s *Service) Versions(ctx context.Context, id string, limit, offset int) (auth.Page[PublishedRule], error) {
-	page := auth.Page[PublishedRule]{Items: []PublishedRule{}, Limit: limit, Offset: offset}
+func (s *Service) Versions(ctx context.Context, id string, limit, offset int) (pagination.Page[PublishedRule], error) {
+	page := pagination.New[PublishedRule](limit, offset)
+	if !pagination.Valid(limit, offset) {
+		return page, ErrInput
+	}
 	var exists bool
 	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM rule_states WHERE rule_id=?)`, id).Scan(&exists); err != nil {
 		return page, err

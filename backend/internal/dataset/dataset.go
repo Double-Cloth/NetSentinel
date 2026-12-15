@@ -212,7 +212,7 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 		if err := tx.QueryRowContext(ctx, `SELECT storage_name, raw_hash, byte_size FROM source_files WHERE dataset_id = ?`, d.ID).Scan(&oldName, &oldHash, &oldSize); err != nil {
 			return ImportResult{}, err
 		}
-		if _, err := s.readRaw(oldName, oldHash, oldSize); err != nil {
+		if _, err := s.verifyRaw(ctx, oldName, oldHash, oldSize, 0, 0); err != nil {
 			return ImportResult{}, err
 		}
 	} else {
@@ -309,8 +309,10 @@ func syncDirectory(path string) error {
 	return dir.Sync()
 }
 
-func (s *Service) readRaw(name, digest string, size int64) ([]byte, error) {
-	if filepath.Base(name) != name || name == "." || size < 0 || size > MaxBytes {
+// verifyRaw 流式校验完整对象，同时截取同一遍读到的字节。重复补录只需校验，传入零长度。
+func (s *Service) verifyRaw(ctx context.Context, name, digest string, size, offset, length int64) ([]byte, error) {
+	if !rawObjectName.MatchString(name) || size < 0 || size > MaxBytes ||
+		offset < 0 || offset > size || length < 0 || length > parser.MaxLineBytes || length > size-offset {
 		return nil, ErrIntegrity
 	}
 	path := filepath.Join(s.directory, name)
@@ -323,11 +325,34 @@ func (s *Service) readRaw(name, digest string, size int64) ([]byte, error) {
 		return nil, ErrIntegrity
 	}
 	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, MaxBytes+1))
-	if err != nil || int64(len(raw)) != size || hash(raw) != digest {
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
 		return nil, ErrIntegrity
 	}
-	return raw, nil
+	h := sha256.New()
+	part := make([]byte, length)
+	buffer := make([]byte, min(size, 64*1024))
+	for pos := int64(0); pos < size; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		chunk := buffer[:min(int64(len(buffer)), size-pos)]
+		if _, err := io.ReadFull(file, chunk); err != nil {
+			return nil, ErrIntegrity
+		}
+		h.Write(chunk)
+		end := pos + int64(len(chunk))
+		left, right := max(pos, offset), min(end, offset+length)
+		if left < right {
+			copy(part[left-offset:], chunk[left-pos:right-pos])
+		}
+		pos = end
+	}
+	var extra [1]byte
+	if n, err := file.Read(extra[:]); n != 0 || err != io.EOF || hex.EncodeToString(h.Sum(nil)) != digest {
+		return nil, ErrIntegrity
+	}
+	return part, nil
 }
 
 var rawObjectName = regexp.MustCompile("^[A-Z2-7]{26}[.]raw$")

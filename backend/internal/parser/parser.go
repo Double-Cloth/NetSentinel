@@ -23,6 +23,8 @@ import (
 
 const Version = "1.0.0"
 
+const MaxLineBytes = 64 * 1024
+
 type Config struct {
 	Format, DatasetID, FileID, SourceHost string
 	Year                                  int
@@ -59,7 +61,7 @@ func Parse(ctx context.Context, input io.Reader, cfg Config) (Result, error) {
 		cfg.MaxBytes = 4 * 1024 * 1024
 	}
 	if cfg.MaxLineBytes == 0 {
-		cfg.MaxLineBytes = 64 * 1024
+		cfg.MaxLineBytes = MaxLineBytes
 	}
 	if cfg.FirstLine == 0 {
 		cfg.FirstLine = 1
@@ -193,7 +195,7 @@ func validate(cfg Config) (*time.Location, error) {
 	if cfg.MaxBytes < 1 || cfg.MaxBytes > 100*1024*1024 {
 		return fail("/max_bytes")
 	}
-	if cfg.MaxLineBytes < 1 || cfg.MaxLineBytes > 64*1024 {
+	if cfg.MaxLineBytes < 1 || cfg.MaxLineBytes > MaxLineBytes {
 		return fail("/max_line_bytes")
 	}
 	if cfg.MaxLines < 1 || cfg.MaxLines > 1000000 {

@@ -26,7 +26,9 @@ interface AppProps {
 
 export function App({ session, logoutPending, logoutError, onLogout }: AppProps) {
   const [url, setURL] = useState(window.location.pathname + window.location.search)
-  const [path, search = ''] = url.split('?')
+  const separator = url.indexOf('?')
+  const path = separator === -1 ? url : url.slice(0, separator)
+  const search = separator === -1 ? '' : url.slice(separator + 1)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuButton = useRef<HTMLButtonElement>(null)
   const datasetID = /^\/datasets\/([^/]+)$/.exec(path)?.[1]

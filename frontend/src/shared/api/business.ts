@@ -1,44 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ApiError } from './client'
+import { ApiError, send, type JSONDecoder } from './client'
+export { sessionCheck, sessionExpired } from './client'
 
 export interface Page<T> { items: T[]; limit: number; offset: number; has_more: boolean }
 
-export const sessionExpired = 'netsentinel:session-expired'
-export const sessionCheck = 'netsentinel:session-check'
-
-type JSONDecoder = (source: string) => unknown
-const requestTimeoutMS = 30_000
-
 export async function requestAPI<T>(path: string, options: RequestInit = {}, csrf?: string, decode?: JSONDecoder): Promise<T> {
   const headers = new Headers(options.headers)
-  headers.set('Accept', 'application/json')
   if (csrf) headers.set('X-CSRF-Token', csrf)
-  const deadline = AbortSignal.timeout(requestTimeoutMS)
-  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
-  function throwIfAborted() {
-    if (!signal.aborted) return
-    if (deadline.aborted && signal.reason === deadline.reason) {
-      throw new ApiError('请求超时，请重试。已填写内容仍保留。', 0)
-    }
-    throw signal.reason
-  }
-  let response: Response
-  try {
-    response = await fetch(`/api/v1${path}`, { ...options, headers, credentials: 'same-origin', signal })
-  } catch {
-    throwIfAborted()
-    throw new ApiError('无法连接服务，请重试。已填写内容仍保留。', 0)
-  }
-  if (response.status === 401) window.dispatchEvent(new Event(sessionExpired))
-  const payload = decode && response.ok ? response.text().then(decode) : response.json()
-  const body = await payload.catch((failure: unknown) => {
-    throwIfAborted()
-    if (failure instanceof ApiError) throw failure
-    return null
-  }) as { data?: T; error?: { message?: string; details?: { path: string; message: string }[] }; request_id?: string } | null
-  if (!response.ok) throw new ApiError(body?.error?.message ?? '请求失败，请重试。', response.status, body?.request_id, body?.error?.details)
-  if (!body || body.data === undefined || body.data === null) throw new ApiError('服务响应格式无效，请重试。', response.status, body?.request_id)
-  return body.data
+  const { data } = await send<T>(path, { ...options, headers }, 'business', decode)
+  if (data === undefined) throw new ApiError('服务响应格式无效，请重试。', 204)
+  return data
 }
 
 export function jsonRequest(method: string, data: unknown): RequestInit {
@@ -50,7 +21,16 @@ export function errorMessage(error: unknown): string {
   return '请求失败，请重试。'
 }
 
-export function useAPI<T>(path: string, pollWhen?: (data: T) => boolean, enabled = true, decode?: JSONDecoder) {
+interface QueryOptions<T> {
+  pollWhen?: (data: T) => boolean
+  enabled?: boolean
+  decode?: JSONDecoder
+  view?: 'summary'
+}
+
+export function useAPI<T>(resource: string, { pollWhen, enabled = true, decode, view }: QueryOptions<T> = {}) {
+  // 表示形式参与请求身份，不写入用户筛选条件或返回地址。
+  const path = view ? resource + (resource.includes('?') ? '&' : '?') + 'view=' + view : resource
   const [revision, setRevision] = useState(0)
   const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; signal?: AbortSignal }>({ path, revision })
   useEffect(() => {
@@ -62,7 +42,7 @@ export function useAPI<T>(path: string, pollWhen?: (data: T) => boolean, enabled
     )
     return () => controller.abort()
   }, [path, revision, enabled, decode])
-  const current = state.path === path && state.revision === revision
+  const current = state.path === path && state.revision === revision && !state.signal?.aborted
   const shouldPoll = enabled && current && state.data !== undefined && !!pollWhen?.(state.data)
   useEffect(() => {
     if (!shouldPoll || state.signal?.aborted) return
@@ -78,8 +58,13 @@ export function useAPI<T>(path: string, pollWhen?: (data: T) => boolean, enabled
       document.removeEventListener('visibilitychange', schedule)
     }
   }, [shouldPoll, state.signal, decode])
-  return { data: state.path === path && (current || pollWhen) ? state.data : undefined, error: current ? state.error : undefined,
-    loading: !current || (!state.data && !state.error), reload: () => setRevision(value => value + 1) }
+  const refreshing = pollWhen && revision !== state.revision
+  return {
+    data: enabled && state.path === path && (current || refreshing) ? state.data : undefined,
+    error: enabled && current ? state.error : undefined,
+    loading: enabled && (!current || (state.data === undefined && !state.error)),
+    reload: () => setRevision(value => value + 1),
+  }
 }
 
 export function formatTime(us: number | { readonly rawJSON: string }) {
@@ -96,7 +81,7 @@ export function formatTime(us: number | { readonly rawJSON: string }) {
 
 export function datetimeValue(us: string | null) {
   if (!us || !Number.isFinite(Number(us))) return ''
-  const date = new Date(Number(us) / 1000)
+  const date = new Date(Math.floor(Number(us) / 1000))
   return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 19)
 }
 

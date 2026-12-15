@@ -15,7 +15,7 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
-func notificationFixture(t *testing.T) (*Service, *repository.Store) {
+func notificationFixture(t testing.TB) (*Service, *repository.Store) {
 	t.Helper()
 	store, err := repository.Open(t.Context(), filepath.Join(t.TempDir(), "notify.db"))
 	if err != nil {
@@ -36,7 +36,7 @@ func notificationFixture(t *testing.T) (*Service, *repository.Store) {
 	return s, store
 }
 
-func updateConfig(t *testing.T, s *Service, revision int64, enabled bool, hook, secret string) Config {
+func updateConfig(t testing.TB, s *Service, revision int64, enabled bool, hook, secret string) Config {
 	t.Helper()
 	cfg, err := s.UpdateConfig(t.Context(), "admin", "synthetic", ConfigUpdate{Revision: &revision, Enabled: &enabled, Webhook: hook, Secret: secret})
 	if err != nil || cfg.Revision != revision+1 {
@@ -215,5 +215,24 @@ func TestLeaseRecoveryFencesOldCompletion(t *testing.T) {
 	if err := store.DB.QueryRow(`SELECT d.status,a.error_code FROM notification_deliveries d JOIN notification_attempts a ON d.id=a.delivery_id WHERE d.id=? AND a.attempt_no=1`, id).
 		Scan(&status, &code); err != nil || status != Sent || code != "LEASE_EXPIRED" {
 		t.Fatal(status, code, err)
+	}
+}
+
+// 大量测试投递不关联告警，查看没有投递记录的告警也应走 alert_id 索引。
+func BenchmarkDeliveriesByAlert(b *testing.B) {
+	s, store := notificationFixture(b)
+	updateConfig(b, s, 0, true, syntheticWebhook, "")
+	_, err := store.DB.Exec(`WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<10000)
+        INSERT INTO notification_deliveries(id,config_revision,message,status,created_at,updated_at)
+        SELECT printf('fixture-%d',n),1,'synthetic','sent',n,n FROM ids`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		page, err := s.Deliveries(b.Context(), "", "no-delivery", 25, 0)
+		if err != nil || len(page.Items) != 0 || page.HasMore {
+			b.Fatal(page, err)
+		}
 	}
 }

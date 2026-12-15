@@ -1,8 +1,6 @@
 package api
 
 import (
-	"crypto/hmac"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,60 +8,30 @@ import (
 	"strings"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
-	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
 )
 
 func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
-	fail := func(status int, code, message string) int {
-		result.Data = nil
-		result.Error = &APIError{Code: code, Message: message}
-		return status
-	}
-	if deps.Auth == nil {
-		return fail(503, "AUTH_UNAVAILABLE", "认证服务暂不可用")
-	}
-	var token string
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		token = cookie.Value
-	}
-	session, err := deps.Auth.Current(r.Context(), token)
-	if errors.Is(err, auth.ErrSession) {
-		return fail(401, "AUTH_REQUIRED", "请先登录")
-	}
-	if err != nil {
-		return fail(503, "AUTH_UNAVAILABLE", "认证服务暂不可用")
-	}
-	if !session.User.Role.Valid() {
-		return fail(403, "PERMISSION_DENIED", "当前角色无权查询数据集")
-	}
 	collection := r.URL.Path == "/api/v1/datasets"
 	upload := collection && r.Method == http.MethodPost
+	session, status := businessSession(r, deps, result, upload, upload)
+	if status != 0 {
+		return status
+	}
+	var err error
 	if !upload && r.Method != http.MethodGet {
 		allow := "GET"
 		if collection {
 			allow = "GET, POST"
 		}
 		w.Header().Set("Allow", allow)
-		return fail(405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
-	}
-	if upload {
-		if session.User.Role != auth.Admin {
-			return fail(403, "PERMISSION_DENIED", "仅管理员可补录文件")
-		}
-		origin := expectedOrigin(r, deps.PublicOrigin)
-		if origin == "" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin {
-			return fail(403, "ORIGIN_DENIED", "请求来源不受信任")
-		}
-		if len(r.Header.Values("X-CSRF-Token")) != 1 || !hmac.Equal([]byte(session.CSRFToken), []byte(r.Header.Get("X-CSRF-Token"))) {
-			return fail(403, "CSRF_INVALID", "会话验证失败，请刷新后重试")
-		}
+		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
 	}
 	if deps.Datasets == nil {
-		return fail(503, "DATASETS_UNAVAILABLE", "数据集服务暂不可用")
+		return businessError(result, 503, "DATASETS_UNAVAILABLE", "数据集服务暂不可用")
 	}
-	status := http.StatusOK
+	status = http.StatusOK
 	if upload {
 		var input dataset.Input
 		var raw []byte
@@ -112,30 +80,30 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	var maxError *http.MaxBytesError
 	switch {
 	case errors.Is(err, dataset.ErrNotFound):
-		return fail(404, "NOT_FOUND", err.Error())
+		return businessError(result, 404, "NOT_FOUND", err.Error())
 	case errors.Is(err, dataset.ErrPermission):
-		return fail(403, "PERMISSION_DENIED", err.Error())
+		return businessError(result, 403, "PERMISSION_DENIED", err.Error())
 	case errors.Is(err, dataset.ErrFilter):
-		return fail(422, "INPUT_INVALID", err.Error())
+		return businessError(result, 422, "INPUT_INVALID", err.Error())
 	case errors.Is(err, dataset.ErrIntegrity):
-		return fail(409, "RAW_INTEGRITY_FAILED", err.Error())
+		return businessError(result, 409, "RAW_INTEGRITY_FAILED", err.Error())
 	case errors.Is(err, dataset.ErrBusy):
 		w.Header().Set("Retry-After", "5")
-		return fail(429, "IMPORT_BUSY", err.Error())
+		return businessError(result, 429, "IMPORT_BUSY", err.Error())
 	case errors.Is(err, analysis.ErrQueueFull):
 		w.Header().Set("Retry-After", "5")
-		return fail(429, "ANALYSIS_QUEUE_FULL", "分析队列已满，本次补录未发布，请稍后重试")
+		return businessError(result, 429, "ANALYSIS_QUEUE_FULL", "分析队列已满，本次补录未发布，请稍后重试")
 	case errors.Is(err, analysis.ErrRuleLimit):
-		return fail(422, "RULE_LIMIT_EXCEEDED", err.Error()+"，请管理员调整此来源启用的规则后重试")
+		return businessError(result, 422, "RULE_LIMIT_EXCEEDED", err.Error()+"，请管理员调整此来源启用的规则后重试")
 	case errors.Is(err, analysis.ErrEngineVersion):
-		return fail(409, "ENGINE_VERSION_UNAVAILABLE", err.Error())
+		return businessError(result, 409, "ENGINE_VERSION_UNAVAILABLE", err.Error())
 	case errors.As(err, &maxError):
-		return fail(413, "INPUT_LIMIT_EXCEEDED", "文件超过 4 MiB 或请求过大")
+		return businessError(result, 413, "INPUT_LIMIT_EXCEEDED", "文件超过 4 MiB 或请求过大")
 	case errors.As(err, &parseError):
-		return fail(422, parseError.Code, "文件或解析配置无效："+parseError.Pointer)
+		return businessError(result, 422, parseError.Code, "文件或解析配置无效："+parseError.Pointer)
 	default:
 		deps.Logger.Error("数据集操作失败", "request_id", result.RequestID, "error", err)
-		return fail(500, "DATASETS_UNAVAILABLE", "数据集请求失败，请稍后重试")
+		return businessError(result, 500, "DATASETS_UNAVAILABLE", "数据集请求失败，请稍后重试")
 	}
 }
 
@@ -178,9 +146,7 @@ func readUpload(w http.ResponseWriter, r *http.Request) (dataset.Input, []byte, 
 		if name == "file" {
 			raw = body
 		} else {
-			decoder := json.NewDecoder(strings.NewReader(string(body)))
-			decoder.DisallowUnknownFields()
-			if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+			if decodeObject(body, &input) != nil {
 				return input, nil, dataset.ErrFilter
 			}
 		}
@@ -200,50 +166,20 @@ func uploadError(err error) error {
 }
 
 func datasetFilter(r *http.Request) (dataset.Filter, error) {
-	f := dataset.Filter{Limit: 50}
-	allowed := map[string]bool{}
-	if r.URL.Path == "/api/v1/datasets" {
-		allowed = map[string]bool{"limit": true, "offset": true, "source": true, "log_source_id": true}
-	} else if strings.HasSuffix(r.URL.Path, "/events") {
-		allowed = map[string]bool{"limit": true, "offset": true, "source": true, "src_ip": true, "username": true, "from_us": true, "to_us": true}
-	} else if strings.HasSuffix(r.URL.Path, "/lines") {
-		allowed = map[string]bool{"limit": true, "offset": true, "classification": true}
+	var allowed []string
+	switch {
+	case r.URL.Path == "/api/v1/datasets":
+		allowed = []string{"source", "log_source_id"}
+	case strings.HasSuffix(r.URL.Path, "/events"):
+		allowed = []string{"source", "src_ip", "username", "from_us", "to_us"}
+	case strings.HasSuffix(r.URL.Path, "/lines"):
+		allowed = []string{"classification"}
+	case r.URL.RawQuery != "":
+		return dataset.Filter{}, dataset.ErrFilter
 	}
-	for key, values := range r.URL.Query() {
-		if len(values) != 1 || !allowed[key] {
-			return f, dataset.ErrFilter
-		}
-		value := values[0]
-		var err error
-		switch key {
-		case "limit":
-			f.Limit, err = strconv.Atoi(value)
-		case "offset":
-			f.Offset, err = strconv.Atoi(value)
-		case "source":
-			f.Source = value
-		case "log_source_id":
-			f.LogSourceID = value
-		case "src_ip":
-			f.IP = value
-		case "username":
-			f.Username = value
-		case "classification":
-			f.Classification = value
-		case "from_us", "to_us":
-			var n int64
-			n, err = strconv.ParseInt(value, 10, 64)
-			if key == "from_us" {
-				f.FromUS = &n
-			} else {
-				f.ToUS = &n
-			}
-		default:
-			return f, dataset.ErrFilter
-		}
-		if err != nil {
-			return f, dataset.ErrFilter
-		}
+	q, err := parseList(r, 50, allowed...)
+	if err != nil {
+		return dataset.Filter{}, dataset.ErrFilter
 	}
-	return f, nil
+	return dataset.Filter{Limit: q.limit, Offset: q.offset, FromUS: q.from, ToUS: q.to, Source: q.Get("source"), LogSourceID: q.Get("log_source_id"), IP: q.Get("src_ip"), Username: q.Get("username"), Classification: q.Get("classification")}, nil
 }

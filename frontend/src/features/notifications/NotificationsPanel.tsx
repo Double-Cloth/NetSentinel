@@ -74,11 +74,11 @@ function History({ item }: { item: Delivery }) {
 
 export function NotificationsPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
   const manager = session.permissions.includes('notifications.manage')
-  const config = useAPI<Config>('/notifications/config', undefined, manager)
+  const config = useAPI<Config>('/notifications/config', { enabled: manager })
   const [notice, setNotice] = useState('')
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '10')
-  const query = useAPI<Page<Delivery>>(`${deliveryPath}?${params}`, page => page.items.some(isActive))
+  const query = useAPI<Page<Delivery>>(`${deliveryPath}?${params}`, { pollWhen: page => page.items.some(isActive) })
   const page = query.data
   function queued(item: Delivery) {
     setNotice(`已受理投递 ${item.id}，提交时状态为“${statusNames[item.status]}”。请在全部记录中核对最终结果。`)

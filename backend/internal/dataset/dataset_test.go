@@ -1,6 +1,7 @@
 package dataset
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,7 @@ import (
 
 const sshLine = "2026-11-13T12:00:00Z lab sshd[1]: Failed password for root from 192.0.2.10 port 2222 ssh2"
 
-func setup(t *testing.T) (*Service, *repository.Store) {
+func setup(t testing.TB) (*Service, *repository.Store) {
 	t.Helper()
 	dir := t.TempDir()
 	store, err := repository.Open(context.Background(), filepath.Join(dir, "test.db"))
@@ -296,5 +297,60 @@ func TestPersistedSnapshotR001Replay(t *testing.T) {
 				t.Fatal("证据无法追溯原始行", err)
 			}
 		}
+	}
+}
+
+// 覆盖 SQLite 定位、整文件摘要验证和末尾原始行提取。构造及发布不计时。
+func BenchmarkRawLine4MiB(b *testing.B) {
+	s, _ := setup(b)
+	line := []byte(sshLine + "\n")
+	padding := append(bytes.Repeat([]byte("x"), 65535), '\n')
+	raw := append(bytes.Repeat(padding, 63), line...)
+	result, err := s.Import(b.Context(), Input{Format: "ssh_rfc3339", SourceHost: "lab"}, raw, "admin", "bench")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(raw)))
+	b.ReportAllocs()
+	for b.Loop() {
+		got, err := s.RawLine(b.Context(), result.Dataset.ID, 64)
+		if err != nil || got.Text != string(line) {
+			b.Fatalf("末行不一致 %v", err)
+		}
+	}
+}
+
+func TestRawRangeVerifiesWholeObject(t *testing.T) {
+	s, _ := setup(t)
+	name := "ABCDEFGHIJKLMNOPQRSTUVWXYZ.raw"
+	body := bytes.Repeat([]byte("abcdefghijklmnopqrstuvwxyz"), 6000)
+	digest := hash(body)
+	if err := s.writeRaw(name, body); err != nil {
+		t.Fatal(err)
+	}
+	size := int64(len(body))
+	read := func(ctx context.Context, name string, offset, length int64) ([]byte, error) {
+		return s.verifyRaw(ctx, name, digest, size, offset, length)
+	}
+	got, err := read(t.Context(), name, 65530, 15)
+	if err != nil || !bytes.Equal(got, body[65530:65545]) {
+		t.Fatal(got, err)
+	}
+	for _, pair := range [][2]int64{{-1, 1}, {0, -1}, {size, 1}, {1, 1 << 62}, {0, 65537}} {
+		if _, err := read(t.Context(), name, pair[0], pair[1]); !errors.Is(err, ErrIntegrity) {
+			t.Fatal(pair, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := read(ctx, name, 1, 1); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	body[0]++
+	if err := os.WriteFile(filepath.Join(s.directory, name), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := read(t.Context(), name, 65530, 15); !errors.Is(err, ErrIntegrity) || got != nil {
+		t.Fatal(got, err)
 	}
 }

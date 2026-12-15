@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 )
 
 var (
@@ -26,13 +28,6 @@ type ManagedUser struct {
 	RegistrationPending bool  `json:"registration_pending"`
 	RowVersion          int64 `json:"row_version"`
 	CreatedAt           int64 `json:"created_at_us"`
-}
-
-type Page[T any] struct {
-	Items   []T  `json:"items"`
-	Limit   int  `json:"limit"`
-	Offset  int  `json:"offset"`
-	HasMore bool `json:"has_more"`
 }
 
 type CreateUser struct {
@@ -68,9 +63,9 @@ func authorize(ctx context.Context, tx *sql.Tx, actorID string, adminOnly bool) 
 	return nil
 }
 
-func (s *Service) Users(ctx context.Context, actorID string, limit, offset int) (Page[ManagedUser], error) {
-	page := Page[ManagedUser]{Items: []ManagedUser{}, Limit: limit, Offset: offset}
-	if !validPage(limit, offset) {
+func (s *Service) Users(ctx context.Context, actorID string, limit, offset int) (pagination.Page[ManagedUser], error) {
+	page := pagination.New[ManagedUser](limit, offset)
+	if !pagination.Valid(limit, offset) {
 		return page, ErrInput
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -238,8 +233,4 @@ func userAudit(ctx context.Context, tx *sql.Tx, actorID, id, action, requestID s
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at) VALUES(?,?,?,'user',?,?,?,'success',?)`, rand.Text(), actorID, action, id, requestID, string(raw), time.Now().UnixMicro())
 	return err
-}
-
-func validPage(limit, offset int) bool {
-	return limit >= 1 && limit <= 100 && offset >= 0 && offset <= 1000000
 }

@@ -1,5 +1,5 @@
 import { Icon } from '../../shared/ui/Icon'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { fetchHealth, type Health } from '../../shared/api/client'
 
 const checks = [
@@ -13,26 +13,18 @@ export function HealthPanel() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [attempt, setAttempt] = useState(0)
-  const controller = useRef<AbortController | null>(null)
 
   useEffect(() => {
     const current = new AbortController()
-    controller.current = current
-    const timeout = window.setTimeout(() => current.abort(new Error('服务检查超时，请重新检查。')), 6000)
     fetchHealth(current.signal).then(result => {
       if (!current.signal.aborted) setHealth(result)
     }).catch((cause: unknown) => {
-      if (controller.current !== current) return
+      if (current.signal.aborted) return
       setError(cause instanceof Error ? cause.message : '无法连接服务，请确认后端已启动。')
     }).finally(() => {
-      window.clearTimeout(timeout)
-      if (controller.current === current) setLoading(false)
+      if (!current.signal.aborted) setLoading(false)
     })
-    return () => {
-      controller.current = null
-      window.clearTimeout(timeout)
-      current.abort()
-    }
+    return () => current.abort()
   }, [attempt])
 
   function refresh() {

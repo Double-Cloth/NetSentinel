@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
@@ -63,25 +62,29 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		}
 		status = http.StatusAccepted
 	} else {
-		var f analysis.Filter
+		var f analysisFilterParams
 		f, err = analysisFilter(r)
 		if err == nil {
 			switch {
 			case path == "metrics/summary":
 				result.Data, err = deps.Analysis.Summary(r.Context(), f.FromUS, f.ToUS)
 			case path == "tasks":
-				result.Data, err = deps.Analysis.Tasks(r.Context(), f)
+				result.Data, err = deps.Analysis.Tasks(r.Context(), f.Filter)
 			case len(parts) == 2 && parts[0] == "tasks":
 				result.Data, err = deps.Analysis.Task(r.Context(), parts[1])
-			case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "alerts":
-				f.TaskID = parts[1]
-				result.Data, err = deps.Analysis.Alerts(r.Context(), f)
-			case path == "alerts":
-				result.Data, err = deps.Analysis.Alerts(r.Context(), f)
+			case path == "alerts" || (len(parts) == 3 && parts[0] == "tasks" && parts[2] == "alerts"):
+				if parts[0] == "tasks" {
+					f.TaskID = parts[1]
+				}
+				if f.summary {
+					result.Data, err = deps.Analysis.AlertSummaries(r.Context(), f.Filter)
+				} else {
+					result.Data, err = deps.Analysis.Alerts(r.Context(), f.Filter)
+				}
 			case len(parts) == 2 && parts[0] == "alerts":
 				result.Data, err = deps.Analysis.Alert(r.Context(), parts[1])
 			case len(parts) == 3 && parts[0] == "alerts" && parts[2] == "evidence":
-				result.Data, err = deps.Analysis.Evidence(r.Context(), parts[1], f)
+				result.Data, err = deps.Analysis.Evidence(r.Context(), parts[1], f.Filter)
 			default:
 				err = analysis.ErrNotFound
 			}
@@ -117,30 +120,34 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	}
 }
 
-func analysisFilter(r *http.Request) (analysis.Filter, error) {
+type analysisFilterParams struct {
+	analysis.Filter
+	summary bool
+}
+
+func analysisFilter(r *http.Request) (analysisFilterParams, error) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 	parts := strings.Split(path, "/")
 	allowed := []string{}
 	switch {
 	case path == "metrics/summary":
-		if r.URL.Query().Has("offset") || r.URL.Query().Has("limit") {
-			return analysis.Filter{}, analysis.ErrInput
-		}
 		allowed = []string{"from_us", "to_us"}
 	case path == "tasks":
 		allowed = []string{"status", "dataset_id"}
 	case path == "alerts":
-		allowed = []string{"status", "dataset_id", "severity", "rule_id", "src_ip", "task_id", "assignee_id", "from_us", "to_us"}
+		allowed = []string{"view", "status", "dataset_id", "severity", "rule_id", "src_ip", "task_id", "assignee_id", "from_us", "to_us"}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "alerts":
-		allowed = []string{"status", "dataset_id", "severity", "rule_id", "src_ip", "from_us", "to_us"}
+		allowed = []string{"view", "status", "dataset_id", "severity", "rule_id", "src_ip", "from_us", "to_us"}
 	case len(parts) == 2:
 		if r.URL.RawQuery != "" {
-			return analysis.Filter{}, analysis.ErrInput
+			return analysisFilterParams{}, analysis.ErrInput
 		}
 	}
-	limit, offset, err := pageQuery(r, allowed...)
-	q := r.URL.Query()
-	f := analysis.Filter{Limit: limit, Offset: offset, Status: q.Get("status"), DatasetID: q.Get("dataset_id"), Severity: q.Get("severity"), RuleID: q.Get("rule_id"), IP: q.Get("src_ip"), TaskID: q.Get("task_id")}
+	q, err := parseList(r, 25, allowed...)
+	if err != nil || (path == "metrics/summary" && (q.Has("offset") || q.Has("limit"))) {
+		return analysisFilterParams{}, analysis.ErrInput
+	}
+	f := analysis.Filter{Limit: q.limit, Offset: q.offset, FromUS: q.from, ToUS: q.to, Status: q.Get("status"), DatasetID: q.Get("dataset_id"), Severity: q.Get("severity"), RuleID: q.Get("rule_id"), IP: q.Get("src_ip"), TaskID: q.Get("task_id")}
 	f.AssigneeID = q.Get("assignee_id")
 	statuses := []string{"open", "acknowledged", "closed", "false_positive", "active"}
 	if path == "tasks" {
@@ -149,18 +156,8 @@ func analysisFilter(r *http.Request) (analysis.Filter, error) {
 	if (f.Status != "" && !slices.Contains(statuses, f.Status)) || (f.Severity != "" && !slices.Contains([]string{"low", "medium", "high", "critical"}, f.Severity)) {
 		err = analysis.ErrInput
 	}
-	for _, key := range []string{"from_us", "to_us"} {
-		if values, ok := q[key]; ok {
-			n, e := strconv.ParseInt(values[0], 10, 64)
-			if e != nil {
-				err = analysis.ErrInput
-			}
-			if key == "from_us" {
-				f.FromUS = &n
-			} else {
-				f.ToUS = &n
-			}
-		}
+	if q.Has("view") && q.Get("view") != "summary" {
+		return analysisFilterParams{}, analysis.ErrInput
 	}
-	return f, err
+	return analysisFilterParams{Filter: f, summary: q.Has("view")}, err
 }

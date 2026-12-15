@@ -16,7 +16,17 @@ PR 填写变更目的、关联 Issue、验证记录和兼容性影响，邀请�
 
 ## CI 与本地验证
 
-[CI 配置](.github/workflows/ci.yml) 在 push、PR 和手动触发时运行。每次执行文档检查并检测 `engine/go.mod`、`backend/go.mod` 和 `frontend/package.json`，已存在的模块自动加入检查。三个基础模块现已接入，文档与 Go/Web 检查共同执行。
+[CI 配置](.github/workflows/ci.yml) 在 push、PR 和手动触发时运行。仓库检查通过后并行验证两个 Go 模块与 Web，最后运行 [Compose 合成源烟测](deploy/smoke_ci.py)。烟测依赖 CI 专用空卷、SFTP 配置和临时目录。对普通开发环境使用 [README 的隔离演练](README.md#浏览器人工测试)。
+
+在根目录用 Python 3 检查本地文档引用、模型、课程交付清单以及发布和迁移核验工具。
+
+```sh
+python Documentation/check_links.py
+python models/check_models.py
+python Documentation/Delivery/check_delivery.py
+python -m unittest discover -s Documentation/Delivery -p "test_check_delivery.py"
+python -m unittest discover -s deploy -p "test_*.py"
+```
 
 Markdown 使用以下命令检查。
 
@@ -24,14 +34,15 @@ Markdown 使用以下命令检查。
 npx --yes markdownlint-cli2@0.24.0
 ```
 
-修改分析模型、CRC 或需求追溯时，同时执行 `python models/check_models.py`。图源与 SVG 同步提交，属性、操作及模型引用的校验范围和渲染命令见 [models 导航](models/README.md)。该检查已接入文档 CI，结构校验不替代人工语义评审。
+图源与 SVG 同步提交，属性、操作及模型引用的校验范围和渲染命令见 [models 导航](models/README.md)。该检查已接入文档 CI，结构校验不替代人工语义评审。
 
 [Markdown 配置](.markdownlint-cli2.jsonc) 保留长中文段落和现有表格写法，原始课程资料 `Documentation/Requirement/` 作为引用资料排除。后续维护的项目文档均参与检查。
 
-Go 版本从各模块的 `go.mod` 读取。模块接入后，分别在 `engine/` 和 `backend/` 执行以下命令。
+Go 版本从各模块的 `go.mod` 读取。分别在 `engine/` 和 `backend/` 执行以下命令。
 
 ```sh
 gofmt -l .
+go mod verify
 go vet ./...
 go test -race -covermode=atomic '-coverprofile=coverage.out' ./...
 go build ./...
@@ -40,7 +51,7 @@ git diff --exit-code -- go.mod go.sum
 
 `gofmt -l .` 输出应为空。CI 保存各 Go 模块覆盖率报告 14 天，覆盖声明按测试计划记录实际范围与结果。
 
-前端接入约定为 Node.js 24、npm 和提交到仓库的 `frontend/package-lock.json`。在 `frontend/package.json` 提供 `typecheck`、`test` 和 `build` 脚本，`test` 在 `CI=true` 环境下单次运行。在 `frontend/` 执行以下命令。
+前端使用 Node.js 24、npm 和提交到仓库的 `frontend/package-lock.json`。在 `frontend/` 执行以下命令。
 
 ```sh
 npm ci
@@ -50,7 +61,9 @@ npm run build
 git diff --exit-code -- package.json package-lock.json
 ```
 
-本地测试前将环境变量 `CI` 设为 `true`，或使用测试工具的单次运行方式。前端初始化若采用其他工具链，在同一 PR 更新工作流与本指南。当前配置涵盖文档、Go/Web 基础检查及 Compose 构建与烟测。业务集成和端到端验收随对应增量接入。
+`npm test` 使用 Vitest 单次运行。修改查询、会话或全局样式时检查 1440px 和 375px，覆盖键盘、请求取消、断网重试与会话失效。遇到工具链或依赖变更，在各 Go 模块执行 `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...`，前端执行 `npm audit`，注明扫描日期和实际结果。网络扫描与离线构建分别记录。
+
+性能测试的固定输入、命令和比较方法见[维护回归](Documentation/Testing/WP-17_维护回归与性能对比.md)。基准使用同一工具链，耗时与分配量均保留，先核对结果摘要再解释数据。
 
 ## GitHub 配置维护
 

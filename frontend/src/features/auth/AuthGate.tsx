@@ -1,10 +1,20 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Brand, Icon } from '../../shared/ui/Icon'
-import { App } from '../../app/App'
-import { ApiError } from '../../shared/api/client'
+import { ApiError, sessionExpired, sessionCheck } from '../../shared/api/client'
 import { requestSession, type Session } from '../../shared/api/session'
 import { requestRegistration, type RegistrationRole, type RegistrationStatus } from '../../shared/api/registration'
-import { sessionExpired, sessionCheck } from '../../shared/api/business'
+
+const App = lazy(async () => {
+  try {
+    const module = await import('../../app/App')
+    return { default: module.App }
+  } catch {
+    return { default: () => <main className="panel">
+      <p className="error-message" role="alert">工作台加载失败，请检查网络后重新加载。</p>
+      <button type="button" onClick={() => window.location.reload()}>重新加载</button>
+    </main> }
+  }
+})
 
 type AuthState =
   | { phase: 'loading' | 'anonymous' }
@@ -14,6 +24,7 @@ type AuthState =
 export function AuthGate() {
   const [state, setState] = useState<AuthState>({ phase: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const checking = useRef<AbortController | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [path, setPath] = useState(window.location.pathname)
@@ -42,7 +53,7 @@ export function AuthGate() {
   }
 
   useEffect(() => {
-    const expired = () => { setState({ phase: 'anonymous' }); setError('会话已失效，请重新登录。') }
+    const expired = () => { checking.current?.abort(); setState({ phase: 'anonymous' }); setError('会话已失效，请重新登录。') }
     const check = () => setAttempt(value => value + 1)
     window.addEventListener(sessionExpired, expired)
     window.addEventListener(sessionCheck, check)
@@ -51,14 +62,15 @@ export function AuthGate() {
 
   useEffect(() => {
     const controller = new AbortController()
+    checking.current = controller
     requestSession('me', { signal: controller.signal }).then(
-      enter,
+      session => { if (!controller.signal.aborted) enter(session) },
       (failure: ApiError) => {
         if (controller.signal.aborted) return
         setState(failure.status === 401 ? { phase: 'anonymous' } : { phase: 'error', message: failure.message })
       },
     )
-    return () => controller.abort()
+    return () => { controller.abort(); checking.current = null }
   }, [attempt])
 
   useEffect(() => {
@@ -123,6 +135,7 @@ export function AuthGate() {
 
   async function logout(session: Session) {
     if (pending) return
+    checking.current?.abort()
     setPending(true)
     setError('')
     try {
@@ -140,7 +153,9 @@ export function AuthGate() {
   }
 
   if (state.phase === 'authenticated') {
-    return <App session={state.session} logoutPending={pending} logoutError={error} onLogout={() => void logout(state.session)} />
+    return <Suspense fallback={<p role="status">正在加载工作台…</p>}>
+      <App key={state.session.user.id} session={state.session} logoutPending={pending} logoutError={error} onLogout={() => void logout(state.session)} />
+    </Suspense>
   }
 
   return (

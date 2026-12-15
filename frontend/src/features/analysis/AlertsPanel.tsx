@@ -11,12 +11,13 @@ import { decodeRuleJSON } from './ruleSpec'
 import { useAPI, filterParams, datetimeValue, formatTime, type Page } from '../../shared/api/business'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
 import type { DatasetNavigation } from '../datasets/DatasetsPanel'
-import { alertStatus, severityNames, type Alert, type Evidence } from './types'
+import { alertStatus, severityNames, type Alert, type AlertSummary, type Evidence } from './types'
 
 export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Alert> & { total: number }>(`/alerts?${params}`)
+  params.delete('view')
+  const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', decode: decodeRuleJSON })
   return <>
     <p className="page-description">查看命中证据、处置历史与飞书通知。没有告警不代表没有风险。</p>
     <FilterPanel params={params}><form key={search} className="filter-form" method="get" action="/alerts" aria-label="筛选告警" onSubmit={event => { event.preventDefault(); go(`/alerts?${filterParams(event.currentTarget)}`) }}>
@@ -46,7 +47,7 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
   </>
 }
 
-function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Alert[]; onNavigate: DatasetNavigation['onNavigate']; returnTo?: string }) {
+function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: AlertSummary[]; onNavigate: DatasetNavigation['onNavigate']; returnTo?: string }) {
   return <div className="table-scroll" role="region" aria-label="告警列表" tabIndex={0}>
     <table className="data-table">
       <thead><tr><th scope="col">规则 / 严重性</th><th scope="col">状态 / 负责人</th><th scope="col">分组</th><th scope="col">触发时间</th><th scope="col" className="wide-evidence">证据</th></tr></thead>
@@ -69,7 +70,7 @@ function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Aler
 }
 
 export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavigation & { id: string; session: Session; search: string }) {
-  const query = useAPI<Alert>(`/alerts/${id}`, undefined, true, decodeRuleJSON)
+  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeRuleJSON })
   const [retained, setRetained] = useState<Alert>()
   useEffect(() => { if (query.data) setRetained(query.data) }, [query.data])
   const current = query.data ?? retained
@@ -103,7 +104,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavi
 
 export function RecentAlerts({ onNavigate, search }: Pick<DatasetNavigation, 'onNavigate'> & { search: string }) {
   const path = '/alerts?status=active'
-  const query = useAPI<Page<Alert>>(path + '&limit=3', () => true)
+  const query = useAPI<Page<AlertSummary>>(path + '&limit=3', { view: 'summary', pollWhen: () => true, decode: decodeRuleJSON })
   return <section className="panel alerts-preview" aria-labelledby="recent-alerts-heading">
     <div className="section-heading"><h2 id="recent-alerts-heading">待处置告警</h2><a href={path} onClick={event => onNavigate(event, path)}>查看全部<Icon name="arrow" size={16} /></a></div>
     <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />

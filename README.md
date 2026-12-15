@@ -2,7 +2,56 @@
 
 NetSentinel 是面向实验室、小型服务器和教学环境的日志分析平台。它定时拉取已授权的 Linux SSH 和 Nginx 日志，按批次运行规则，将命中结果送到 Web 工作台。值班人员可以从告警追到原始行，认领、备注、转派或关闭告警。重跑相同快照会保留原有处置记录。
 
-[首次启动](#首次启动) · [以后每次启动](#以后每次启动) · [浏览器人工测试](#浏览器人工测试) · [本地开发](#本地启动) · [项目文档](#文档导航)
+[系统架构](#系统架构) · [首次启动](#首次启动) · [以后每次启动](#以后每次启动) · [浏览器人工测试](#浏览器人工测试) · [本地开发](#本地启动) · [项目文档](#文档导航)
+
+## 系统架构
+
+单机部署运行 Web 和 API 两个长期服务。迁移容器先执行 SQL，成功后 API 才启动。采集、分析、规则沙箱和通知由同一 Go 进程调度，检测引擎只处理有序事件。
+
+```mermaid
+flowchart TB
+    browser["浏览器 · React 工作台"]
+    source["已授权日志源"]
+    bot["飞书机器人（可选）"]
+    subgraph host["单机 Docker Compose"]
+        web["Nginx · 静态资源与同源代理"]
+        subgraph api["Go API 进程"]
+            http["HTTP API · 会话 / 权限 / 审计"]
+            pull["定时采集 · 断点与轮转"]
+            batch["解析、排序与批次发布"]
+            run["分析 Worker · 规则快照"]
+            engine["独立 Go 引擎<br/>Count / Distinct / Sequence"]
+            publish["暂存与事务发布"]
+            notify["通知 Worker · 有限重试"]
+        end
+        subgraph volume["持久化卷"]
+            db[("SQLite · 任务 / 告警 / 证据 / Outbox")]
+            files[("原始日志文件")]
+        end
+    end
+    browser <-->|"同源 HTTP"| web
+    web <-->|"/api/v1"| http
+    source -->|"只读 SFTP 拉取"| pull
+    pull --> batch
+    http -->|"管理员补录"| batch
+    batch -->|"同步原文"| files
+    batch -->|"批次、断点与排队"| db
+    db -->|"领取任务"| run
+    run -->|"有序事件"| engine
+    engine -->|"Finding"| publish
+    publish -->|"告警、证据与投递意图"| db
+    http <-->|"查询与处置"| db
+    files -->|"校验后读取"| http
+    db -->|"领取投递"| notify
+    notify -->|"记录结果"| db
+    notify -->|"HTTPS"| bot
+    classDef core fill:#e1f5f0,stroke:#006962,color:#121c26
+    class engine,publish,db core
+```
+
+- **数据边界**　原文先落盘。批次、事件、采集断点与适用的分析任务在同一事务中提交。分析时按固定前缀回放，只发布触发事件属于本批次的命中。
+- **失败恢复**　引擎运行失败时不发布暂存结果。重跑复用相同指纹的告警和人工处置。飞书发送在事务外进行，失败可在「系统设置」查看投递记录。外部收件可能重复。
+- **查询与证据**　工作台和列表通过 [API 摘要视图](Documentation/Design/API契约_v1.md#告警证据与处置)读取分组和触发时间。详情保留完整解释，原始行按各自所属批次定位。
 
 ## Compose 启动
 
@@ -70,9 +119,23 @@ docker compose up -d --wait
 
 [飞书通知和投递恢复](Documentation/Implementation/WP-15_飞书通知与事务Outbox.md)为可选配置。使用 HTTPS 反向代理时，将 `NETSENTINEL_PUBLIC_ORIGIN` 设为浏览器实际使用的协议、主机和端口。勿提交密钥、会话、Webhook 地址、运行数据库或未脱敏日志。
 
+## 配置与故障定位
+
+| 配置项 | 生效位置与默认行为 |
+| --- | --- |
+| `NETSENTINEL_WEB_PORT` | Compose 的本机端口，默认 `8088` |
+| `NETSENTINEL_ADDR`、`NETSENTINEL_DATA_DIR` | Go 进程默认 `127.0.0.1:8080`、`./data`。Compose 容器内固定为 `0.0.0.0:8080`、`/data` |
+| `NETSENTINEL_PUBLIC_ORIGIN` | 精确到协议、主机和非默认端口，不带路径。未配置时仅接受回环主机的写入来源 |
+| `NETSENTINEL_SOURCES_HOST_DIR`、`NETSENTINEL_SOURCES_DIR` | 前者由[采集覆盖配置](deploy/compose.sources.yml)只读挂载，后者由 Go 进程读取。不启用时可继续补录 |
+| `NETSENTINEL_NOTIFICATION_KEY` | 飞书配置加密密钥，按[密钥说明](Documentation/Implementation/WP-15_飞书通知与事务Outbox.md)注入，独立于卷备份保存 |
+
+根目录 `.env` 供 Compose 读取。直接启动 Go 时通过进程环境传入配置。出现故障时先看 `docker compose ps -a` 和 `docker compose logs --tail=60 migrate api web`。登录后可在工作台区分存储、目录、日志源和投递状态。API 错误携带的请求标识对应服务端 `request_id`。排障时只分享脱敏信息。
+
+卸载本机服务可执行 `docker compose down`，保留数据卷供恢复。停机备份需同时保留数据库、原文及卷外部署配置，优先在独立空卷[验证恢复](Documentation/Implementation/WP-18_离线数据卷备份恢复.md)。
+
 ## 本地启动
 
-修改代码时可用 Go 1.27.4、Node.js 24 和 npm 直接启动。此模式默认使用 `backend/data/`，与容器数据卷相互独立。两个终端都从项目根目录开始。
+修改代码时可用 Go 1.27.5、Node.js 24 和 npm 直接启动。此模式默认使用 `backend/data/`，与容器数据卷相互独立。两个终端都从项目根目录开始。
 
 **第一次开发启动**时，终端一进入后端目录并执行迁移。
 
@@ -108,7 +171,7 @@ npm run dev
 | 需求与分析 | [SRS](Documentation/Requirements/SRS_v1.0.md) · [需求分析](Documentation/Requirements/需求分析规约_v1.md) · [追溯矩阵](Documentation/Requirements/追溯矩阵_v1.md) · [模型](models/README.md) |
 | 系统设计 | [概要设计](Documentation/Design/概要设计规约_v1.md) · [数据库](Documentation/Design/数据库设计_v1.md) · [API 契约](Documentation/Design/API契约_v1.md) · [Web 设计](DESIGN.md) · [技术决策](Documentation/ADR/) |
 | 功能实现 | [独立 Go 引擎](engine/) · [Go 服务与 SQLite](backend/) · [React 与 TypeScript](frontend/) · [部署](deploy/) |
-| 测试与版本 | [人工演练](Documentation/Testing/manual/README.md) · [集成验收](Documentation/Testing/WP-17_v0.3集成验收.md) · [版本下载](https://github.com/Double-Cloth/NetSentinel/releases) |
+| 测试与版本 | [人工演练](Documentation/Testing/manual/README.md) · [集成验收](Documentation/Testing/WP-17_v0.3集成验收.md) · [维护回归与性能对比](Documentation/Testing/WP-17_维护回归与性能对比.md) · [版本下载](https://github.com/Double-Cloth/NetSentinel/releases) |
 
 ## 开发验证
 

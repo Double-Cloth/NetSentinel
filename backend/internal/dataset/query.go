@@ -7,17 +7,11 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/engine/event"
 )
 
 var ErrFilter = errors.New("查询参数无效")
-
-type Page[T any] struct {
-	Items   []T  `json:"items"`
-	Limit   int  `json:"limit"`
-	Offset  int  `json:"offset"`
-	HasMore bool `json:"has_more"`
-}
 
 type Filter struct {
 	Limit, Offset                        int
@@ -27,15 +21,15 @@ type Filter struct {
 }
 
 func (f Filter) valid() bool {
-	return f.Limit >= 1 && f.Limit <= 100 && f.Offset >= 0 && f.Offset <= 1000000 &&
+	return pagination.Valid(f.Limit, f.Offset) &&
 		len(f.LogSourceID) <= 64 && len(f.IP) <= 64 && len(f.Username) <= 8192 &&
 		(f.Source == "" || f.Source == "ssh" || f.Source == "nginx") &&
 		(f.Classification == "" || f.Classification == "event" || f.Classification == "error" || f.Classification == "ignored") &&
 		(f.FromUS == nil || f.ToUS == nil || *f.FromUS <= *f.ToUS)
 }
 
-func (s *Service) List(ctx context.Context, f Filter) (Page[Dataset], error) {
-	page := Page[Dataset]{Items: []Dataset{}, Limit: f.Limit, Offset: f.Offset}
+func (s *Service) List(ctx context.Context, f Filter) (pagination.Page[Dataset], error) {
+	page := pagination.New[Dataset](f.Limit, f.Offset)
 	if !f.valid() {
 		return page, ErrFilter
 	}
@@ -87,8 +81,8 @@ func scanDatasetWithBatch(row scanner) (Dataset, error) {
 	return d, err
 }
 
-func (s *Service) Events(ctx context.Context, id string, f Filter) (Page[event.Event], error) {
-	page := Page[event.Event]{Items: []event.Event{}, Limit: f.Limit, Offset: f.Offset}
+func (s *Service) Events(ctx context.Context, id string, f Filter) (pagination.Page[event.Event], error) {
+	page := pagination.New[event.Event](f.Limit, f.Offset)
 	if !f.valid() {
 		return page, ErrFilter
 	}
@@ -143,8 +137,8 @@ type Line struct {
 	Code           string `json:"code,omitempty"`
 }
 
-func (s *Service) Lines(ctx context.Context, id string, f Filter) (Page[Line], error) {
-	page := Page[Line]{Items: []Line{}, Limit: f.Limit, Offset: f.Offset}
+func (s *Service) Lines(ctx context.Context, id string, f Filter) (pagination.Page[Line], error) {
+	page := pagination.New[Line](f.Limit, f.Offset)
 	if !f.valid() {
 		return page, ErrFilter
 	}
@@ -200,14 +194,13 @@ func (s *Service) RawLine(ctx context.Context, id string, lineNo int64) (RawLine
 	if err := ctx.Err(); err != nil {
 		return line, err
 	}
-	raw, err := s.readRaw(name, digest, size)
+	if line.ByteLength < 1 {
+		return line, ErrIntegrity
+	}
+	part, err := s.verifyRaw(ctx, name, digest, size, line.ByteOffset, line.ByteLength)
 	if err != nil {
 		return line, err
 	}
-	if line.ByteOffset < 0 || line.ByteLength < 1 || line.ByteOffset > int64(len(raw)) || line.ByteLength > int64(len(raw))-line.ByteOffset {
-		return line, ErrIntegrity
-	}
-	part := raw[line.ByteOffset : line.ByteOffset+line.ByteLength]
 	if hash(part) != line.RawHash {
 		return line, ErrIntegrity
 	}

@@ -11,7 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 )
 
 var (
@@ -184,13 +184,17 @@ func (s *Service) ActOnAlert(ctx context.Context, actor, requestID, key, alertID
 	return result, tx.Commit()
 }
 
-func (s *Service) AlertActions(ctx context.Context, id string, limit, offset int) (auth.Page[AlertAction], error) {
-	page := auth.Page[AlertAction]{Items: []AlertAction{}, Limit: limit, Offset: offset}
-	if !(Filter{Limit: limit, Offset: offset}).valid() {
+func (s *Service) AlertActions(ctx context.Context, id string, limit, offset int) (pagination.Page[AlertAction], error) {
+	page := pagination.New[AlertAction](limit, offset)
+	if !pagination.Valid(limit, offset) {
 		return page, ErrAlertInput
 	}
-	if _, err := s.Alert(ctx, id); err != nil {
+	var exists bool
+	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM alerts WHERE id=?)", id).Scan(&exists); err != nil {
 		return page, err
+	}
+	if !exists {
+		return page, ErrNotFound
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT `+actionColumns+actionJoins+`WHERE a.alert_id=? ORDER BY a.row_version DESC LIMIT ? OFFSET ?`, id, limit+1, offset)
 	if err != nil {
@@ -217,9 +221,9 @@ type Assignee struct {
 	Role     string `json:"role"`
 }
 
-func (s *Service) AlertAssignees(ctx context.Context, actor string, limit, offset int) (auth.Page[Assignee], error) {
-	page := auth.Page[Assignee]{Items: []Assignee{}, Limit: limit, Offset: offset}
-	if !(Filter{Limit: limit, Offset: offset}).valid() {
+func (s *Service) AlertAssignees(ctx context.Context, actor string, limit, offset int) (pagination.Page[Assignee], error) {
+	page := pagination.New[Assignee](limit, offset)
+	if !pagination.Valid(limit, offset) {
 		return page, ErrAlertInput
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

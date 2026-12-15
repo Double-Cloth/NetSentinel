@@ -16,7 +16,7 @@ export function DeliveryStatus({ item }: { item: Delivery }) {
 
 export function AlertDelivery({ id, onNavigate }: Links & { id: string }) {
   const filter = '?alert_id=' + encodeURIComponent(id)
-  const query = useAPI<Page<Delivery>>(deliveryPath + filter, page => page.items.some(isActive))
+  const query = useAPI<Page<Delivery>>(deliveryPath + filter, { pollWhen: page => page.items.some(isActive) })
   const item = query.data?.items[0]
   const target = settingsPath + filter
   return <>
@@ -32,7 +32,7 @@ export function AlertDelivery({ id, onNavigate }: Links & { id: string }) {
 function Attention({ status, onNavigate }: Links & { status: 'dead' | 'retry_wait' }) {
   const filter = '?status=' + status
   const target = settingsPath + filter
-  const query = useAPI<Page<Delivery>>(deliveryPath + filter + '&limit=1', () => true)
+  const query = useAPI<Page<Delivery>>(deliveryPath + filter + '&limit=1', { pollWhen: () => true })
   const item = query.data?.items[0]
   return <div className="delivery-row">
     <a href={target} onClick={event => onNavigate(event, target)}>

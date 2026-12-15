@@ -136,6 +136,12 @@ func compile(node *Node, source, path string, depth int, count *int) (Matcher, e
 	}
 	switch op {
 	case "eq", "neq":
+		if text, ok := value.(string); ok {
+			return func(e event.Event) bool {
+				actual, exists := e.StringField(field)
+				return exists && (actual == text) == (op == "eq")
+			}, nil
+		}
 		return func(e event.Event) bool {
 			actual, exists := e.Field(field)
 			return exists && (actual == value) == (op == "eq")
@@ -177,15 +183,15 @@ func compile(node *Node, source, path string, depth int, count *int) (Matcher, e
 			}
 		}
 		return func(e event.Event) bool {
-			actual, exists := e.Field(field)
+			actual, exists := e.StringField(field)
 			if !exists {
 				return false
 			}
 			switch op {
 			case "prefix":
-				return strings.HasPrefix(actual.(string), text)
+				return strings.HasPrefix(actual, text)
 			default:
-				return pattern.MatchString(actual.(string))
+				return pattern.MatchString(actual)
 			}
 		}, nil
 	}

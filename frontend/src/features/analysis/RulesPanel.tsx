@@ -11,7 +11,7 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
   const query = useAPI<PublishedRule[]>('/rules' + (search ? '?' + search : ''))
   const canDraft = session.permissions.includes('rules.draft')
   const [offset, setOffset] = useState(0)
-  const drafts = useAPI<Page<DraftSummary>>('/rules/drafts?offset=' + offset, undefined, canDraft)
+  const drafts = useAPI<Page<DraftSummary>>('/rules/drafts?offset=' + offset, { enabled: canDraft })
   const [pendingID, setPendingID] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')

@@ -59,10 +59,9 @@ func handleNotifications(w http.ResponseWriter, r *http.Request, deps Dependenci
 		if r.Method != http.MethodGet {
 			return ruleMethod(w, result, http.MethodGet)
 		}
-		var limit, offset int
-		if limit, offset, err = pageQuery(r, "status", "alert_id"); err == nil {
-			q := r.URL.Query()
-			result.Data, err = svc.Deliveries(ctx, notify.State(q.Get("status")), q.Get("alert_id"), limit, offset)
+		var q listQuery
+		if q, err = parseList(r, 25, "status", "alert_id"); err == nil {
+			result.Data, err = svc.Deliveries(ctx, notify.State(q.Get("status")), q.Get("alert_id"), q.limit, q.offset)
 		}
 	case len(parts) == 3 && parts[0] == "deliveries" && parts[1] != "" && parts[2] == "attempts":
 		if r.Method != http.MethodGet {

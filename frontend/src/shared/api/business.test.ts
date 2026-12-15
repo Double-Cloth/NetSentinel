@@ -84,3 +84,15 @@ describe('业务 API', () => {
     expect(formatTime({ rawJSON: '253402300799999999' })).toBe('9999-12-31 23:59:59.999 UTC')
   })
 })
+
+it('已取消的旧响应不能使新会话失效', async () => {
+  const controller = new AbortController()
+  const dispatchEvent = vi.fn()
+  vi.stubGlobal('window', { dispatchEvent })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })))
+  const result = requestAPI('/tasks', { signal: controller.signal })
+  controller.abort('已切换页面')
+  await expect(result).rejects.toBe('已切换页面')
+  expect(dispatchEvent).not.toHaveBeenCalled()
+  expect(datetimeValue('-1')).toBe('1969-12-31T23:59:59')
+})

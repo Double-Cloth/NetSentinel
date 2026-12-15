@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
@@ -146,7 +147,7 @@ func TestUserAdministrationAndAudit(t *testing.T) {
 	request(client{}, "POST", "/auth/login", `{"username":"analyst","password":"another-synthetic-password"}`, origin, "", 200)
 	w := read(auditor, "/audit-logs?action=users.update&object_id="+user.ID, 200)
 	var logs struct {
-		Data auth.Page[auth.AuditEntry] `json:"data"`
+		Data pagination.Page[auth.AuditEntry] `json:"data"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &logs); err != nil || len(logs.Data.Items) != 4 {
 		t.Fatalf("审计应只包含四次成功修改: %s", w.Body)

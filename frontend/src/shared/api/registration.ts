@@ -1,16 +1,9 @@
-import { ApiError } from './client'
+import { ApiError, send } from './client'
 
 async function registrationRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`/api/v1/auth/${path}`, { ...options, credentials: 'same-origin', headers: { Accept: 'application/json', ...options.headers } })
-  } catch {
-    throw new ApiError('无法连接服务，请重试。', 0)
-  }
-  const body = await response.json().catch(() => null) as { data?: T; error?: { message?: string }; request_id?: string } | null
-  if (!response.ok) throw new ApiError(body?.error?.message ?? '申请失败，请重试。', response.status, body?.request_id)
-  if (!body?.data) throw new ApiError('服务响应格式无效，请重试。', response.status, body?.request_id)
-  return body.data
+  const { data, status } = await send<T>('/auth/' + path, options, 'auth')
+  if (!data) throw new ApiError('服务响应格式无效，请重试。', status)
+  return data
 }
 
 export type RegistrationRole = 'auditor' | 'analyst'

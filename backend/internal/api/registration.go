@@ -1,7 +1,6 @@
 package api
 
 import (
-	"crypto/hmac"
 	"errors"
 	"net"
 	"net/http"
@@ -40,11 +39,11 @@ func handleRegistration(w http.ResponseWriter, r *http.Request, deps Dependencie
 		result.Data = map[string]string{"csrf_token": token}
 		return 200
 	}
-	if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin {
+	if !validOrigin(r, origin) {
 		return businessError(result, 403, "ORIGIN_DENIED", "请求来源不受信任")
 	}
 	cookie, err := r.Cookie(registrationCookie)
-	if err != nil || len(r.Header.Values("X-CSRF-Token")) != 1 || !hmac.Equal([]byte(cookie.Value), []byte(r.Header.Get("X-CSRF-Token"))) || !deps.Auth.ValidRegistrationToken(cookie.Value) {
+	if err != nil || !validCSRF(r, cookie.Value) || !deps.Auth.ValidRegistrationToken(cookie.Value) {
 		return businessError(result, 403, "CSRF_INVALID", "注册验证已失效，请重试")
 	}
 	var input struct {
