@@ -90,6 +90,8 @@ func failure(code string) *Failure {
 		phase, message = "pull", "文件代次标识无效"
 	case "SOURCE_GENERATION_CHANGED":
 		phase, message = "pull", "文件代次已变化，请按部署说明恢复或新建来源"
+	case "SOURCE_HANDOFF_MISMATCH":
+		phase, message = "pull", "代次交接与已提交断点或历史不符，请核对前代文件和交接标识"
 	case "SOURCE_CURSOR_MISMATCH":
 		phase, message = "pull", "文件已截断或断点内容不匹配"
 	case "SOURCE_LINE_TOO_LONG":

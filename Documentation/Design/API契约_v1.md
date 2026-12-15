@@ -63,7 +63,7 @@
 | `GET /api/v1/log-sources/{id}/attempts` | 全部 | 采集尝试分页，按创建时间倒序 |
 | `GET /api/v1/log-sources/{id}/attempts/{attempt_id}` | 全部 | 读取该来源下的尝试。仅管理员可在测试完成后 10 分钟内读取可选 `preview[]`，每项含 `line_no,status` 和可选 `code` |
 
-来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`health` 取 `disabled,failed,backlogged,uncollected,healthy`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
+来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`health` 取 `disabled,failed,backlogged,uncollected,healthy`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。部署清单可逐源开启[受控交接](../ADR/013_受控日志轮转与跨代次回放.md)。交接声明无效或未获启用时返回 `SOURCE_GENERATION_INVALID`，前代、长度、锚点或历史代次冲突返回 `SOURCE_HANDOFF_MISMATCH`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
 
 ## 数据集与原始证据
 
@@ -126,7 +126,7 @@
 
 [任务](../../backend/internal/analysis/service.go)包括 `id,dataset_id,created_by,origin,created_at_us,snapshot,snapshot_hash,total_events,processed_events,status,phase,new_alerts,reused_alerts,stats` 及适用的 `started_at_us,finished_at_us,error_code`。`origin` 取 `automatic,manual,rerun`，`status` 取 `queued,running,committing,succeeded,failed`。轮询至成功或失败后停止。失败时检查 `phase` 和 `error_code`，暂存结果不可作为正式告警读取。
 
-[快照](../../backend/internal/analysis/selection.go)包括 `dataset_id,dataset_digest,parser_version,engine_build,ordering_version,run_options`，单规则使用 `rule`，多规则使用 `rules[]`，每项对应不可变的规则快照。采集前缀还包含 `source_scope{source_id,generation,end_offset}`，仅由触发事件所在批次发布新结果。无此前缀的历史任务按原单批次范围重跑。
+[快照](../../backend/internal/analysis/selection.go)包括 `dataset_id,dataset_digest,parser_version,engine_build,ordering_version,run_options`，单规则使用 `rule`，多规则使用 `rules[]`，每项对应不可变的规则快照。采集前缀还包含 `source_scope{source_id,generation,end_offset}`，受控交接后的任务另含 `source_scope.ordinal`，使用 `event-time-generation-offset-v3` 顺序读取封存前代和目标前缀。仅由触发事件所在批次发布新结果。无此前缀的历史任务按原单批次范围重跑。
 
 ## 告警、证据与处置
 

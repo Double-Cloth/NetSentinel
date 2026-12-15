@@ -133,7 +133,7 @@ func BenchmarkSourcePrefixReplay(b *testing.B) {
 			for i := range 4 {
 				last = publishReplayBatch(b, datasets, "replay", "g1", int64(i*len(raw)), int64(i*size/4+1), raw)
 			}
-			scope := &SourceScope{last.Batch.SourceID, last.Batch.Generation, last.Batch.EndOffset}
+			scope := &SourceScope{SourceID: last.Batch.SourceID, Generation: last.Batch.Generation, EndOffset: last.Batch.EndOffset}
 			wantID := scope.datasetID()
 			ctx := b.Context()
 			b.ReportAllocs()

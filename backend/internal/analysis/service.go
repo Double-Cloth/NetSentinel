@@ -139,9 +139,16 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 	total := d.ValidLines
 	var scope *SourceScope
 	if d.Batch != nil {
+		frozen, err := scanScope(tx.QueryRowContext(ctx, scopeQuery, d.ID))
+		if err != nil {
+			return err
+		}
+		prior := frozen
+		prior.EndOffset = d.Batch.StartOffset
+		where, args := prior.bounds()
 		var previous, current sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT MAX(e.event_time_us) FROM events e JOIN collection_batches b ON b.dataset_id=e.dataset_id
-			WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?`, d.Batch.SourceID, d.Batch.Generation, d.Batch.StartOffset).Scan(&previous); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT MAX(e.event_time_us) FROM `+sourceBatches+
+			` JOIN events e ON b.dataset_id=e.dataset_id WHERE `+where, args...).Scan(&previous); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT MIN(event_time_us) FROM events WHERE dataset_id=?`, d.ID).Scan(&current); err != nil {
@@ -150,9 +157,9 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 		if previous.Valid && current.Valid && current.Int64 < previous.Int64 {
 			return ErrEventTimeRegressed
 		}
-		scope = &SourceScope{d.Batch.SourceID, d.Batch.Generation, d.Batch.EndOffset}
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM events e JOIN collection_batches b ON b.dataset_id=e.dataset_id
-			WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?`, d.Batch.SourceID, d.Batch.Generation, d.Batch.EndOffset).Scan(&total); err != nil {
+		scope = &frozen
+		total, err = scope.countEvents(ctx, tx)
+		if err != nil {
 			return err
 		}
 	}
@@ -163,7 +170,7 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 	snapshot := s.snapshot(d, selected)
 	if scope != nil {
 		snapshot.SourceScope = scope
-		snapshot.OrderingVersion = "event-time-source-offset-v2"
+		snapshot.OrderingVersion = scope.ordering()
 	}
 	var identity any = selected
 	if len(selected) == 1 {
@@ -294,14 +301,9 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 		if d.Status != "ready" {
 			return Task{}, ErrInput
 		}
-		var batch dataset.Batch
-		err = tx.QueryRowContext(ctx, `SELECT source_id,generation,end_offset FROM collection_batches WHERE dataset_id=?`, d.ID).
-			Scan(&batch.SourceID, &batch.Generation, &batch.EndOffset)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return Task{}, err
-		}
-		if err == nil {
-			d.Batch = &batch
+		scope, scopeErr := scanScope(tx.QueryRowContext(ctx, scopeQuery, d.ID))
+		if scopeErr != nil && !errors.Is(scopeErr, sql.ErrNoRows) {
+			return Task{}, scopeErr
 		}
 		selected, err := selectRules(ctx, tx, d.Format, refs)
 		if err != nil {
@@ -311,11 +313,11 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 			return Task{}, ErrNoMatchingRules
 		}
 		snapshot, total = s.snapshot(d, selected), d.ValidLines
-		if d.Batch != nil {
-			snapshot.SourceScope = &SourceScope{d.Batch.SourceID, d.Batch.Generation, d.Batch.EndOffset}
-			snapshot.OrderingVersion = "event-time-source-offset-v2"
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM events e JOIN collection_batches b ON b.dataset_id=e.dataset_id
-				WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?`, d.Batch.SourceID, d.Batch.Generation, d.Batch.EndOffset).Scan(&total); err != nil {
+		if scopeErr == nil {
+			snapshot.SourceScope = &scope
+			snapshot.OrderingVersion = scope.ordering()
+			total, err = scope.countEvents(ctx, tx)
+			if err != nil {
 				return Task{}, err
 			}
 		}

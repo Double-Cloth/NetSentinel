@@ -221,10 +221,12 @@ func (s *Service) claim(ctx context.Context) (job, error) {
 }
 
 type chunk struct {
-	generation, anchor string
-	raw                []byte
-	backlogged         bool
-	preview            []PreviewLine
+	marker           generationMarker
+	start, firstLine int64
+	anchor           string
+	raw              []byte
+	backlogged       bool
+	preview          []PreviewLine
 }
 
 func (s *Service) execute(ctx context.Context, j job, logger *slog.Logger) {
@@ -293,8 +295,8 @@ func (s *Service) process(ctx context.Context, j job) error {
 		return tx.Commit()
 	}
 	input := dataset.Input{Format: j.Source.Format, SourceHost: j.Source.Name, Year: j.Source.Year, Timezone: j.Source.Timezone}
-	batch := dataset.Batch{SourceID: j.Source.ID, Generation: result.generation, StartOffset: j.Source.NextOffset,
-		EndOffset: j.Source.NextOffset + int64(len(result.raw)), FirstLine: j.Source.NextLine}
+	batch := dataset.Batch{SourceID: j.Source.ID, Generation: result.marker.current, StartOffset: result.start,
+		EndOffset: result.start + int64(len(result.raw)), FirstLine: result.firstLine}
 	err = s.datasets.PublishBatch(ctx, input, result.raw, batch, func(ctx context.Context, tx *sql.Tx, d dataset.Dataset) error {
 		return s.finish(ctx, tx, j, result, d)
 	})
@@ -327,18 +329,26 @@ func (s *Service) pull(ctx context.Context, j job, config entry) (chunk, error) 
 		return result, err
 	}
 	defer reader.Close()
-	generation, err := readGeneration(reader, config.GenerationPath)
+	marker, err := readGeneration(reader, config)
 	if err != nil {
 		return result, remoteError(ctx, err, "SOURCE_FILE_UNAVAILABLE")
 	}
 	test := j.Attempt.Kind == "test"
-	offset := j.Source.NextOffset
+	result.marker = marker
 	if test {
-		offset = 0
+		result.firstLine = 1
+	} else {
+		result.start, result.firstLine, err = marker.start(j.Source)
+		if err != nil {
+			return result, err
+		}
+		if marker.previous != "" && marker.current != j.Source.Generation {
+			if err := marker.checkUnused(ctx, s.db, j.Source.ID, ""); err != nil {
+				return result, err
+			}
+		}
 	}
-	if !test && j.Source.Generation != "" && j.Source.Generation != generation {
-		return result, problem("SOURCE_GENERATION_CHANGED")
-	}
+	offset := result.start
 	file, err := reader.OpenRegular(config.LogPath)
 	if err != nil {
 		return result, remoteError(ctx, err, "SOURCE_FILE_UNAVAILABLE")
@@ -372,7 +382,6 @@ func (s *Service) pull(ctx context.Context, j job, config entry) (chunk, error) 
 		return result, err
 	}
 	result.raw = raw[:consumed]
-	result.generation = generation
 	result.backlogged = int64(consumed) < info.Size()-offset && (toRead == int64(maxBytes) || consumed < bytes.LastIndexByte(raw, '\n')+1)
 	// 从授权路径重新打开文件，以验证停用换代规范被破坏时的截断或末端替换。
 	check, err := reader.OpenRegular(config.LogPath)
@@ -407,11 +416,11 @@ func (s *Service) pull(ctx context.Context, j job, config entry) (chunk, error) 
 		return result, problem("SOURCE_CURSOR_MISMATCH")
 	}
 	// 代次核验覆盖重新打开日志和复读锚点，避免相同内容的换代被误判为续写。
-	finalGeneration, err := readGeneration(reader, config.GenerationPath)
+	finalGeneration, err := readGeneration(reader, config)
 	if err != nil {
 		return result, remoteError(ctx, err, "SOURCE_FILE_UNAVAILABLE")
 	}
-	if finalGeneration != generation {
+	if finalGeneration != marker {
 		return result, problem("SOURCE_GENERATION_CHANGED")
 	}
 	result.anchor = digest(next)
@@ -428,29 +437,6 @@ func (s *Service) pull(ctx context.Context, j job, config entry) (chunk, error) 
 		}
 	}
 	return result, nil
-}
-
-func readGeneration(reader remoteReader, name string) (string, error) {
-	file, err := reader.OpenRegular(name)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return "", err
-	}
-	if info.Size() < 1 || info.Size() > 65 {
-		return "", problem("SOURCE_GENERATION_INVALID")
-	}
-	raw, err := readAt(file, 0, info.Size())
-	if err != nil {
-		return "", err
-	}
-	if !generationSyntax.Match(raw) {
-		return "", problem("SOURCE_GENERATION_INVALID")
-	}
-	return string(bytes.TrimSuffix(raw, []byte{'\n'})), nil
 }
 
 func tail(file remoteFile, end int64) ([]byte, error) {
@@ -512,9 +498,12 @@ func (s *Service) finish(ctx context.Context, tx *sql.Tx, j job, result chunk, d
 		encoded := string(raw)
 		preview = &encoded
 	} else {
+		if err := result.marker.record(ctx, tx, j.Source, d.ID); err != nil {
+			return err
+		}
 		update, err := tx.ExecContext(ctx, `UPDATE log_sources SET file_generation=?,next_offset=?,next_line=?,anchor_hash=?,
 			next_at=?,last_success_at=?,last_error='',backlogged=? WHERE id=? AND row_version=? AND file_generation=? AND next_offset=? AND next_line=? AND anchor_hash=?`,
-			result.generation, j.Source.NextOffset+int64(len(result.raw)), j.Source.NextLine+int64(d.TotalLines), result.anchor,
+			result.marker.current, result.start+int64(len(result.raw)), result.firstLine+int64(d.TotalLines), result.anchor,
 			now.Add(time.Duration(j.Source.Interval)*time.Second).UnixMicro(), now.UnixMicro(), result.backlogged,
 			j.Source.ID, version, j.Source.Generation, j.Source.NextOffset, j.Source.NextLine, j.Source.anchor)
 		if err != nil {
@@ -542,8 +531,12 @@ func (s *Service) finish(ctx context.Context, tx *sql.Tx, j job, result chunk, d
 			return err
 		}
 	}
-	return audit(ctx, tx, actor(j.Attempt), j.Attempt.requestID, "source."+j.Attempt.Kind+".finished", j.Source.ID, "success",
-		map[string]any{"attempt_id": j.Attempt.ID, "batch_id": id, "consumed_bytes": used})
+	change := map[string]any{"attempt_id": j.Attempt.ID, "batch_id": id, "consumed_bytes": used}
+	if !test && result.marker.previous != "" && result.marker.current != j.Source.Generation {
+		change["previous_generation"], change["previous_end_offset"] = j.Source.Generation, j.Source.NextOffset
+		change["generation"], change["next_offset"] = result.marker.current, len(result.raw)
+	}
+	return audit(ctx, tx, actor(j.Attempt), j.Attempt.requestID, "source."+j.Attempt.Kind+".finished", j.Source.ID, "success", change)
 }
 
 func (s *Service) markFailed(ctx context.Context, a Attempt, code string) error {

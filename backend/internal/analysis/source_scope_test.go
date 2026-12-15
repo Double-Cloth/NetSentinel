@@ -149,47 +149,83 @@ func TestCrossBatchCountReplayAndLegacyIdentity(t *testing.T) {
 }
 
 func TestCrossBatchDistinctAndSequence(t *testing.T) {
-	t.Run("Distinct", func(t *testing.T) {
-		s, datasets, store := setup(t)
-		ctx := context.Background()
-		publishFixture(t, s, "R-002", 1)
-		if _, err := store.DB.Exec(`INSERT INTO log_sources(id,source_ref,binding_hash,name,enabled,interval_seconds,format,year,timezone,row_version,file_generation)
-			VALUES('nginx-source','synthetic',?,'web-node-01',1,30,'nginx_json_v1',0,'',1,'generation-1')`, strings.Repeat("0", 64)); err != nil {
+	testCrossBatchDistinctAndSequence(t, false)
+}
+
+func TestCrossGenerationDistinctAndSequence(t *testing.T) {
+	testCrossBatchDistinctAndSequence(t, true)
+}
+
+func testCrossBatchDistinctAndSequence(t *testing.T, rotated bool) {
+	nextBatch := func(t *testing.T, db *sql.DB, source string, first []byte, line int64) (string, int64, int64) {
+		t.Helper()
+		if !rotated {
+			return "generation-1", int64(len(first)), line
+		}
+		if _, err := db.Exec(`INSERT INTO collection_generations VALUES
+			(?,'generation-1',0,NULL,NULL,NULL),(?,'generation-2',1,'generation-1',?,?)`,
+			source, source, len(first), hash(first)); err != nil {
 			t.Fatal(err)
 		}
-		var first, second []byte
-		base := time.Date(2026, 11, 26, 2, 0, 0, 0, time.UTC)
-		for i := range 20 {
-			line := fmt.Sprintf(`{"time_iso8601":%q,"remote_addr":"192.0.2.20","request_method":"GET","request_uri":"/probe/%02d","status":404,"body_bytes_sent":0}`+"\n",
-				base.Add(time.Duration(i)*time.Second).Format(time.RFC3339), i)
-			if i < 19 {
-				first = append(first, line...)
-			} else {
-				second = append(second, line...)
-			}
-		}
-		input := dataset.Input{Format: "nginx_json_v1", SourceHost: "web-node-01"}
-		for index, body := range [][]byte{first, second} {
-			start, line := int64(0), int64(1)
-			if index == 1 {
-				start, line = int64(len(first)), 20
-			}
-			if err := datasets.PublishBatch(ctx, input, body, dataset.Batch{SourceID: "nginx-source", Generation: "generation-1",
-				StartOffset: start, EndOffset: start + int64(len(body)), FirstLine: line},
-				func(context.Context, *sql.Tx, dataset.Dataset) error { return nil }); err != nil {
+		return "generation-2", 0, 1
+	}
+	for _, tc := range []struct {
+		name    string
+		elapsed time.Duration
+		want    int
+	}{
+		{"Distinct", time.Minute, 1},
+		{"DistinctExpired", time.Minute + time.Microsecond, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, datasets, store := setup(t)
+			ctx := context.Background()
+			publishFixture(t, s, "R-002", 1)
+			if _, err := store.DB.Exec(`INSERT INTO log_sources(id,source_ref,binding_hash,name,enabled,interval_seconds,format,year,timezone,row_version,file_generation)
+			VALUES('nginx-source','synthetic',?,'web-node-01',1,30,'nginx_json_v1',0,'',1,'generation-1')`, strings.Repeat("0", 64)); err != nil {
 				t.Fatal(err)
 			}
-		}
-		for range 2 {
-			if worked, err := s.processNext(ctx); !worked || err != nil {
-				t.Fatal(worked, err)
+			var first, second []byte
+			base := time.Date(2026, 11, 26, 2, 0, 0, 0, time.UTC)
+			for i := range 20 {
+				elapsed := time.Duration(i) * time.Second
+				if i == 19 {
+					elapsed = tc.elapsed
+				}
+				line := fmt.Sprintf(`{"time_iso8601":%q,"remote_addr":"192.0.2.20","request_method":"GET","request_uri":"/probe/%02d","status":404,"body_bytes_sent":0}`+"\n",
+					base.Add(elapsed).Format(time.RFC3339Nano), i)
+				if i < 19 {
+					first = append(first, line...)
+				} else {
+					second = append(second, line...)
+				}
 			}
-		}
-		alerts, err := s.Alerts(ctx, Filter{Limit: 10})
-		if err != nil || len(alerts.Items) != 1 || alerts.Items[0].Finding.RuleID != "R-002" || alerts.Items[0].Finding.ActualDistinct != 20 || len(alerts.Items[0].Finding.Evidence) != 20 {
-			t.Fatal(alerts, err)
-		}
-	})
+			input := dataset.Input{Format: "nginx_json_v1", SourceHost: "web-node-01"}
+			for index, body := range [][]byte{first, second} {
+				generation, start, line := "generation-1", int64(0), int64(1)
+				if index == 1 {
+					generation, start, line = nextBatch(t, store.DB, "nginx-source", first, 20)
+				}
+				if err := datasets.PublishBatch(ctx, input, body, dataset.Batch{SourceID: "nginx-source", Generation: generation,
+					StartOffset: start, EndOffset: start + int64(len(body)), FirstLine: line},
+					func(context.Context, *sql.Tx, dataset.Dataset) error { return nil }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				if worked, err := s.processNext(ctx); !worked || err != nil {
+					t.Fatal(worked, err)
+				}
+			}
+			alerts, err := s.Alerts(ctx, Filter{Limit: 10})
+			if err != nil || len(alerts.Items) != tc.want {
+				t.Fatal(alerts, err)
+			}
+			if tc.want == 1 && (alerts.Items[0].Finding.RuleID != "R-002" || alerts.Items[0].Finding.ActualDistinct != 20 || len(alerts.Items[0].Finding.Evidence) != 20) {
+				t.Fatal(alerts, err)
+			}
+		})
+	}
 
 	t.Run("Sequence", func(t *testing.T) {
 		s, datasets, store := setup(t)
@@ -208,14 +244,20 @@ func TestCrossBatchDistinctAndSequence(t *testing.T) {
 		}
 		lines := bytes.SplitAfter(first, []byte{'\n'})
 		finish := bytes.Replace(lines[4], []byte("Failed password"), []byte("Accepted password"), 1)
-		finish = bytes.Replace(finish, []byte("10:04:00"), []byte("10:05:00"), 1)
+		// 换代时让新文件首行与旧文件末行同微秒，必须先读完旧代次。
+		minute := 5
+		if rotated {
+			minute = 4
+		}
+		finishTime := fmt.Sprintf("10:%02d:00", minute)
+		finish = bytes.Replace(finish, []byte("10:04:00"), []byte(finishTime), 1)
 		input := dataset.Input{Format: "ssh_rfc3339", SourceHost: "server-node-01"}
+		generation, start, line := "generation-1", int64(0), int64(1)
 		for index, body := range [][]byte{first, finish} {
-			start, line := int64(0), int64(1)
 			if index == 1 {
-				start, line = int64(len(first)), 6
+				generation, start, line = nextBatch(t, store.DB, "ssh-source", first, 6)
 			}
-			if err := datasets.PublishBatch(ctx, input, body, dataset.Batch{SourceID: "ssh-source", Generation: "generation-1",
+			if err := datasets.PublishBatch(ctx, input, body, dataset.Batch{SourceID: "ssh-source", Generation: generation,
 				StartOffset: start, EndOffset: start + int64(len(body)), FirstLine: line},
 				func(context.Context, *sql.Tx, dataset.Dataset) error { return nil }); err != nil {
 				t.Fatal(err)
@@ -230,11 +272,12 @@ func TestCrossBatchDistinctAndSequence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var sequenceID string
+		var sequenceID, digest string
 		for _, alert := range alerts.Items {
 			if alert.Finding.RuleID == "R-003" {
 				sequenceID = alert.ID
-				if alert.Finding.TriggerTimeUS != time.Date(2026, 11, 26, 2, 5, 0, 0, time.UTC).UnixMicro() || len(alert.Finding.Evidence) != 6 {
+				digest = alert.Finding.ResultDigest
+				if alert.Finding.TriggerTimeUS != time.Date(2026, 11, 26, 2, minute, 0, 0, time.UTC).UnixMicro() || len(alert.Finding.Evidence) != 6 {
 					t.Fatal(alert)
 				}
 			}
@@ -250,13 +293,22 @@ func TestCrossBatchDistinctAndSequence(t *testing.T) {
 		if err != nil || len(evidence.Items) != 6 || evidence.Items[0].Event.DatasetID == evidence.Items[5].Event.DatasetID {
 			t.Fatal(evidence, err)
 		}
-		var secondTask string
-		if err := store.DB.QueryRow(`SELECT t.id FROM analysis_tasks t JOIN collection_batches b ON b.dataset_id=t.dataset_id WHERE b.start_offset=?`, len(first)).Scan(&secondTask); err != nil {
+		if _, err := s.ActOnAlert(ctx, "admin", "claim", "sequence-claim", sequenceID, Disposition{Action: "claim", RowVersion: 1}); err != nil {
 			t.Fatal(err)
 		}
-		repeatedFinish := bytes.Replace(finish, []byte("10:05:00"), []byte("10:06:00"), 1)
-		if err := datasets.PublishBatch(ctx, input, repeatedFinish, dataset.Batch{SourceID: "ssh-source", Generation: "generation-1",
-			StartOffset: int64(len(first) + len(finish)), EndOffset: int64(len(first) + len(finish) + len(repeatedFinish)), FirstLine: 7},
+		closed, err := s.ActOnAlert(ctx, "admin", "close", "sequence-close", sequenceID, Disposition{Action: "false_positive", Reason: "合成样本", RowVersion: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		secondDataset := evidence.Items[5].Event.DatasetID
+		var secondTask string
+		if err := store.DB.QueryRow(`SELECT id FROM analysis_tasks WHERE dataset_id=?`, secondDataset).Scan(&secondTask); err != nil {
+			t.Fatal(err)
+		}
+		repeatedFinish := bytes.Replace(finish, []byte(finishTime), []byte("10:06:00"), 1)
+		start += int64(len(finish))
+		if err := datasets.PublishBatch(ctx, input, repeatedFinish, dataset.Batch{SourceID: "ssh-source", Generation: generation,
+			StartOffset: start, EndOffset: start + int64(len(repeatedFinish)), FirstLine: line + 1},
 			func(context.Context, *sql.Tx, dataset.Dataset) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
@@ -274,6 +326,22 @@ func TestCrossBatchDistinctAndSequence(t *testing.T) {
 		if err != nil || rerun.NewAlerts != 0 || rerun.ReusedAlerts != 1 || count(t, store, "alerts") != 2 ||
 			count(t, store, "notification_deliveries") != 1 {
 			t.Fatal(rerun, err)
+		}
+		manual, err := s.Create(ctx, "admin", "manual", "sequence-manual", secondDataset, "", RuleRef{"R-003", 1})
+		if err != nil || manual.TotalEvents != 6 || manual.Snapshot.OrderingVersion != rerun.Snapshot.OrderingVersion {
+			t.Fatal(manual, err)
+		}
+		if worked, err := s.processNext(ctx); !worked || err != nil {
+			t.Fatal(worked, err)
+		}
+		manual, err = s.Task(ctx, manual.ID)
+		if err != nil || manual.ReusedAlerts != 1 || manual.NewAlerts != 0 {
+			t.Fatal(manual, err)
+		}
+		after, err := s.Alert(ctx, sequenceID)
+		if err != nil || after.Status != "false_positive" || after.AssigneeID != "admin" || after.RowVersion != closed.RowVersion ||
+			after.Finding.ResultDigest != digest || count(t, store, "alert_actions") != 2 || count(t, store, "notification_deliveries") != 1 {
+			t.Fatal(after, err)
 		}
 	})
 }
