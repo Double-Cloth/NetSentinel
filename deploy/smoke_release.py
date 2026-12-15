@@ -7,8 +7,11 @@ import json
 import secrets
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -89,7 +92,84 @@ def smoke(args):
         post(browser, args.origin, csrf, f"/rules/{rule}/publish",
              {"draft_revision": 1, "row_version": 0}, 201)
         rules[rule] = check_fixture(browser, args.origin, csrf, rule, body, count)
-    return {"readiness": ready, "dataset_count": len(rules), "rules": rules}
+    report = {"readiness": ready, "dataset_count": len(rules), "rules": rules}
+    if args.roles:
+        report["roles"] = check_roles(browser, args.origin, session, basic["dataset_id"])
+    return report
+
+
+def check_roles(admin, origin, session, dataset_id):
+    """仅在本次空卷创建合成账号，验证并发、审计及旧会话失效。"""
+    clients = {"admin": (admin, session)}
+    for role in ("analyst", "auditor"):
+        credentials = {"username": "wp18_" + role, "password": secrets.token_urlsafe(32)}
+        post(admin, origin, session["csrf_token"], "/users", {**credentials, "role": role}, 201)
+        client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        member = post(client, origin, "", "/auth/login", credentials, 200)
+        require(member["user"]["role"] == role, "账号角色不符")
+        clients[role] = (client, member)
+
+    auditor, _ = clients["auditor"]
+    analyst, member = clients["analyst"]
+    alerts = get(auditor, origin, "/alerts?dataset_id=" + dataset_id)
+    require(alerts["total"] == len(alerts["items"]) == 1, "认领样本不唯一")
+    alert = alerts["items"][0]
+    path = "/alerts/" + alert["id"]
+    barrier = threading.Barrier(2, timeout=10)
+
+    def claim(role):
+        client, user = clients[role]
+        if role != "auditor":
+            barrier.wait()
+        try:
+            post(client, origin, user["csrf_token"], path + "/claim",
+                 {"row_version": alert["row_version"]}, 200, secrets.token_hex(16))
+            return 200
+        except urllib.error.HTTPError as error:
+            return error.code
+
+    require(claim("auditor") == 403, "审计者认领未被拒绝")
+    roles = ("admin", "analyst")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        codes = list(pool.map(claim, roles))
+    require(sorted(codes) == [200, 409], "并发认领不是一人成功、一人冲突")
+    owner, identity = clients[roles[codes.index(200)]]
+    claimed = get(auditor, origin, path)
+    require(claimed["assignee_id"] == identity["user"]["id"], "认领人不一致")
+    post(owner, origin, identity["csrf_token"], path + "/actions",
+         {"row_version": claimed["row_version"], "action": "false_positive", "reason": "合成验收样本"},
+         200, secrets.token_hex(16))
+    before = get(auditor, origin, path)
+    history = get(auditor, origin, path + "/actions")["items"]
+    require(before["status"] == "false_positive" and
+            [item["action"] for item in history] == ["false_positive", "claim"], "处置历史不完整")
+    task = get(analyst, origin, "/tasks?dataset_id=" + dataset_id)["items"][0]
+    rerun = post(analyst, origin, member["csrf_token"], "/tasks/" + task["id"] + "/rerun",
+                 {}, 202, secrets.token_hex(16))
+    result = completed(analyst, origin, rerun["id"])
+    require(result["snapshot_hash"] == task["snapshot_hash"] and result["new_alerts"] == 0
+            and result["reused_alerts"] == 1 and before == get(auditor, origin, path)
+            and history == get(auditor, origin, path + "/actions")["items"], "重跑改变了处置或证据")
+    audit = get(auditor, origin, "/audit-logs?action=rule.publish&actor_id=" + session["user"]["id"])["items"]
+    require({entry["object_id"] for entry in audit} == {"R-002", "R-003"} and
+            all(entry["created_at_us"] and entry["change"]["version"] == 1 and entry["change"]["spec_hash"]
+                for entry in audit), "无法核对规则发布审计")
+    account = next(u for u in get(admin, origin, "/users")["items"] if u["id"] == member["user"]["id"])
+    disable = urllib.request.Request(origin + "/api/v1/users/" + account["id"], method="PATCH",
+        data=json.dumps({"row_version": account["row_version"], "enabled": False}).encode(),
+        headers={"Origin": origin, "X-CSRF-Token": session["csrf_token"], "Content-Type": "application/json"})
+    with admin.open(disable, timeout=10) as response:
+        require(response.status == 200, "停用账号失败")
+    try:
+        get(analyst, origin, "/auth/me")
+    except urllib.error.HTTPError as error:
+        require(error.code == 401, "停用后的旧会话应返回 401")
+    else:
+        raise ValueError("停用后旧会话仍可用")
+    require(get(auditor, origin, "/audit-logs?action=users.update&object_id=" + account["id"])["items"],
+            "停用未写入审计")
+    return {"claim": dict(zip(roles, codes)), "auditor_claim": 403, "history": len(history),
+            "rerun_reused": result["reused_alerts"], "disabled_session": 401, "publish_audits": len(audit)}
 
 
 def check_fixture(browser, origin, csrf, rule, raw, count):
@@ -160,8 +240,11 @@ def main():
     parser.add_argument("--origin", required=True)
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--rules-dir", type=Path, help="在空卷追加验证 v0.2 的 R-002、R-003 和重跑")
+    parser.add_argument("--roles", action="store_true", help="在空卷追加三角色、并发处置、审计与会话验证")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.roles and not args.rules_dir:
+        parser.error("--roles 需要 --rules-dir 提供规则与审计样本")
     try:
         result = json.dumps(smoke(args), ensure_ascii=False, indent=2) + "\n"
         if args.output:

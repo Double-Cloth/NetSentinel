@@ -1,6 +1,6 @@
 {
-  "checked_on": "2026-12-12",
-  "source_commit": "c63a54b",
+  "checked_on": "2026-12-15",
+  "source_commit": "a88a6a2b08c674a08d3e3e167798fe13c7ac9134",
   "items": [
     {
       "id": "D01",
@@ -61,7 +61,8 @@
         "Documentation/Planning/03_独立规则引擎详细设计.md",
         "Documentation/Planning/04_前后端与数据实现设计.md",
         "Documentation/ADR/010_跨批次来源前缀回放.md",
-        "Documentation/ADR/012_告警处置事务与幂等.md"
+        "Documentation/ADR/012_告警处置事务与幂等.md",
+        "Documentation/ADR/013_受控日志轮转与跨代次回放.md"
       ],
       "gaps": [
         "第 14 周概要设计待人工评审与课堂签字，构件详细设计按第 15 周要求另行定稿"
@@ -77,11 +78,11 @@
         ".github/workflows/ci.yml",
         "engine/go.mod",
         "backend/go.mod",
-        "frontend/package.json"
+        "frontend/package.json",
+        "deploy/release-manifests/v0.3.0.json"
       ],
       "gaps": [
-        "固定最终发布提交",
-        "归档对应 PR、CI 和人工 Review"
+        "对照验收 PR 的最终 Review、CI 和正式发布标签"
       ]
     },
     {
@@ -92,11 +93,15 @@
       "evidence": [
         "Documentation/Testing/WP-17_v0.2重跑与故障验收.md",
         "Documentation/Testing/WP-16_告警与任务前端验收.md",
-        "Documentation/Testing/WP-17_十万事件引擎性能基线.md"
+        "Documentation/Testing/WP-17_十万事件引擎性能基线.md",
+        "Documentation/Testing/WP-17_v0.3集成验收.md",
+        "Documentation/Testing/wp17-v0.3.0.json",
+        "deploy/benchmark_pipeline.py",
+        "backend/internal/collection/scheduled_alert_test.go"
       ],
       "gaps": [
-        "补完整链路基准和目标环境测量",
-        "通知及最终 UC 全量验收待补"
+        "复验约定 Linux 目标环境与授权测试群实际收件",
+        "跟踪 Windows 直连时的一次连接重置"
       ]
     },
     {
@@ -108,11 +113,11 @@
         "Documentation/Planning/01_详细项目计划书.md",
         "Documentation/Implementation/v0.1.0_交付索引.md",
         "Documentation/Iterations/v0.2_发布准备与回顾.md",
-        "Documentation/Iterations/v0.2_引擎与幂等抽样复核.md"
+        "Documentation/Iterations/v0.2_引擎与幂等抽样复核.md",
+        "Documentation/Iterations/v0.3_权限处置通知抽样与回顾.md"
       ],
       "gaps": [
-        "v0.2 放行与实际回顾未全部完成",
-        "补 v0.3 第二次正式评审及回顾"
+        "核实三轮增量的课堂回顾与两次正式抽样的真实参与者和评审轮换"
       ]
     },
     {
@@ -124,11 +129,13 @@
         "Documentation/Implementation/WP-18_发布资产与干净环境验证.md",
         "Documentation/Implementation/WP-18_离线数据卷备份恢复.md",
         "Documentation/Implementation/WP-18_版本回滚演练.md",
-        "Documentation/Delivery/答辩演示脚本.md"
+        "Documentation/Delivery/答辩演示脚本.md",
+        "deploy/smoke_release.py",
+        "deploy/release-manifests/v0.2.0.json",
+        "deploy/release-manifests/v0.3.0.json"
       ],
       "gaps": [
-        "以最终版本复核部署资产",
-        "填写真实排练版本卡"
+        "按公开附件复核排练环境并填写真实排练版本卡"
       ]
     },
     {
@@ -139,7 +146,8 @@
       "evidence": [
         "Documentation/Delivery/AI辅助工作记录.md",
         "Documentation/Implementation/WP-12_规则沙箱与证据时间线.md",
-        "Documentation/Implementation/WP-14_告警认领与处置.md"
+        "Documentation/Implementation/WP-14_告警认领与处置.md",
+        "Documentation/Iterations/v0.3_权限处置通知抽样与回顾.md"
       ],
       "gaps": [
         "各成员补充实际使用及人工核验记录",
