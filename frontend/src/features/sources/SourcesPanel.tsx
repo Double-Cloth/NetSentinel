@@ -61,7 +61,7 @@ function SourceHealth({ health }: Pick<Source, 'health'>) {
 }
 
 export function RecentSources({ session, onNavigate }: Pick<DatasetNavigation, 'onNavigate'> & { session: Session }) {
-  const query = useAPI<Page<Source>>('/log-sources?order=attention&limit=3', refreshSources)
+  const query = useAPI<Page<Source>>('/log-sources?order=attention&limit=3', { pollWhen: refreshSources })
   return <section className="panel sources-preview" aria-labelledby="recent-sources-heading">
     <div className="section-heading"><h2 id="recent-sources-heading">日志源状态</h2><a href={sourcePath} onClick={event => onNavigate(event, sourcePath)}>查看全部来源<Icon name="arrow" size={16} /></a></div>
     <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
@@ -105,7 +105,7 @@ function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<t
 
 export function SourcesPanel({ session, onNavigate, go }: DatasetNavigation & { session: Session }) {
   const [offset, setOffset] = useState(0)
-  const query = useAPI<Page<Source>>('/log-sources?offset=' + offset, refreshSources)
+  const query = useAPI<Page<Source>>('/log-sources?offset=' + offset, { pollWhen: refreshSources })
   return <>
     <section className="panel" aria-labelledby="sources-heading">
       <div className="section-heading"><h2 id="sources-heading">授权日志源</h2><button type="button" onClick={query.reload}>刷新状态</button></div>
@@ -132,8 +132,8 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
   const apiPath = '/log-sources/' + encodeURIComponent(id)
   const url = sourcePath + '/' + id
   const managed = session.permissions.includes('sources.manage')
-  const query = useAPI<Source>(apiPath, refreshSources)
-  const attempts = useAPI<Page<Attempt>>(apiPath + '/attempts?offset=' + offset, offset === 0 ? refreshSources : pendingAttempts)
+  const query = useAPI<Source>(apiPath, { pollWhen: refreshSources })
+  const attempts = useAPI<Page<Attempt>>(apiPath + '/attempts?offset=' + offset, { pollWhen: offset === 0 ? refreshSources : pendingAttempts })
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const request = useRef<{ signature: string; key: string }>(null)
@@ -198,7 +198,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
 }
 
 function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: DatasetNavigation['onNavigate'] }) {
-  const query = useAPI<Attempt>(path, pendingAttempt)
+  const query = useAPI<Attempt>(path, { pollWhen: pendingAttempt })
   const item = query.data
   return <section className="panel" aria-labelledby="attempt-heading">
     <h2 id="attempt-heading">执行详情</h2><QueryState loading={query.loading && !item} error={query.error} retry={query.reload} />

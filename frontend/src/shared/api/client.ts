@@ -11,34 +11,62 @@ export class ApiError extends Error {
   }
 }
 
-export async function fetchHealth(signal: AbortSignal): Promise<Health> {
+export const sessionExpired = 'netsentinel:session-expired'
+export const sessionCheck = 'netsentinel:session-check'
+
+export type JSONDecoder = (source: string) => unknown
+const requestTimeoutMS = 30_000
+
+// 业务接口的 401 才触发重新登录，认证错误由入口表单呈现。
+export async function send<T>(path: string, options: RequestInit, kind: 'business' | 'auth' | 'health', decode?: JSONDecoder) {
+  const headers = options.headers instanceof Headers || Array.isArray(options.headers)
+    ? new Headers(options.headers) : { ...options.headers, Accept: 'application/json' }
+  if (headers instanceof Headers) headers.set('Accept', 'application/json')
+  const deadline = AbortSignal.timeout(kind === 'health' ? 6000 : requestTimeoutMS)
+  const retry = kind === 'business' ? '请重试。已填写内容仍保留。' : '请重试。'
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
+  function throwIfAborted() {
+    if (!signal.aborted) return
+    if (deadline.aborted && signal.reason === deadline.reason) {
+      throw new ApiError(kind === 'health' ? '服务检查超时，请重新检查。' : '请求超时，' + retry, 0)
+    }
+    throw signal.reason
+  }
   let response: Response
   try {
-    response = await fetch('/api/v1/health/ready', {
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-      signal,
-    })
+    response = await fetch(`/api/v1${path}`, { ...options, headers, credentials: 'same-origin', signal })
   } catch {
-    if (signal.aborted) throw signal.reason
-    throw new ApiError('无法连接服务，请确认后端已启动后重试。', 0)
+    throwIfAborted()
+    if (kind === 'health') throw new ApiError('无法连接服务，请确认后端已启动后重试。', 0)
+    throw new ApiError(!options.method || options.method === 'GET' ? '无法连接服务，请重试。' : '无法连接服务，' + retry, 0)
   }
-  let payload: unknown
-  try {
-    payload = await response.json()
-  } catch {
-    throw new ApiError('服务响应格式无效，请重新检查。', response.status)
+  throwIfAborted()
+  if (kind === 'business' && response.status === 401) window.dispatchEvent(new Event(sessionExpired))
+  const status = response.status
+  if (status === 204 && kind === 'auth' && path === '/auth/logout') return { status, data: undefined }
+  const payload = decode && response.ok ? response.text().then(decode) : response.json()
+  const body = await payload.catch((failure: unknown) => {
+    throwIfAborted()
+    if (failure instanceof ApiError) throw failure
+    return null
+  }) as { data?: T; error?: { message?: string; details?: { path: string; message: string }[] }; request_id?: string } | null
+  throwIfAborted()
+  const invalid = kind === 'health' ? '服务响应格式无效，请重新检查。' : '服务响应格式无效，请重试。'
+  if (kind === 'health' && (!body || typeof body !== 'object')) throw new ApiError(invalid, status)
+  if (!response.ok && !(kind === 'health' && status === 503)) {
+    const message = body?.error?.message
+    throw new ApiError(typeof message === 'string' ? message : '请求失败，请重试。', status, body?.request_id, body?.error?.details)
   }
-  if (!payload || typeof payload !== 'object') throw new ApiError('服务响应格式无效，请重新检查。', response.status)
-  const body = payload as { data?: Partial<Health>; error?: { message?: string }; request_id?: string }
-  if (!response.ok && response.status !== 503) {
-    throw new ApiError(body.error?.message ?? '服务检查失败，请稍后重试。', response.status, body.request_id)
-  }
-  const health = body.data
+  if (body?.data == null) throw new ApiError(invalid, status, body?.request_id)
+  return { status, data: body.data, requestId: body.request_id }
+}
+
+export async function fetchHealth(signal: AbortSignal): Promise<Health> {
+  const { data: health, status, requestId } = await send<Partial<Health>>('/health/ready', { signal }, 'health')
   if (!health || !['ok', 'unavailable'].includes(health.status ?? '') ||
       typeof health.engine_semantics_version !== 'string' ||
       !['api', 'database', 'directory'].every(key => ['ready', 'unavailable'].includes(health.checks?.[key as keyof Health['checks']] ?? ''))) {
-    throw new ApiError('服务响应格式无效，请重新检查。', response.status, body.request_id)
+    throw new ApiError('服务响应格式无效，请重新检查。', status, requestId)
   }
   return health as Health
 }

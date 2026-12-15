@@ -19,13 +19,13 @@ export function SandboxPanel({ raw, session, onNavigate }: { raw: string; sessio
   if (pagination.source !== source) setPagination({ source, offset: 0 })
   const offset = pagination.source === source ? pagination.offset : 0
   const setOffset = (offset: number) => setPagination({ source, offset })
-  const datasets = useAPI<Page<Dataset>>(`/datasets?limit=25&offset=${offset}&source=${source}`, undefined, !!source)
+  const datasets = useAPI<Page<Dataset>>(`/datasets?limit=25&offset=${offset}&source=${source}`, { enabled: !!source })
   const [selected, setSelected] = useState<Dataset>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [id, setID] = useState('')
   const attempt = useRef<{ body: string; key: string } | undefined>(undefined)
-  const result = useAPI<SandboxTask>('/rules/sandbox/' + id, active, !!id, decodeRuleJSON)
+  const result = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: !!id, decode: decodeRuleJSON })
   const busy = pending || !!(result.data && active(result.data))
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -78,7 +78,7 @@ export function SandboxPanel({ raw, session, onNavigate }: { raw: string; sessio
 
 export function SandboxDetail({ id, session, onNavigate }: { id: string; session: Session } & Pick<DatasetNavigation, 'onNavigate'>) {
   const allowed = session.permissions.includes('rules.sandbox')
-  const query = useAPI<SandboxTask>('/rules/sandbox/' + id, active, allowed, decodeRuleJSON)
+  const query = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: allowed, decode: decodeRuleJSON })
   return <><p><a href="/rules" onClick={event => onNavigate(event, '/rules')}>返回规则库</a></p>
     {!allowed ? <p>当前角色不能查看沙箱结果。</p> : <section className="panel" aria-labelledby="sandbox-detail-heading">
       <h2 id="sandbox-detail-heading">规则沙箱结果</h2><QueryState {...query} retry={query.reload} />

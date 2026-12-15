@@ -10,10 +10,10 @@ type HistoryProps = { id: string; version: string; search: string } & DatasetNav
 export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProps) {
   const [offset, setOffset] = useState(0)
   const path = '/rules/' + id + '/versions'
-  const current = useAPI<PublishedRule>(path + '/' + version, undefined, true, decodeRuleJSON)
+  const current = useAPI<PublishedRule>(path + '/' + version, { decode: decodeRuleJSON })
   const history = useAPI<Page<PublishedRule>>(path + '?offset=' + offset)
   const compare = new URLSearchParams(search).get('compare') ?? (Number(version) > 1 ? String(Number(version) - 1) : '')
-  const previous = useAPI<PublishedRule>(path + '/' + encodeURIComponent(compare), undefined, !!compare && compare !== version, decodeRuleJSON)
+  const previous = useAPI<PublishedRule>(path + '/' + encodeURIComponent(compare), { enabled: !!compare && compare !== version, decode: decodeRuleJSON })
   const changes = previous.data && current.data && ruleDifferences(previous.data.snapshot.spec, current.data.snapshot.spec)
   return <>
     <p><a href="/rules" onClick={event => onNavigate(event, '/rules')}>返回规则库</a></p>
