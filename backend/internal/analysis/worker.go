@@ -144,12 +144,11 @@ func (s *Service) execute(ctx context.Context, task Task) (engine.RunStats, erro
 		return engine.RunStats{}, ErrInput
 	}
 	if scope := task.Snapshot.SourceScope; scope != nil {
-		var source, generation string
-		var end int64
-		if err := s.db.QueryRowContext(ctx, `SELECT source_id,generation,end_offset FROM collection_batches WHERE dataset_id=?`, task.DatasetID).Scan(&source, &generation, &end); err != nil {
+		actual, err := scanScope(s.db.QueryRowContext(ctx, scopeQuery, task.DatasetID))
+		if err != nil {
 			return engine.RunStats{}, err
 		}
-		if source != scope.SourceID || generation != scope.Generation || end != scope.EndOffset || task.Snapshot.OrderingVersion != "event-time-source-offset-v2" {
+		if actual != *scope || task.Snapshot.OrderingVersion != scope.ordering() {
 			return engine.RunStats{}, ErrInput
 		}
 	}
@@ -189,14 +188,14 @@ type storedIterator struct {
 	processed     int
 }
 
-// 同代次前缀只排序一次。多取一个 ID，让引擎仍能区分恰好到达配额与输入超限。
+// 来源前缀只排序一次。多取一个 ID，让引擎仍能区分恰好到达配额与输入超限。
 func (i *storedIterator) loadSourceEventIDs(ctx context.Context) error {
-	rows, err := i.service.db.QueryContext(ctx, `SELECT e.id FROM collection_batches b
+	where, args := i.scope.bounds()
+	rows, err := i.service.db.QueryContext(ctx, `SELECT e.id FROM `+sourceBatches+`
 		JOIN events e ON e.dataset_id=b.dataset_id
 		JOIN raw_lines l ON l.file_id=e.file_id AND l.line_no=e.line_no
-		WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?
-		ORDER BY e.event_time_us,b.start_offset+l.byte_offset LIMIT ?`,
-		i.scope.SourceID, i.scope.Generation, i.scope.EndOffset, i.maxEvents+1)
+		WHERE `+where+` ORDER BY e.event_time_us,g.ordinal,b.start_offset+l.byte_offset LIMIT ?`,
+		append(args, i.maxEvents+1)...)
 	if err != nil {
 		return err
 	}

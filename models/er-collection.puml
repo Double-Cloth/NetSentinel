@@ -42,6 +42,15 @@ entity collection_batches {
   --
   end_offset, first_line
 }
+entity collection_generations {
+  PK  source_id, generation
+  FK  source_id
+  FK  source_id, previous_generation
+  UK  source_id, ordinal
+  UK  source_id, previous_generation
+  --
+  previous_end_offset, previous_anchor_hash
+}
 entity datasets {
   PK  id
   UK  digest
@@ -77,6 +86,8 @@ users "1" -- "0..*" collection_requests
 users "0..1" -- "0..*" collection_attempts
 log_sources "1" -- "0..*" collection_attempts
 log_sources "1" -- "0..*" collection_batches
+log_sources "1" -- "0..*" collection_generations
+collection_generations "0..1" -- "0..1" collection_generations : 前代
 collection_attempts "0..*" -- "0..1" datasets : batch_id
 collection_batches "0..1" -- "1" datasets
 datasets "1" -- "0..1" source_files

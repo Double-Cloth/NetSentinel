@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
@@ -228,5 +229,74 @@ func TestUpgradeV01QueuedTaskAndAutomaticIdentity(t *testing.T) {
 	finished, err := service.Task(ctx, rerun.ID)
 	if err != nil || finished.Status != "succeeded" || finished.NewAlerts != 0 || finished.ReusedAlerts != 1 {
 		t.Fatal("升级前快照未复用同一告警指纹", finished, err)
+	}
+}
+
+func TestUpgradeQueuedSourcePrefix(t *testing.T) {
+	ctx := t.Context()
+	store, dir := oldStore(t, "0001_identity.sql", "0002_datasets.sql", "0003_analysis.sql", "0004_collection.sql",
+		"0005_rule_lifecycle.sql", "0006_sandbox.sql", "0007_alert_actions.sql", "0008_registration.sql",
+		"0009_registration_settings.sql", "0010_notification_outbox.sql")
+	if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at) VALUES('admin','admin','synthetic','admin',0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewService(ctx, store.DB); err != nil {
+		t.Fatal(err)
+	}
+	datasets, err := dataset.NewService(store.DB, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaySource(t, store.DB, "replay")
+	first := publishReplayBatch(t, datasets, "replay", "g1", 0, 1, []byte(strings.Repeat(replayLine, 4)))
+	d := publishReplayBatch(t, datasets, "replay", "g1", first.Batch.EndOffset, 5, []byte(replayLine))
+	// 使用迁移前的字段顺序和范围，不能依赖当前 SourceScope 的序列化。
+	fixed, err := json.Marshal(seededRule(t, store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := engine.DefaultOptions()
+	options.MaxEvents, options.MaxFindings, options.MaxEvidenceRefs = 100000, 2000, 20000
+	budget, err := json.Marshal(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := fmt.Sprintf(`{"dataset_id":%q,"dataset_digest":%q,"parser_version":%q,"rule":%s,"engine_build":"previous-build","ordering_version":"event-time-source-offset-v2","run_options":%s,"source_scope":{"source_id":"replay","generation":"g1","end_offset":%d}}`,
+		d.ID, d.Digest, d.ParserVersion, fixed, budget, d.Batch.EndOffset)
+	oldHash := hash([]byte(raw))
+	if _, err := store.DB.Exec(`INSERT INTO analysis_tasks(id,dataset_id,origin,created_at,request_id,snapshot_json,snapshot_hash,total_events)
+		VALUES('queued',?,'automatic',1,'old-request',?,?,5)`, d.ID, raw, oldHash); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := store.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count(t, store, "collection_generations") != 0 {
+		t.Fatal("升级不应推断历史交接")
+	}
+	if _, err := store.DB.Exec(`INSERT INTO collection_generations VALUES
+		('replay','g1',0,NULL,NULL,NULL),('replay','g2',1,'g1',?,?)`, d.Batch.EndOffset, hash([]byte(strings.Repeat(replayLine, 5)))); err != nil {
+		t.Fatal(err)
+	}
+	publishReplayBatch(t, datasets, "replay", "g2", 0, 1, []byte(replayLine))
+	service, err := NewService(ctx, store.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := service.processNext(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	rerun, err := service.Create(ctx, "admin", "rerun", "rerun-v2", "", "queued")
+	if err != nil || rerun.SnapshotHash != oldHash || rerun.TotalEvents != 5 {
+		t.Fatal("旧代次重跑范围或摘要改变", rerun, err)
+	}
+	if worked, err := service.processNext(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	task, err := service.Task(ctx, rerun.ID)
+	if err != nil || task.Status != "succeeded" || task.ReusedAlerts != 1 || task.NewAlerts != 0 || count(t, store, "alerts") != 1 {
+		t.Fatal(task, err)
 	}
 }

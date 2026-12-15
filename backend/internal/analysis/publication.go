@@ -146,8 +146,9 @@ func insertEvidence(ctx context.Context, tx *sql.Tx, task Task, alertID, raw str
 		FROM json_each(?, '$.evidence') ref CROSS JOIN events e ON e.id=(ref.value->>'event_id')`
 	args := []any{alertID, raw}
 	if scope := task.Snapshot.SourceScope; scope != nil {
-		query += ` CROSS JOIN collection_batches b ON b.dataset_id=e.dataset_id WHERE b.source_id=? AND b.generation=? AND b.end_offset<=?`
-		args = append(args, scope.SourceID, scope.Generation, scope.EndOffset)
+		where, bounds := scope.bounds()
+		query += ` CROSS JOIN collection_batches b ON b.dataset_id=e.dataset_id` + generationJoin + ` WHERE ` + where
+		args = append(args, bounds...)
 	} else {
 		query += ` WHERE e.dataset_id=?`
 		args = append(args, task.DatasetID)

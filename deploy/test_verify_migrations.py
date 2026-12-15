@@ -4,6 +4,7 @@ import hashlib
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from verify_migrations import verify
@@ -20,7 +21,7 @@ class VerifyMigrationsTests(unittest.TestCase):
         self.sql = b"CREATE TABLE example(id INTEGER PRIMARY KEY);\n"
         (self.migrations / "0001_example.sql").write_bytes(self.sql)
         self.checksum = hashlib.sha256(self.sql).hexdigest()
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db, db:
             db.execute(self.sql.decode())
             db.execute("CREATE TABLE schema_migrations(name TEXT PRIMARY KEY, checksum TEXT NOT NULL)")
             db.execute("INSERT INTO schema_migrations VALUES (?,?)", ("0001_example.sql", self.checksum))
@@ -39,7 +40,7 @@ class VerifyMigrationsTests(unittest.TestCase):
             verify(self.database, self.migrations)
 
     def test_foreign_key_violation_rejected(self):
-        with sqlite3.connect(self.database) as db:
+        with closing(sqlite3.connect(self.database)) as db, db:
             db.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")
             db.execute("CREATE TABLE child(parent_id INTEGER REFERENCES parent(id))")
             db.execute("INSERT INTO child VALUES(1)")

@@ -33,6 +33,7 @@ type entry struct {
 	User           string `json:"user"`
 	LogPath        string `json:"log_path"`
 	GenerationPath string `json:"generation_path"`
+	AllowHandoff   bool   `json:"allow_generation_handoff,omitempty"`
 	HostKeyFile    string `json:"host_key_file"`
 	PrivateKeyFile string `json:"private_key_file"`
 	binding        string

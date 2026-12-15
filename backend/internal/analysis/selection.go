@@ -27,15 +27,54 @@ type Snapshot struct {
 	SourceScope     *SourceScope      `json:"source_scope,omitempty"`
 }
 
-// SourceScope 固定采集批次任务的来源代次和已发布字节前缀；旧快照不含此字段，继续按单批次回放。
+// 序号 0 沿用同代次 v2 快照，省略新字段以保留旧任务摘要。
 type SourceScope struct {
 	SourceID   string `json:"source_id"`
 	Generation string `json:"generation"`
 	EndOffset  int64  `json:"end_offset"`
+	Ordinal    int64  `json:"ordinal,omitempty"`
 }
 
 func (s SourceScope) datasetID() string {
+	if s.Ordinal > 0 {
+		return "source-scope-v3:" + s.SourceID + ":" + s.Generation
+	}
 	return "source-scope-v2:" + s.SourceID + ":" + s.Generation
+}
+
+func (s SourceScope) ordering() string {
+	if s.Ordinal > 0 {
+		return "event-time-generation-offset-v3"
+	}
+	return "event-time-source-offset-v2"
+}
+
+const generationJoin = ` LEFT JOIN collection_generations g
+	ON g.source_id=b.source_id AND g.generation=b.generation`
+const sourceBatches = `collection_batches b` + generationJoin
+
+func scanScope(row scanner) (SourceScope, error) {
+	var scope SourceScope
+	err := row.Scan(&scope.SourceID, &scope.Generation, &scope.EndOffset, &scope.Ordinal)
+	return scope, err
+}
+
+const scopeQuery = `SELECT b.source_id,b.generation,b.end_offset,COALESCE(g.ordinal,0) FROM ` + sourceBatches + ` WHERE b.dataset_id=?`
+
+// 已封存前代不可再追加。目标代次只读到快照截止位置，不包含其后的新批次或新代次。
+func (s SourceScope) bounds() (string, []any) {
+	if s.Ordinal == 0 {
+		return `b.source_id=? AND b.generation=? AND b.end_offset<=?`, []any{s.SourceID, s.Generation, s.EndOffset}
+	}
+	return `b.source_id=? AND (g.ordinal<? OR (g.ordinal=? AND b.generation=? AND b.end_offset<=?))`,
+		[]any{s.SourceID, s.Ordinal, s.Ordinal, s.Generation, s.EndOffset}
+}
+
+func (s SourceScope) countEvents(ctx context.Context, tx *sql.Tx) (int, error) {
+	where, args := s.bounds()
+	var total int
+	err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+sourceBatches+` JOIN events e ON e.dataset_id=b.dataset_id WHERE `+where, args...).Scan(&total)
+	return total, err
 }
 
 // 单规则沿用旧快照布局，保留已排队任务、历史重跑和自动意图的摘要。
