@@ -50,7 +50,7 @@ def render(manifest, root=ROOT):
               "默认检查同时确认此索引与清单同步；失败返回非零状态。", "",
               "每轮发布前重新核对源码、PR、CI、Release、测试环境及剩余风险。"
               "真人主讲、互评、评审、排练和放行只能在实际发生后填写。"
-              "当前正式产品 Release 仅核实到 v0.1.0；v0.2 发布准备不等于发布完成。", "",
+              "示例软件的公开版本与附件以 [GitHub Releases](https://github.com/Double-Cloth/NetSentinel/releases) 为准，课程验收在 #28 单独跟踪。", "",
               "本轮 Codex 读取实际文件及 GitHub 记录生成索引。各源报告的环境、"
               "日期、测量范围和未完成项仍以原报告为准，不能把历史测试记作本轮执行。", ""]
     return "\n".join(lines)

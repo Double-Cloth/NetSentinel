@@ -14,11 +14,11 @@ NetSentinel 面向实验室、小型服务器和教学环境。项目以授权 N
 | 过程模型 | 需求基线约束下的增量迭代，按 v0.1、v0.2、v0.3 形成三个可运行交付 |
 | 选型理由 | 检测正确性和日志格式存在早期风险，先用最小纵向业务验证，再增加规则能力与产品流程，每轮保留测试、评审与回顾证据 |
 | 成功标准 | 三类规则结果正确，重复分析幂等，三角色权限有效，完整业务可复现，课程资料与发布记录对应 |
-| 当前阶段 | [v0.2.0 规则引擎核心与部署核验](Documentation/Iterations/v0.2_发布准备与回顾.md) · [版本下载](https://github.com/Double-Cloth/NetSentinel/releases) · [v0.1.0](https://github.com/Double-Cloth/NetSentinel/releases/tag/v0.1.0) |
+| 当前阶段 | [v0.3.0 集成验收](Documentation/Testing/WP-17_v0.3集成验收.md) · [版本下载](https://github.com/Double-Cloth/NetSentinel/releases) · [部署与回滚](Documentation/Implementation/WP-18_版本回滚演练.md) · [v0.2.0](https://github.com/Double-Cloth/NetSentinel/releases/tag/v0.2.0) |
 
 ## 主流程修订计划
 
-根据第 10 周教师建议及[变更 #58](https://github.com/Double-Cloth/NetSentinel/issues/58)，v0.1.0 的出口是“配置授权日志源 → 定时自动拉取 → 不可变批次 → R-001 自动分析 → 站内告警与证据”。手工上传用于补录与测试，人工处置和飞书通知在后续版本。采集网络访问由 backend 承担，引擎读取固定快照。工作包状态及剩余验收见 [v0.1.0 交付索引](Documentation/Implementation/v0.1.0_交付索引.md)。
+根据第 10 周教师建议及[变更 #58](https://github.com/Double-Cloth/NetSentinel/issues/58)，v0.1.0 的出口是“配置授权日志源 → 定时自动拉取 → 不可变批次 → R-001 自动分析 → 站内告警与证据”。手工上传用于补录与测试，v0.3 增加人工处置、飞书通知、投递恢复与工作台统计。采集网络访问由 backend 承担，引擎读取固定快照。工作包状态及剩余验收见 [v0.1.0 交付索引](Documentation/Implementation/v0.1.0_交付索引.md)。
 
 ## 当前实现与目录
 
@@ -157,7 +157,7 @@ go build ./...
 
 三类检测器共用规则发布、分析任务和沙箱入口。八条候选规则夹具与历史 Count 指纹验证见 [WP-09 交付记录](Documentation/Implementation/WP-09_三类检测与规则夹具.md)。逐条发布、整数证据精度、慢查询轮询及万条事件基准见 [分析链路稳定性验证](Documentation/Implementation/WP-08_固定规则分析与告警.md#2026-12-04-分析链路稳定性验证)。
 
-WP-17 的 100,000 条事件、8 条规则独立引擎基准与未完成的全链路验收项见 [性能基线记录](Documentation/Testing/WP-17_十万事件引擎性能基线.md)。
+WP-17 的[独立引擎基线](Documentation/Testing/WP-17_十万事件引擎性能基线.md)与 [v0.3 集成验收](Documentation/Testing/WP-17_v0.3集成验收.md)分别记录算法和完整链路。告警列表显示筛选后的总数，越界可返回首页。示例版本已在隔离环境验证三角色、定时采集、通知超时与恢复。真实外部收件及目标 Linux 主机性能待另验。[抽样与技术回顾](Documentation/Iterations/v0.3_权限处置通知抽样与回顾.md)说明版本范围，课程材料的缺项见 [#28](https://github.com/Double-Cloth/NetSentinel/issues/28)。
 
 第 13 周交付包括[需求分析规约和评审记录](Documentation/Requirements/需求分析规约_v1.md)、[追溯矩阵 v1](Documentation/Requirements/追溯矩阵_v1.md)及[分析模型包](models/README.md)。矩阵覆盖 24 条需求、对应的用例和 21 个分析类，可从类反查需求。文档 CI 执行 `python models/check_models.py`，校验模型结构、关键转换和双向追溯。[第 13 周任务 #98](https://github.com/Double-Cloth/NetSentinel/issues/98)
 
