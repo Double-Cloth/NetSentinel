@@ -1,17 +1,17 @@
 # NetSentinel HTTP API 契约 v1
 
-第 14 周 · WP-04 / D04 · [任务 #111](https://github.com/Double-Cloth/NetSentinel/issues/111) · [概要设计](概要设计规约_v1.md) · 评审稿 · 2026-12-12
+第 14 周 · WP-04 / D04 · [任务 #111](https://github.com/Double-Cloth/NetSentinel/issues/111) · [概要设计](概要设计规约_v1.md) · 评审稿 · 2026-12-15
 
-本契约按 `main` 的 `c63a54b` 核对[路由分派](../../backend/internal/api/server.go)、服务类型及测试。表内列出可调用的方法与路径，响应栏描述 `data` 内部。产品发布版本、接口前缀和引擎语义版本分别维护。[规划稿第 6 节](../Planning/04_前后端与数据实现设计.md)中的补录预览、导入重试和独立错误列表尚未提供。读取补录诊断使用行列表的 `classification=error`。
+本契约按 `c63a54b` 和 [#129](https://github.com/Double-Cloth/NetSentinel/issues/129) 核对[路由分派](../../backend/internal/api/server.go)、服务类型及测试。表内列出可调用的方法与路径，响应栏描述 `data` 内部。产品发布版本、接口前缀和引擎语义版本分别维护。[规划稿第 6 节](../Planning/04_前后端与数据实现设计.md)中的补录预览、导入重试和独立错误列表尚未提供。读取补录诊断使用行列表的 `classification=error`。
 
 ## 调用约定
 
 - 表中“公开”无需会话，“全部”包含 `admin`、`analyst`、`auditor`，“管理”仅 `admin`，“分析”包含 `admin` 与 `analyst`。对象级限制另列。服务端按有效会话和实际权限判断。
-- 路径中的 `{id}` 取对应资源标识，按单个路径段编码。GET、HEAD 无正文。除补录和注销外，写请求使用 `application/json` 和单个对象，仅传规定字段。普通 JSON 上限 8 KiB，登录和规则接口另列。ID 为字符串，规则发布版本、对象版本、计数和偏移量为整数，解析器版本和引擎语义版本为字符串，开关为布尔值。时间戳 `*_us` 是 UTC Unix 微秒整数，起止查询包含两端，起点不得晚于终点。
-- 已登录请求携带 `netsentinel_session` Cookie，有效期 8 小时，`HttpOnly`、`SameSite=Lax`、路径 `/`。写请求带匹配的单一 `Origin`，已登录的写操作另带 `X-CSRF-Token`，值取登录或会话查询的 `csrf_token`。登录校验来源和凭据，无需 CSRF 令牌。注册使用单独的令牌。部署时优先匹配 `NETSENTINEL_PUBLIC_ORIGIN`，未配置时仅接受本机回环来源。HTTPS 来源下设置 `Secure`。
+- 路径中的 `{id}` 取对应资源标识，按单个路径段编码。GET、HEAD 无正文。除补录和注销外，写请求使用 `application/json` 和单个 UTF-8 对象。请求外层拒绝顶层 `null`、重复键、未知或大小写不匹配的字段。规则内容另由编译器校验。普通 JSON 上限 8 KiB，登录和规则接口另列。ID 为字符串，规则发布版本、对象版本、计数和偏移量为整数，解析器版本和引擎语义版本为字符串，开关为布尔值。时间戳 `*_us` 是 UTC Unix 微秒整数，起止查询包含两端，起点不得晚于终点。
+- 已登录请求携带 `netsentinel_session` Cookie，有效期 8 小时，`HttpOnly`、`SameSite=Lax`、路径 `/`。写请求带匹配的单一 `Origin`，已登录的写操作另带唯一的 `X-CSRF-Token`（重复返回 403），值取登录或会话查询的 `csrf_token`。登录校验来源和凭据，无需 CSRF 令牌。注册使用单独的令牌。部署时优先匹配 `NETSENTINEL_PUBLIC_ORIGIN`，未配置时仅接受本机回环来源。HTTPS 来源下设置 `Secure`。
 - 表中标“需键”的操作必须发送单个 `Idempotency-Key`，值为 8–128 位 ASCII 字母、数字、下划线或短横线，日志源上限 64 位。对同一操作者的同一操作，超时后用原键和原参数重试可取回原记录，状态可能已推进。在幂等记录有效期内，同一键下的规范化请求摘要不同会触发 409。手动任务仅调整规则排列顺序不改变摘要，沙箱任务过期后原键可能创建新任务。新意图使用新键。并发更新另校验版本，遇到冲突先读取最新对象并核对输入。
 - 成功响应默认为 200，JSON 包含 `data` 和 `request_id`，错误时用 `error` 取代 `data`。同一标识出现在 `X-Request-ID` 响应头，缓存策略为 `no-store`。HEAD 与 204 无正文。可选字段可能省略，部分字段尚无值时返回 `null`。202 表示已受理，仍需查询业务状态。
-- 表中标“分页”的接口接受 `limit`（1–100，默认 25，数据集相关默认 50）和 `offset`（0–1000000，默认 0），返回 `{items,limit,offset,has_more}`。每个查询参数至多一次，只传表列筛选项。下一页取原偏移量加返回条数。动态列表可能变化，详情按 ID 定位。
+- 表中标“分页”的接口接受 `limit`（1–100，默认 25，数据集相关默认 50）和 `offset`（0–1000000，默认 0），返回 `{items,limit,offset,has_more}`。每个查询参数至多一次，只传表列筛选项。分页查询中的非法转义、重复键和未知筛选项返回 422。下一页取原偏移量加返回条数。动态列表可能变化，详情按 ID 定位。
 
 | HTTP 状态 | 典型错误与客户端处理 |
 | --- | --- |
@@ -121,9 +121,11 @@
 | `GET /api/v1/metrics/summary` | 全部 | 按创建时间汇总数据集、解析错误行、正式告警及分析任务。可选 `from_us,to_us`，不接受分页参数。口径见[工作台指标](../Implementation/WP-16_工作台指标与来源状态.md) |
 | `GET /api/v1/tasks/{id}` | 全部 | 返回任务、冻结的输入和运行统计 |
 | `POST /api/v1/tasks/{id}/rerun` | 分析，需键 | 正文为 `{}`，仅对 `succeeded` 或 `failed` 的任务按原快照重跑，202 返回新任务 |
-| `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，`total` 返回当前筛选的总条数，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |
+| `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，可选 `view=summary`，`total` 返回当前筛选的总条数，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |
 
 省略 `rules` 时，选取与来源匹配、当前启用的最新发布版本。显式选择时传 1–100 条来源兼容的发布记录，规则 ID 不重复，版本为正整数，允许已停用规则的历史版本。默认选择无匹配时手动创建返回 422 `NO_MATCHING_RULES`。运行中重跑或幂等键冲突返回 409 `ANALYSIS_CONFLICT`，语义版本不匹配返回 409 `ENGINE_VERSION_UNAVAILABLE`，活动任务达 256 个时返回 429 `ANALYSIS_QUEUE_FULL`。
+
+两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。分步部署时先更新 API 后更新 Web，回退时顺序相反，无需迁移数据。
 
 [任务](../../backend/internal/analysis/service.go)包括 `id,dataset_id,created_by,origin,created_at_us,snapshot,snapshot_hash,total_events,processed_events,status,phase,new_alerts,reused_alerts,stats` 及适用的 `started_at_us,finished_at_us,error_code`。`origin` 取 `automatic,manual,rerun`，`status` 取 `queued,running,committing,succeeded,failed`。轮询至成功或失败后停止。失败时检查 `phase` 和 `error_code`，暂存结果不可作为正式告警读取。
 
@@ -133,7 +135,7 @@
 
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
-| `GET /api/v1/alerts` | 全部 | 告警分页，支持 `status,dataset_id,severity,rule_id,src_ip,task_id,assignee_id,from_us,to_us`。`total` 为分页前符合条件的告警总数，超出末页仍返回总数。与当前页共用只读快照。按触发时间倒序、同一微秒按告警 ID 升序。IP 匹配任一证据，每条告警只计一次 |
+| `GET /api/v1/alerts` | 全部 | 告警分页，可选 `view=summary`，支持 `status,dataset_id,severity,rule_id,src_ip,task_id,assignee_id,from_us,to_us`。`total` 为分页前符合条件的告警总数，超出末页仍返回总数。与当前页共用只读快照。按触发时间倒序、同一微秒按告警 ID 升序。IP 匹配任一证据，每条告警只计一次 |
 | `GET /api/v1/alerts/{id}` | 全部 | 返回 `id,finding,status,assignee_id,assignee_username,row_version,created_at_us`，未分配时负责人字段为空字符串 |
 | `GET /api/v1/alerts/{id}/evidence` | 全部 | 证据分页，每项含 `ordinal,stage_id,event`，按从 1 开始的序号升序 |
 | `GET /api/v1/alerts/assignees` | 管理 | 可转派账号分页，返回已启用的管理员与分析员的 `id,username,role` |
