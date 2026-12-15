@@ -1,10 +1,8 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
@@ -39,15 +37,13 @@ func handleSandbox(w http.ResponseWriter, r *http.Request, deps Dependencies, re
 			return businessError(result, 422, "IDEMPOTENCY_KEY_REQUIRED", "请提供唯一 Idempotency-Key")
 		}
 		var raw []byte
-		raw, err = ruleBody(w, r, 65*1024)
+		raw, err = readJSONBody(w, r, 65*1024)
 		if err == nil {
 			var input struct {
 				DatasetID string          `json:"dataset_id"`
 				Spec      json.RawMessage `json:"spec"`
 			}
-			decoder := json.NewDecoder(bytes.NewReader(raw))
-			decoder.DisallowUnknownFields()
-			if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+			if decodeObject(raw, &input) != nil {
 				err = auth.ErrInput
 			} else {
 				result.Data, err = deps.Analysis.CreateSandbox(r.Context(), session.User.ID, result.RequestID, r.Header.Get("Idempotency-Key"), input.DatasetID, input.Spec)

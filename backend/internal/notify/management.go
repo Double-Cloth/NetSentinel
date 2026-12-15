@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 )
 
 var commandKey = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
@@ -57,15 +57,25 @@ func scanDelivery(row scanner) (Delivery, error) {
 	return d, err
 }
 
-func (s *Service) Deliveries(ctx context.Context, status State, alertID string, limit, offset int) (auth.Page[Delivery], error) {
-	page := auth.Page[Delivery]{Items: []Delivery{}, Limit: limit, Offset: offset}
-	if limit < 1 || limit > 100 || offset < 0 || offset > 1_000_000 || len(alertID) > 128 ||
+func (s *Service) Deliveries(ctx context.Context, status State, alertID string, limit, offset int) (pagination.Page[Delivery], error) {
+	page := pagination.New[Delivery](limit, offset)
+	if !pagination.Valid(limit, offset) || len(alertID) > 128 ||
 		(status != "" && !slices.Contains([]State{Pending, Sending, Sent, RetryWait, Dead}, status)) {
 		return page, ErrInput
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+deliveryColumns+` FROM notification_deliveries
-		WHERE (?='' OR status=?) AND (?='' OR alert_id=?) ORDER BY created_at DESC,id LIMIT ? OFFSET ?`,
-		status, status, alertID, alertID, limit+1, offset)
+	// 可选条件只在有值时加入，按告警查询时 SQLite 可使用 (alert_id, channel) 唯一索引。
+	query := "SELECT " + deliveryColumns + " FROM notification_deliveries WHERE 1=1"
+	var args []any
+	if alertID != "" {
+		query += " AND alert_id=?"
+		args = append(args, alertID)
+	}
+	if status != "" {
+		query += " AND status=?"
+		args = append(args, status)
+	}
+	args = append(args, limit+1, offset)
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY created_at DESC,id LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return page, err
 	}
@@ -84,9 +94,9 @@ func (s *Service) Deliveries(ctx context.Context, status State, alertID string, 
 	return page, rows.Err()
 }
 
-func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (auth.Page[Attempt], error) {
-	page := auth.Page[Attempt]{Items: []Attempt{}, Limit: limit, Offset: offset}
-	if id == "" || len(id) > 128 || limit < 1 || limit > 100 || offset < 0 || offset > 1_000_000 {
+func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (pagination.Page[Attempt], error) {
+	page := pagination.New[Attempt](limit, offset)
+	if id == "" || len(id) > 128 || !pagination.Valid(limit, offset) {
 		return page, ErrInput
 	}
 	var exists bool

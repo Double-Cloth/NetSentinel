@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
 )
 
@@ -203,8 +204,11 @@ func (s *Service) Get(ctx context.Context, id string) (Source, error) {
 	return scanSource(s.db.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), s.now().UnixMicro())
 }
 
-func (s *Service) List(ctx context.Context, limit, offset int, attentionFirst bool) (dataset.Page[Source], error) {
-	page := dataset.Page[Source]{Items: []Source{}, Limit: limit, Offset: offset}
+func (s *Service) List(ctx context.Context, limit, offset int, attentionFirst bool) (pagination.Page[Source], error) {
+	page := pagination.New[Source](limit, offset)
+	if !pagination.Valid(limit, offset) {
+		return page, &InputError{"/limit"}
+	}
 	now := s.now().UnixMicro()
 	order := "name,id"
 	var args []any

@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
@@ -64,22 +63,8 @@ func handleAudit(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		w.Header().Set("Allow", "GET")
 		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
 	}
-	limit, offset, err := pageQuery(r, "actor_id", "action", "object_type", "object_id", "from_us", "to_us")
-	q := r.URL.Query()
-	f := auth.AuditFilter{Limit: limit, Offset: offset, ActorID: q.Get("actor_id"), Action: q.Get("action"), ObjectType: q.Get("object_type"), ObjectID: q.Get("object_id")}
-	for _, key := range []string{"from_us", "to_us"} {
-		if values, ok := q[key]; ok {
-			n, parseErr := strconv.ParseInt(values[0], 10, 64)
-			if parseErr != nil {
-				err = auth.ErrInput
-			}
-			if key == "from_us" {
-				f.FromUS = &n
-			} else {
-				f.ToUS = &n
-			}
-		}
-	}
+	q, err := parseList(r, 25, "actor_id", "action", "object_type", "object_id", "from_us", "to_us")
+	f := auth.AuditFilter{Limit: q.limit, Offset: q.offset, FromUS: q.from, ToUS: q.to, ActorID: q.Get("actor_id"), Action: q.Get("action"), ObjectType: q.Get("object_type"), ObjectID: q.Get("object_id")}
 	if err == nil {
 		result.Data, err = deps.Auth.AuditLogs(r.Context(), session.User.ID, f)
 	}

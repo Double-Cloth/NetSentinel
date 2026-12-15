@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/engine/event"
 	"github.com/Double-Cloth/NetSentinel/engine/finding"
 )
@@ -19,15 +19,15 @@ type Filter struct {
 }
 
 func (f Filter) valid() bool {
-	return f.Limit > 0 && f.Limit <= 100 && f.Offset >= 0 && f.Offset <= 1000000 && len(f.AssigneeID) <= 128 && len(f.DatasetID) <= 128 && len(f.TaskID) <= 128 && len(f.RuleID) <= 128 && len(f.Status) <= 32 && len(f.Severity) <= 32 && len(f.IP) <= 64 && (f.FromUS == nil || f.ToUS == nil || *f.FromUS <= *f.ToUS)
+	return pagination.Valid(f.Limit, f.Offset) && len(f.AssigneeID) <= 128 && len(f.DatasetID) <= 128 && len(f.TaskID) <= 128 && len(f.RuleID) <= 128 && len(f.Status) <= 32 && len(f.Severity) <= 32 && len(f.IP) <= 64 && (f.FromUS == nil || f.ToUS == nil || *f.FromUS <= *f.ToUS)
 }
 
 func (s *Service) Task(ctx context.Context, id string) (Task, error) {
 	return scanTask(s.db.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM analysis_tasks WHERE id=?`, id))
 }
 
-func (s *Service) Tasks(ctx context.Context, f Filter) (auth.Page[Task], error) {
-	page := auth.Page[Task]{Items: []Task{}, Limit: f.Limit, Offset: f.Offset}
+func (s *Service) Tasks(ctx context.Context, f Filter) (pagination.Page[Task], error) {
+	page := pagination.New[Task](f.Limit, f.Offset)
 	if !f.valid() {
 		return page, ErrInput
 	}
@@ -60,17 +60,32 @@ func (s *Service) Tasks(ctx context.Context, f Filter) (auth.Page[Task], error) 
 	return page, rows.Err()
 }
 
-type Alert struct {
-	ID               string          `json:"id"`
-	Finding          finding.Finding `json:"finding"`
-	Status           string          `json:"status"`
-	AssigneeID       string          `json:"assignee_id"`
-	AssigneeUsername string          `json:"assignee_username"`
-	RowVersion       int64           `json:"row_version"`
-	CreatedAt        int64           `json:"created_at_us"`
+type Alert = AlertRecord[finding.Finding]
+
+type AlertRecord[T any] struct {
+	ID               string `json:"id"`
+	Finding          T      `json:"finding"`
+	Status           string `json:"status"`
+	AssigneeID       string `json:"assignee_id"`
+	AssigneeUsername string `json:"assignee_username"`
+	RowVersion       int64  `json:"row_version"`
+	CreatedAt        int64  `json:"created_at_us"`
 }
 
-const alertColumns = `a.id,a.payload_json,a.status,COALESCE(a.assignee_id,''),COALESCE((SELECT username FROM users WHERE id=a.assignee_id),''),a.row_version,a.created_at`
+// 列表只取界面实际展示的字段，完整证据仍由详情和证据分页读取。
+type FindingSummary struct {
+	RuleID        string `json:"rule_id"`
+	RuleVersion   int    `json:"rule_version"`
+	Severity      string `json:"severity"`
+	TriggerTimeUS int64  `json:"trigger_time_us"`
+	GroupValues   []any  `json:"group_values"`
+}
+
+const summaryPayload = `json_object('rule_id',a.rule_id,'rule_version',a.rule_version,
+    'severity',a.severity,'trigger_time_us',a.trigger_time_us,'group_values',a.payload_json->'$.group_values')`
+
+const alertColumns = `a.id,a.payload_json,` + alertMetadata
+const alertMetadata = `a.status,COALESCE(a.assignee_id,''),COALESCE((SELECT username FROM users WHERE id=a.assignee_id),''),a.row_version,a.created_at`
 
 // 引擎字段可含完整 int64，接口重新编码时须保留原始数字。
 func decodeStoredJSON(raw string, dest any) error {
@@ -80,7 +95,11 @@ func decodeStoredJSON(raw string, dest any) error {
 }
 
 func scanAlert(row scanner) (Alert, error) {
-	var alert Alert
+	return scanAlertRecord[finding.Finding](row)
+}
+
+func scanAlertRecord[T any](row scanner) (AlertRecord[T], error) {
+	var alert AlertRecord[T]
 	var raw string
 	if err := row.Scan(&alert.ID, &raw, &alert.Status, &alert.AssigneeID, &alert.AssigneeUsername, &alert.RowVersion, &alert.CreatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -96,13 +115,23 @@ func (s *Service) Alert(ctx context.Context, id string) (Alert, error) {
 	return scanAlert(s.db.QueryRowContext(ctx, `SELECT `+alertColumns+` FROM alerts a WHERE a.id=?`, id))
 }
 
-type AlertPage struct {
-	auth.Page[Alert]
+type AlertPage = AlertList[finding.Finding]
+
+type AlertList[T any] struct {
+	pagination.Page[AlertRecord[T]]
 	Total int `json:"total"`
 }
 
 func (s *Service) Alerts(ctx context.Context, f Filter) (AlertPage, error) {
-	page := AlertPage{Page: auth.Page[Alert]{Items: []Alert{}, Limit: f.Limit, Offset: f.Offset}}
+	return listAlerts[finding.Finding](ctx, s.db, f, alertColumns)
+}
+
+func (s *Service) AlertSummaries(ctx context.Context, f Filter) (AlertList[FindingSummary], error) {
+	return listAlerts[FindingSummary](ctx, s.db, f, "a.id,"+summaryPayload+","+alertMetadata)
+}
+
+func listAlerts[T any](ctx context.Context, db *sql.DB, f Filter, columns string) (AlertList[T], error) {
+	page := AlertList[T]{Page: pagination.New[AlertRecord[T]](f.Limit, f.Offset)}
 	if !f.valid() {
 		return page, ErrInput
 	}
@@ -135,7 +164,7 @@ func (s *Service) Alerts(ctx context.Context, f Filter) (AlertPage, error) {
 		args = append(args, *f.ToUS)
 	}
 	// 计数与分页使用同一快照，避免查询之间的处置或新告警改变筛选结果。
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return page, err
 	}
@@ -149,13 +178,13 @@ func (s *Service) Alerts(ctx context.Context, f Filter) (AlertPage, error) {
 	}
 	page.HasMore = f.Offset+f.Limit < page.Total
 	args = append(args, f.Limit, f.Offset)
-	rows, err := tx.QueryContext(ctx, `SELECT `+alertColumns+filter+` ORDER BY a.trigger_time_us DESC,a.id LIMIT ? OFFSET ?`, args...)
+	rows, err := tx.QueryContext(ctx, `SELECT `+columns+filter+` ORDER BY a.trigger_time_us DESC,a.id LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		alert, err := scanAlert(rows)
+		alert, err := scanAlertRecord[T](rows)
 		if err != nil {
 			return page, err
 		}
@@ -170,8 +199,8 @@ type Evidence struct {
 	Event   event.Event `json:"event"`
 }
 
-func (s *Service) Evidence(ctx context.Context, id string, f Filter) (auth.Page[Evidence], error) {
-	page := auth.Page[Evidence]{Items: []Evidence{}, Limit: f.Limit, Offset: f.Offset}
+func (s *Service) Evidence(ctx context.Context, id string, f Filter) (pagination.Page[Evidence], error) {
+	page := pagination.New[Evidence](f.Limit, f.Offset)
 	if !f.valid() {
 		return page, ErrInput
 	}

@@ -57,14 +57,14 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 	case path == "options":
 		result.Data = svc.Options()
 	case path == "sources" && r.Method == get:
-		var limit, offset int
-		limit, offset, err = pageQuery(r, "order")
-		order := r.URL.Query().Get("order")
+		var q listQuery
+		q, err = parseList(r, 25, "order")
+		order := q.Get("order")
 		if order != "" && order != "attention" {
 			err = auth.ErrInput
 		}
 		if err == nil {
-			result.Data, err = svc.List(ctx, limit, offset, order == "attention")
+			result.Data, err = svc.List(ctx, q.limit, q.offset, order == "attention")
 		}
 	case path == "sources" && r.Method == post:
 		var input struct {

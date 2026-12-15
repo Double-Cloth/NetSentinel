@@ -1,17 +1,14 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
-	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/engine/predicate"
 )
 
@@ -33,7 +30,7 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 	switch {
 	case path == "rules" && r.Method == http.MethodPost:
 		var raw []byte
-		raw, err = ruleBody(w, r, 64*1024)
+		raw, err = readJSONBody(w, r, 64*1024)
 		if err == nil {
 			var input struct {
 				RuleID string `json:"rule_id"`
@@ -46,7 +43,7 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 		}
 	case path == validatePath && r.Method == http.MethodPost:
 		var raw []byte
-		raw, err = ruleBody(w, r, 64*1024)
+		raw, err = readJSONBody(w, r, 64*1024)
 		if err == nil {
 			result.Data, err = analysis.ValidateRule(raw)
 		}
@@ -56,21 +53,19 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 		if err == nil {
 			var items []analysis.DraftSummary
 			items, err = deps.Analysis.Drafts(ctx, limit+1, offset)
-			result.Data = dataset.Page[analysis.DraftSummary]{Items: items[:min(limit, len(items))], Limit: limit, Offset: offset, HasMore: len(items) > limit}
+			result.Data = pagination.Page[analysis.DraftSummary]{Items: items[:min(limit, len(items))], Limit: limit, Offset: offset, HasMore: len(items) > limit}
 		}
 	case strings.HasSuffix(path, "/draft") && r.Method == http.MethodGet:
 		result.Data, err = deps.Analysis.Draft(ctx, strings.Split(path, "/")[1])
 	case strings.HasSuffix(path, "/draft") && r.Method == http.MethodPut:
 		var raw []byte
-		raw, err = ruleBody(w, r, 64*1024+1024)
+		raw, err = readJSONBody(w, r, 64*1024+1024)
 		if err == nil {
-			decoder := json.NewDecoder(bytes.NewReader(raw))
-			decoder.DisallowUnknownFields()
 			var input struct {
 				Revision *int64          `json:"draft_revision"`
 				Spec     json.RawMessage `json:"spec"`
 			}
-			if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.Revision == nil {
+			if decodeObject(raw, &input) != nil || input.Revision == nil {
 				err = auth.ErrInput
 			} else {
 				result.Data, err = deps.Analysis.SaveDraft(ctx, strings.Split(path, "/")[1], *input.Revision, input.Spec, session.User.ID, result.RequestID)
@@ -116,16 +111,4 @@ func ruleResult(deps Dependencies, result *response, err error) int {
 		deps.Logger.Error("规则操作失败", "request_id", result.RequestID, "error", err)
 		return businessError(result, 500, "ANALYSIS_UNAVAILABLE", "规则请求失败，请稍后重试")
 	}
-}
-
-func ruleBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
-	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || kind != "application/json" {
-		return nil, auth.ErrInput
-	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		return nil, auth.ErrInput
-	}
-	return raw, nil
 }

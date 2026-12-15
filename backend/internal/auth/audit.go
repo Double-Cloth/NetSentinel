@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 )
 
 type AuditEntry struct {
@@ -25,9 +27,9 @@ type AuditFilter struct {
 	FromUS, ToUS                          *int64
 }
 
-func (s *Service) AuditLogs(ctx context.Context, actorID string, f AuditFilter) (Page[AuditEntry], error) {
-	page := Page[AuditEntry]{Items: []AuditEntry{}, Limit: f.Limit, Offset: f.Offset}
-	if !validPage(f.Limit, f.Offset) || len(f.ActorID) > 128 || len(f.Action) > 128 || len(f.ObjectType) > 128 || len(f.ObjectID) > 128 || (f.FromUS != nil && f.ToUS != nil && *f.FromUS > *f.ToUS) {
+func (s *Service) AuditLogs(ctx context.Context, actorID string, f AuditFilter) (pagination.Page[AuditEntry], error) {
+	page := pagination.New[AuditEntry](f.Limit, f.Offset)
+	if !pagination.Valid(f.Limit, f.Offset) || len(f.ActorID) > 128 || len(f.Action) > 128 || len(f.ObjectType) > 128 || len(f.ObjectID) > 128 || (f.FromUS != nil && f.ToUS != nil && *f.FromUS > *f.ToUS) {
 		return page, ErrInput
 	}
 	tx, err := s.db.BeginTx(ctx, nil)

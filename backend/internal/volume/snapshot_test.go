@@ -123,3 +123,51 @@ func TestRestoreRejectsTraversal(t *testing.T) {
 		t.Fatalf("非法归档不应写入目标: %v, %v", items, err)
 	}
 }
+
+func TestRestorePreflight(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		entries []string
+		corrupt bool
+	}{
+		{"文件先出现", []string{"raw", "raw/line"}, false},
+		{"子项先出现", []string{"raw/line", "raw"}, false},
+		{"压缩流校验尾损坏", nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			gz := gzip.NewWriter(&buf)
+			tw := tar.NewWriter(gz)
+			for _, name := range append([]string{"netsentinel.db"}, tc.entries...) {
+				if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0600}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := gz.Close(); err != nil {
+				t.Fatal(err)
+			}
+			raw := buf.Bytes()
+			if tc.corrupt {
+				raw[len(raw)-8] ^= 1
+			}
+			file := filepath.Join(t.TempDir(), "sample.tar.gz")
+			if err := os.WriteFile(file, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			digest := sha256.Sum256(raw)
+			if err := os.WriteFile(file+".sha256", []byte(hex.EncodeToString(digest[:])), 0600); err != nil {
+				t.Fatal(err)
+			}
+			target := t.TempDir()
+			if err := Restore(file, target); err == nil {
+				t.Fatal("应拒绝无效归档")
+			}
+			if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+				t.Fatalf("预检失败后目标卷应为空 %v %v", entries, err)
+			}
+		})
+	}
+}

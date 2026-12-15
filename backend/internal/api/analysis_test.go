@@ -21,6 +21,7 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
@@ -286,6 +287,29 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Fatal("真实告警缺失", w.Body, err)
 	}
 	alert := alerts.Data.Items[0]
+	if len(alert.Finding.Evidence) != 5 {
+		t.Fatal("默认视图缺失完整证据")
+	}
+	for _, path := range []string{"/alerts?view=summary&status=active", "/tasks/" + manual.ID + "/alerts?view=summary"} {
+		response := read("auditor", path, 200)
+		var compact struct {
+			Data analysis.AlertList[analysis.FindingSummary]
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &compact); err != nil || len(compact.Data.Items) != 1 || compact.Data.Total != 1 || strings.Contains(response.Body.String(), `"evidence"`) {
+			t.Fatal("告警摘要响应异常", response.Body, err)
+		}
+		got := compact.Data.Items[0]
+		f := alert.Finding
+		if got.ID != alert.ID || got.Status != alert.Status || got.Finding.RuleID != f.RuleID || got.Finding.RuleVersion != f.RuleVersion || got.Finding.Severity != f.Severity || got.Finding.TriggerTimeUS != f.TriggerTimeUS || !slices.Equal(got.Finding.GroupValues, f.GroupValues) {
+			t.Fatal("摘要与详情不一致", got)
+		}
+		t.Logf("合成 R-001 列表完整响应 %d 字节，摘要 %d 字节", w.Body.Len(), response.Body.Len())
+	}
+	for _, path := range []string{"/alerts?view=unknown", "/alerts?view=", "/alerts?view=summary&view=summary", "/tasks?view=summary", "/alerts?status=%zz", "/datasets?source=ssh;limit=1", "/audit-logs?from_us=%gg"} {
+		read("admin", path, 422)
+	}
+	write("analyst", "/tasks/"+manual.ID+"/rerun", "null", "null-body-key", 422)
+
 	for _, path := range []string{"/alerts?status=active&offset=1", "/tasks/" + manual.ID + "/alerts?offset=1"} {
 		w := read("analyst", path, 200)
 		if err := json.Unmarshal(w.Body.Bytes(), &alerts); err != nil || alerts.Data.Total != 1 || alerts.Data.Items == nil || len(alerts.Data.Items) != 0 || alerts.Data.HasMore {
@@ -480,7 +504,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	}
 	auditResponse := read("auditor", "/audit-logs?"+auditFilters.Encode(), 200)
 	var auditPage struct {
-		Data auth.Page[auth.AuditEntry] `json:"data"`
+		Data pagination.Page[auth.AuditEntry] `json:"data"`
 	}
 	if err := json.Unmarshal(auditResponse.Body.Bytes(), &auditPage); err != nil || len(auditPage.Data.Items) != 1 {
 		t.Fatalf("处置及其重试应对应一条审计记录: %s (%v)", auditResponse.Body, err)
@@ -500,7 +524,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	}
 	historyResponse := read("auditor", actionPrefix+"/actions?limit=1&offset=1", 200)
 	var actionHistory struct {
-		Data auth.Page[analysis.AlertAction] `json:"data"`
+		Data pagination.Page[analysis.AlertAction] `json:"data"`
 	}
 	if err := json.Unmarshal(historyResponse.Body.Bytes(), &actionHistory); err != nil || !actionHistory.Data.HasMore || len(actionHistory.Data.Items) != 1 || actionHistory.Data.Items[0].Action != "false_positive" {
 		t.Fatal(historyResponse.Body.String(), err)
@@ -565,7 +589,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 				var imported dataset.ImportResult
 				call("admin", "POST", "/datasets", upload, contentType, "", 201, &imported)
 				id := imported.Dataset.ID
-				var tasks auth.Page[analysis.Task]
+				var tasks pagination.Page[analysis.Task]
 				call("auditor", "GET", "/tasks?dataset_id="+id, nil, "", "", 200, &tasks)
 				if len(tasks.Items) != 1 || tasks.Items[0].Origin != "automatic" {
 					t.Fatalf("补录应触发一个自动任务: %+v", tasks)
@@ -585,7 +609,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 					}
 				}
 				task := waitTask(tasks.Items[0])
-				var found auth.Page[analysis.Alert]
+				var found pagination.Page[analysis.Alert]
 				call("auditor", "GET", "/alerts?dataset_id="+id+"&rule_id="+vector.ruleID, nil, "", "", 200, &found)
 				if len(found.Items) != 1 || found.Items[0].Finding.RuleVersion != 1 {
 					t.Fatalf("应由已发布版本生成一条告警: %+v", found)
@@ -594,7 +618,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 				if vector.ruleID == "R-002" && alert.Finding.ActualDistinct != 20 {
 					t.Fatalf("Distinct 应匹配 20 个不同路径: %+v", alert.Finding)
 				}
-				var evidence auth.Page[analysis.Evidence]
+				var evidence pagination.Page[analysis.Evidence]
 				call("auditor", "GET", "/alerts/"+alert.ID+"/evidence", nil, "", "", 200, &evidence)
 				if len(evidence.Items) != vector.evidenceCount {
 					t.Fatalf("证据数量错误: %d", len(evidence.Items))

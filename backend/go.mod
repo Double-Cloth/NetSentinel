@@ -1,10 +1,10 @@
 module github.com/Double-Cloth/NetSentinel/backend
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Double-Cloth/NetSentinel/engine v0.0.0
-	github.com/pkg/sftp v1.13.12
+	github.com/pkg/sftp v1.13.13
 	golang.org/x/crypto v0.59.0
 	modernc.org/sqlite v1.63.0
 )

@@ -1,10 +1,7 @@
 package api
 
 import (
-	"crypto/hmac"
-	"encoding/json"
 	"errors"
-	"io"
 	"mime"
 	"net"
 	"net/http"
@@ -34,7 +31,7 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 		return fail(http.StatusServiceUnavailable, "AUTH_UNAVAILABLE", "认证服务暂不可用")
 	}
 	origin := expectedOrigin(r, deps.PublicOrigin)
-	if !me && (origin == "" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin) {
+	if !me && !validOrigin(r, origin) {
 		return fail(http.StatusForbidden, "ORIGIN_DENIED", "请求来源不受信任")
 	}
 	cookie := &http.Cookie{
@@ -55,9 +52,8 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 		if contentType != "application/json" {
 			return fail(http.StatusUnsupportedMediaType, "CONTENT_TYPE_INVALID", "请使用 JSON 请求")
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+		raw, readErr := readJSONBody(w, r, 4096)
+		if readErr != nil || decodeObject(raw, &input) != nil {
 			return fail(http.StatusUnprocessableEntity, "INPUT_INVALID", "请输入用户名和密码")
 		}
 		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
@@ -77,7 +73,7 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 				result.Data = session
 				return http.StatusOK
 			}
-			if !hmac.Equal([]byte(session.CSRFToken), []byte(r.Header.Get("X-CSRF-Token"))) {
+			if !validCSRF(r, session.CSRFToken) {
 				return fail(http.StatusForbidden, "CSRF_INVALID", "会话验证失败，请刷新后重试")
 			}
 			err = deps.Auth.Logout(r.Context(), session.User, token, result.RequestID)

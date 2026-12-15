@@ -211,7 +211,9 @@ func walkArchive(input io.Reader, visit func(*tar.Header, io.Reader) error) erro
 	}
 	defer gz.Close()
 	reader := tar.NewReader(gz)
+	// seen 区分文件和目录，parents 同时记录子项隐含的目录，顺序不影响冲突检测。
 	seen := make(map[string]bool)
+	parents := make(map[string]bool)
 	for {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
@@ -230,10 +232,23 @@ func walkArchive(input io.Reader, visit func(*tar.Header, io.Reader) error) erro
 		if name == "netsentinel.db" && header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA {
 			return errors.New("归档中的 netsentinel.db 必须是普通文件")
 		}
-		if seen[name] {
+		if _, exists := seen[name]; exists {
 			return fmt.Errorf("归档包含重复路径: %q", name)
 		}
-		seen[name] = true
+		isDir := header.Typeflag == tar.TypeDir
+		if !isDir && parents[name] {
+			return fmt.Errorf("归档中文件与目录冲突: %q", name)
+		}
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			if directory, ok := seen[dir]; ok && !directory {
+				return fmt.Errorf("归档中文件与目录冲突: %q", dir)
+			}
+			if parents[dir] {
+				break
+			}
+			parents[dir] = true
+		}
+		seen[name] = isDir
 		if visit != nil {
 			if err := visit(header, reader); err != nil {
 				return err
@@ -242,7 +257,11 @@ func walkArchive(input io.Reader, visit func(*tar.Header, io.Reader) error) erro
 			return err
 		}
 	}
-	if !seen["netsentinel.db"] {
+	// tar 的结束标记可能早于 gzip 的校验尾。读到压缩流末尾才能确认 CRC。
+	if _, err := io.Copy(io.Discard, gz); err != nil {
+		return err
+	}
+	if _, ok := seen["netsentinel.db"]; !ok {
 		return errors.New("归档缺少 netsentinel.db")
 	}
 	return nil

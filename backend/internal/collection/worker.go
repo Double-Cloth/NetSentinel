@@ -13,10 +13,11 @@ import (
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
 )
 
-const maxLine = 64 * 1024
+const maxLine = parser.MaxLineBytes
 const anchorSize = 4096
 const maxBatchLines = 100000
 
@@ -69,8 +70,11 @@ func scanAttempt(row scanner, preview bool) (Attempt, error) {
 	return a, err
 }
 
-func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (dataset.Page[Attempt], error) {
-	page := dataset.Page[Attempt]{Items: []Attempt{}, Limit: limit, Offset: offset}
+func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (pagination.Page[Attempt], error) {
+	page := pagination.New[Attempt](limit, offset)
+	if !pagination.Valid(limit, offset) {
+		return page, &InputError{"/limit"}
+	}
 	if _, err := s.Get(ctx, id); err != nil {
 		return page, err
 	}
