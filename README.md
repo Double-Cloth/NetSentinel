@@ -14,7 +14,7 @@ NetSentinel 面向实验室、小型服务器和教学环境。项目以授权 N
 | 过程模型 | 需求基线约束下的增量迭代，按 v0.1、v0.2、v0.3 形成三个可运行交付 |
 | 选型理由 | 检测正确性和日志格式存在早期风险，先用最小纵向业务验证，再增加规则能力与产品流程，每轮保留测试、评审与回顾证据 |
 | 成功标准 | 三类规则结果正确，重复分析幂等，三角色权限有效，完整业务可复现，课程资料与发布记录对应 |
-| 当前阶段 | [v0.1.0 已发布](https://github.com/Double-Cloth/NetSentinel/releases/tag/v0.1.0)，当前推进 v0.2 规则治理 |
+| 当前阶段 | [v0.2.0 规则引擎核心与部署核验](Documentation/Iterations/v0.2_发布准备与回顾.md) · [版本下载](https://github.com/Double-Cloth/NetSentinel/releases) · [v0.1.0](https://github.com/Double-Cloth/NetSentinel/releases/tag/v0.1.0) |
 
 ## 主流程修订计划
 
