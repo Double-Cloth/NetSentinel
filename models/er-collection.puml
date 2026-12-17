@@ -59,6 +59,11 @@ entity datasets {
   status, total_lines, valid_lines
   ignored_lines, error_lines
 }
+entity dataset_deletions {
+  PK, FK  dataset_id
+  --
+  deleted_at
+}
 entity source_files {
   PK  id
   FK, UK  dataset_id
@@ -91,6 +96,7 @@ collection_generations "0..1" -- "0..1" collection_generations : 前代
 collection_attempts "0..*" -- "0..1" datasets : batch_id
 collection_batches "0..1" -- "1" datasets
 datasets "1" -- "0..1" source_files
+datasets "1" -- "0..1" dataset_deletions
 datasets "1" -- "0..*" events
 source_files "1" -- "0..*" raw_lines
 raw_lines "1" -right- "0..1" events
