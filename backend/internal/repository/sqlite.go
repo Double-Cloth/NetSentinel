@@ -80,6 +80,13 @@ func migrationNames() ([]string, error) {
 	return files, nil
 }
 
+// 仅兼容已核实的 0012 Windows 换行版本，同时锁定当前源码摘要，保留历史记录。
+func matchesMigration(name, stored, current string) bool {
+	return stored == current || (name == "0012_dataset_deletions.sql" &&
+		stored == "246e3ad7de26c092d7b9cc7fcc35733025a1fb6230fc56b740db365db1a27487" &&
+		current == "7ec37431a7b824395e1880ead4940f427302285505c290ce9eb56d54c0eff8a2")
+}
+
 // Migrate 在一个事务内校验历史迁移摘要并应用新增迁移。
 func (s *Store) Migrate(ctx context.Context) error {
 	files, err := migrationNames()
@@ -138,7 +145,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		var stored string
 		err = tx.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE name = ?", name).Scan(&stored)
 		if err == nil {
-			if stored != checksum {
+			if !matchesMigration(name, stored, checksum) {
 				return fmt.Errorf("迁移 %s 摘要发生变化", name)
 			}
 			continue
@@ -177,7 +184,7 @@ func (s *Store) Ready(ctx context.Context) error {
 		if err := s.DB.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE name = ?", name).Scan(&checksum); err != nil {
 			return err
 		}
-		if checksum != fmt.Sprintf("%x", sha256.Sum256(raw)) {
+		if !matchesMigration(name, checksum, fmt.Sprintf("%x", sha256.Sum256(raw))) {
 			return fmt.Errorf("数据库迁移摘要不匹配")
 		}
 	}

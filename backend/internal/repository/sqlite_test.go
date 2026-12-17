@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -238,4 +239,44 @@ func TestBatchPublicationTransactionPrototype(t *testing.T) {
 		t.Fatalf("提交后旧断点应失效，更新 %d 行，错误 %v", rows, err)
 	}
 	assertVisible(64, 1, 1)
+}
+
+func TestLegacyWindowsMigration(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "legacy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const name = "0012_dataset_deletions.sql"
+	raw, err := migrations.Files.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(raw, []byte("\n"), []byte("\r\n"))))
+	if _, err := store.DB.Exec("UPDATE schema_migrations SET checksum=? WHERE name=?", legacy, name); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := store.DB.QueryRow("SELECT checksum FROM schema_migrations WHERE name=?", name).Scan(&stored); err != nil || stored != legacy {
+		t.Fatal("迁移记录被改写", err)
+	}
+	if matchesMigration(name, legacy, "changed") || matchesMigration("other.sql", legacy, fmt.Sprintf("%x", sha256.Sum256(raw))) {
+		t.Fatal("不应接受其他迁移或源码变更")
+	}
+	if _, err := store.DB.Exec("UPDATE schema_migrations SET checksum='changed' WHERE name=?", name); err != nil {
+		t.Fatal(err)
+	}
+	if store.Ready(ctx) == nil || store.Migrate(ctx) == nil {
+		t.Fatal("不应接受未知摘要")
+	}
 }

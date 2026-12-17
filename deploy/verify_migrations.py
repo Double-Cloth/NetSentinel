@@ -32,10 +32,14 @@ def verify(database, migrations):
 
     require(set(applied) == set(expected), "已应用迁移与源码 SQL 文件不一致")
     for name, checksum in expected.items():
-        require(applied[name] == checksum, f"迁移摘要不符: {name}")
+        # 与服务端一致，仅接受已核实的 0012 换行差异，报告保留实际摘要。
+        legacy = (name == "0012_dataset_deletions.sql"
+                  and applied[name] == "246e3ad7de26c092d7b9cc7fcc35733025a1fb6230fc56b740db365db1a27487"
+                  and checksum == "7ec37431a7b824395e1880ead4940f427302285505c290ce9eb56d54c0eff8a2")
+        require(applied[name] == checksum or legacy, f"迁移摘要不符: {name}")
     return {
         "migration_count": len(expected),
-        "migrations": [{"name": name, "checksum": checksum} for name, checksum in expected.items()],
+        "migrations": [{"name": name, "checksum": applied[name]} for name in expected],
         "integrity_check": "ok",
         "foreign_key_violations": 0,
     }
