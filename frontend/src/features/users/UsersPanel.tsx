@@ -26,11 +26,15 @@ function UserAdministration({ session }: { session: Session }) {
     <p role="status">{notice}</p>
     <RegistrationSettingsPanel session={session} />
     <section className="panel" aria-labelledby="users-heading">
-      <div className="section-heading"><h2 id="users-heading">用户列表</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新用户</button></div>
+      <div className="section-heading"><h2 id="users-heading">用户列表</h2><div className="actions"><button type="button" disabled={query.loading} onClick={query.reload}>刷新用户</button>
+        <button type="button" className="primary" onClick={() => {
+          setEditing(null)
+          window.requestAnimationFrame(() => document.getElementById('new-username')?.focus())
+        }}>创建用户</button></div></div>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
-        <div className="table-scroll" role="region" aria-label="用户列表" tabIndex={0}><table className="data-table"><thead><tr><th scope="col">用户名</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead><tbody>
-          {query.data.items.map(user => <tr key={user.id}><th scope="row">{user.username}{user.id === session.user.id ? '（本人）' : ''}</th><td>{roleNames[user.role]}</td><td><span className="state" data-tone={user.registration_pending ? 'warning' : user.enabled ? 'success' : undefined}>{user.registration_pending ? '待审核' : user.enabled ? '启用' : '停用'}</span></td><td>{formatTime(user.created_at_us)}</td><td><button type="button" onClick={() => { setEditing(user); setNotice(''); window.requestAnimationFrame(() => document.getElementById('user-form-heading')?.focus()) }}>{user.registration_pending ? '审核' : '编辑'} {user.username}</button></td></tr>)}
+        <div className="table-scroll" role="region" aria-label="用户列表" tabIndex={0}><table className="data-table responsive-table"><thead><tr><th scope="col">用户名</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">创建时间</th><th scope="col">操作</th></tr></thead><tbody>
+          {query.data.items.map(user => <tr key={user.id}><th scope="row" data-label="用户名">{user.username}{user.id === session.user.id ? '（本人）' : ''}</th><td data-label="角色">{roleNames[user.role]}</td><td data-label="状态"><span className="state" data-tone={user.registration_pending ? 'warning' : user.enabled ? 'success' : undefined}>{user.registration_pending ? '待审核' : user.enabled ? '启用' : '停用'}</span></td><td data-label="创建时间">{formatTime(user.created_at_us)}</td><td data-label="操作"><button type="button" onClick={() => { setEditing(user); setNotice(''); window.requestAnimationFrame(() => document.getElementById('user-form-heading')?.focus()) }}>{user.registration_pending ? '审核' : '编辑'} {user.username}</button></td></tr>)}
         </tbody></table></div>
         {query.data.items.length === 0 && <p>暂无用户。</p>}
         <Pagination offset={offset} count={query.data.items.length} hasMore={query.data.has_more} onPage={setOffset} />
@@ -103,7 +107,7 @@ function UserForm({ session, user, onCancel, onSave }: { session: Session; user:
   return <section className="panel" aria-labelledby="user-form-heading">
     <h2 id="user-form-heading" tabIndex={-1}>{user ? `编辑 ${user.username}（版本 ${user.row_version}）` : '创建用户'}</h2>
     {user && <p>{user.registration_pending ? `这是访客申请的${roleNames[user.role]}账号。核对申请后勾选允许登录并保存；待审核期间不可调整角色。` : '并发修改冲突时保留当前输入。可先刷新用户列表核对最新状态，再点击对应“编辑”载入最新版本。提交前请核对角色和启用状态。'}</p>}
-    <form className="business-form" method="post" action="/api/v1/users" aria-labelledby="user-form-heading" onSubmit={submit}>
+    <form className="business-form split" method="post" action="/api/v1/users" aria-labelledby="user-form-heading" onSubmit={submit}>
       {!user && <div className="field"><label htmlFor="new-username">用户名（必填）</label><input id="new-username" name="username" required pattern="[a-z0-9_]{3,32}" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="username-help" /><small id="username-help">3—32 位小写字母、数字或下划线。</small></div>}
       <fieldset><legend>角色（必填）</legend>{(Object.entries(roleNames) as [Role, string][]).map(([role, label]) => <div className="choice" key={role}><input id={`user-role-${role}`} name="role" type="radio" value={role} defaultChecked={role === (user?.role ?? 'analyst')} disabled={user?.registration_pending && role !== user.role} required /><label htmlFor={`user-role-${role}`}>{label}（{role}）</label></div>)}</fieldset>
       {user && <div className="choice"><input id="user-enabled" name="enabled" type="checkbox" defaultChecked={user.enabled} /><label htmlFor="user-enabled">允许该账号登录</label></div>}

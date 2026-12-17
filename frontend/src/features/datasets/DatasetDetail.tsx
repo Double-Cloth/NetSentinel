@@ -19,7 +19,7 @@ export function DatasetDetail({ id, search, onNavigate, go }: DatasetNavigation 
   }
   function openLine(line: number) { const next = new URLSearchParams(params); next.set('line', String(line)); update(next) }
   return <>
-    <p><a href="/datasets" onClick={event => onNavigate(event, '/datasets')}>返回数据集列表</a></p>
+
     <QueryState {...dataset} retry={dataset.reload} />
     {dataset.data && <section className="panel" aria-labelledby="dataset-summary">
       <h2 id="dataset-summary">{dataset.data.source_host} · {formats[dataset.data.format]}</h2>

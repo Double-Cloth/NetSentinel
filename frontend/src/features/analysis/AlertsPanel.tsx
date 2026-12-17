@@ -49,20 +49,20 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
 
 function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: AlertSummary[]; onNavigate: DatasetNavigation['onNavigate']; returnTo?: string }) {
   return <div className="table-scroll" role="region" aria-label="告警列表" tabIndex={0}>
-    <table className="data-table">
+    <table className="data-table responsive-table">
       <thead><tr><th scope="col">规则 / 严重性</th><th scope="col">状态 / 负责人</th><th scope="col">分组</th><th scope="col">触发时间</th><th scope="col" className="wide-evidence">证据</th></tr></thead>
       <tbody>{alerts.map(alert => {
         const url = `/alerts/${alert.id}?back=${encodeURIComponent(returnTo)}`
         const link = <a href={url} onClick={event => onNavigate(event, url)}>查看告警证据</a>
         return <tr key={alert.id}>
-          <th scope="row">
+          <th scope="row" data-label="规则 / 严重性">
             <div className="actions"><Severity level={alert.finding.severity} />{alert.finding.rule_id} v{alert.finding.rule_version}</div>
             <div className="narrow-evidence">{link}</div>
           </th>
-          <td><strong>{alertStatus[alert.status]}</strong><br /><span className="muted">{alert.assignee_username || '未认领'}</span></td>
-          <td>{alert.finding.group_values.map(String).join(' / ')}</td>
-          <td>{formatTime(alert.finding.trigger_time_us)}</td>
-          <td className="wide-evidence">{link}</td>
+          <td data-label="状态 / 负责人"><strong>{alertStatus[alert.status]}</strong><br /><span className="muted">{alert.assignee_username || '未认领'}</span></td>
+          <td data-label="分组">{alert.finding.group_values.map(String).join(' / ')}</td>
+          <td data-label="触发时间">{formatTime(alert.finding.trigger_time_us)}</td>
+          <td data-label="证据" className="wide-evidence">{link}</td>
         </tr>
       })}</tbody>
     </table>
@@ -82,12 +82,12 @@ export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavi
   const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`)
   const finding = current?.finding
   return <>
-    <p><a href={back} onClick={event => onNavigate(event, back)}>{back.startsWith(settingsPath) ? '返回投递记录' : back.startsWith('/alerts') ? '返回告警列表' : '返回工作台'}</a></p><QueryState {...query} retry={query.reload} />
+    <a className="back-link" href={back} onClick={event => onNavigate(event, back)}><Icon name="arrow" size={16} />{back.startsWith(settingsPath) ? '返回投递记录' : back.startsWith('/alerts') ? '返回告警列表' : '返回工作台'}</a><QueryState {...query} retry={query.reload} />
     <div className="alert-detail">
       <div>
         {current && finding && <section className="panel" aria-labelledby="alert-detail-heading">
           <div className="section-heading">
-            <h2 id="alert-detail-heading">告警详情 · {alertStatus[current.status]}</h2>
+            <h2 id="alert-detail-heading">命中信息 · {alertStatus[current.status]}</h2>
             <a className="disposition-link" href="#disposition-heading">告警处置与历史</a>
           </div>
           <FindingSummary finding={finding} />
@@ -109,7 +109,7 @@ export function RecentAlerts({ onNavigate, search }: Pick<DatasetNavigation, 'on
     <div className="section-heading"><h2 id="recent-alerts-heading">待处置告警</h2><a href={path} onClick={event => onNavigate(event, path)}>查看全部<Icon name="arrow" size={16} /></a></div>
     <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
     {query.data && (query.data.items.length === 0
-      ? <p className="overview-empty">暂无待处置告警。请同时核对来源与任务状态。</p>
+      ? <div className="overview-empty"><Icon name="bell" size={26} /><strong>暂无待处置告警</strong>请同时核对来源与任务状态。</div>
       : <ul className="recent-list">{query.data.items.map(alert => {
         const url = `/alerts/${alert.id}?back=${encodeURIComponent(search ? '/?' + search : '/')}`
         const { severity, rule_id, rule_version, group_values, trigger_time_us } = alert.finding

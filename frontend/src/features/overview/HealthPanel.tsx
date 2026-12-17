@@ -3,9 +3,9 @@ import { useEffect, useState } from 'react'
 import { fetchHealth, type Health } from '../../shared/api/client'
 
 const checks = [
-  ['api', 'API 服务'],
-  ['database', 'SQLite 存储'],
-  ['directory', '运行目录'],
+  ['api', 'API 服务', 'server'],
+  ['database', 'SQLite 存储', 'database'],
+  ['directory', '运行目录', 'folder'],
 ] as const
 
 export function HealthPanel() {
@@ -43,12 +43,12 @@ export function HealthPanel() {
       <div aria-live="polite">
         {error ? <p className="error-message" role="alert">{error}</p> : null}
         <dl className="health-list">
-          {checks.map(([key, label]) => {
+          {checks.map(([key, label, icon]) => {
             let status = '等待检查'
             if (loading) status = '检查中…'
             else if (health) status = health.checks[key] === 'ready' ? '就绪' : '不可用'
             else if (error) status = '连接失败'
-            return <div key={key}><dt>{label}</dt><dd className="state" data-tone={health?.checks[key] === 'ready' ? 'success' : loading ? undefined : 'danger'}>{status}</dd></div>
+            return <div key={key}><dt><Icon name={icon} />{label}</dt><dd className="state" data-tone={health?.checks[key] === 'ready' ? 'success' : loading ? undefined : 'danger'}>{status}</dd></div>
           })}
         </dl>
         {health?.status === 'unavailable' ? <p className="error-message">部分检查未通过，请检查后端运行环境后重试。</p> : null}

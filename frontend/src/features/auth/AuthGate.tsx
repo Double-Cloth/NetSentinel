@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type FormEvent } from 'react'
 import { Brand, Icon } from '../../shared/ui/Icon'
 import { ApiError, sessionExpired, sessionCheck } from '../../shared/api/client'
 import { requestSession, type Session } from '../../shared/api/session'
@@ -16,6 +16,15 @@ const App = lazy(async () => {
   }
 })
 
+function PasswordField(props: ComponentProps<'input'>) {
+  const [visible, setVisible] = useState(false)
+  return <div className="password-control">
+    <input {...props} type={visible ? 'text' : 'password'} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
+    <button type="button" aria-controls={props.id} aria-label={visible ? '隐藏密码' : '显示密码'}
+      onClick={() => setVisible(value => !value)}><Icon name={visible ? 'hidden' : 'eye'} /></button>
+  </div>
+}
+
 type AuthState =
   | { phase: 'loading' | 'anonymous' }
   | { phase: 'error'; message: string }
@@ -31,7 +40,10 @@ export function AuthGate() {
   const [registrationDone, setRegistrationDone] = useState<RegistrationStatus | null>(null)
 
   useEffect(() => {
-    const updatePath = () => setPath(window.location.pathname)
+    const updatePath = () => {
+      setPath(window.location.pathname)
+      setError('')
+    }
     window.addEventListener('popstate', updatePath)
     return () => window.removeEventListener('popstate', updatePath)
   }, [])
@@ -49,6 +61,7 @@ export function AuthGate() {
     window.history.pushState(null, '', target)
     setPath(target)
     setError('')
+    window.requestAnimationFrame(() => document.getElementById('sign-in-heading')?.focus())
     if (target === '/register') setRegistrationDone(null)
   }
 
@@ -126,7 +139,7 @@ export function AuthGate() {
       setError(failure instanceof ApiError ? failure.message : '登录失败，请重试。')
       if (password instanceof HTMLInputElement) {
         password.value = ''
-        password.focus()
+        form.querySelector<HTMLInputElement>('#password')?.focus()
       }
     } finally {
       setPending(false)
@@ -165,7 +178,7 @@ export function AuthGate() {
         <p>日志分析与告警平台</p>
       </div>
       <section className="auth-content" aria-labelledby="sign-in-heading">
-        <h1 id="sign-in-heading">{path === '/register' ? '申请账号' : '登录'}</h1>
+        <h1 id="sign-in-heading" tabIndex={-1}>{path === '/register' ? '申请账号' : '登录'}</h1>
         {state.phase === 'loading' && <p role="status">正在检查会话…</p>}
         {state.phase === 'error' && <>
           <p className="error-message" role="alert">{state.message}</p>
@@ -176,7 +189,7 @@ export function AuthGate() {
           <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>返回登录</a>
         </> : <>
           <p className="muted">若已开启审核，请在管理员批准后登录。</p>
-          <form className="sign-in-form" method="post" onSubmit={register}>
+          <form key="registration" className="sign-in-form" method="post" onSubmit={register}>
             <label htmlFor="register-username">用户名</label>
             <input id="register-username" name="username" pattern="[a-z0-9_]{3,32}" minLength={3} maxLength={32} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required aria-describedby="register-username-help" />
             <small id="register-username-help">3—32 位小写字母、数字或下划线。</small>
@@ -185,26 +198,26 @@ export function AuthGate() {
               <div className="choice"><input id="register-role-analyst" name="role" type="radio" value="analyst" required /><label htmlFor="register-role-analyst">安全分析员</label></div>
             </fieldset>
             <label htmlFor="register-password">密码</label>
-            <input id="register-password" name="password" type="password" autoComplete="new-password" minLength={12} required aria-describedby="register-password-help" />
+            <PasswordField id="register-password" name="password" autoComplete="new-password" minLength={12} required aria-describedby="register-password-help" />
             <small id="register-password-help">至少 12 个字符，最多 72 个 UTF-8 字节。</small>
             <label htmlFor="register-confirmation">确认密码</label>
-            <input id="register-confirmation" name="confirmation" type="password" autoComplete="new-password" required />
+            <PasswordField id="register-confirmation" name="confirmation" autoComplete="new-password" required />
             <button type="submit" disabled={pending}>{pending ? '正在提交…' : '提交申请'}</button>
             {error && <p className="error-message" role="alert">{error}</p>}
           </form>
-          <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>已有账号？返回登录</a>
+          {!pending && <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>已有账号？返回登录</a>}
         </>)}
         {state.phase === 'anonymous' && path !== '/register' && (
-          <form className="sign-in-form" method="post" onSubmit={login}>
+          <form key="login" className="sign-in-form" method="post" onSubmit={login}>
             <label htmlFor="username">用户名</label>
             <input id="username" name="username" placeholder="请输入用户名" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
             <label htmlFor="password">密码</label>
-            <input id="password" name="password" placeholder="请输入密码" type="password" autoComplete="current-password" enterKeyHint="done" required />
+            <PasswordField id="password" name="password" placeholder="请输入密码" autoComplete="current-password" enterKeyHint="done" required />
             <button type="submit" disabled={pending}>{pending ? '正在登录…' : <>登录<Icon name="arrow" /></>}</button>
             <p className="error-message" role="alert">{error}</p>
           </form>
         )}
-        {state.phase === 'anonymous' && path !== '/register' && <p className="auth-link">还没有账号？ <a href="/register" onClick={event => { event.preventDefault(); navigate('/register') }}>申请新账号</a></p>}
+        {state.phase === 'anonymous' && path !== '/register' && !pending && <p className="auth-link">还没有账号？ <a href="/register" onClick={event => { event.preventDefault(); navigate('/register') }}>申请新账号</a></p>}
       </section>
     </main>
   )

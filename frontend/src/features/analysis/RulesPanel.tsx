@@ -46,20 +46,20 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
           <option value="">全部来源</option><option value="ssh">SSH</option><option value="nginx">Nginx</option></select></div>
         <div className="field"><label htmlFor="rule-enabled-filter">启用状态</label><select id="rule-enabled-filter" name="enabled" defaultValue={params.get('enabled') ?? ''}>
           <option value="">全部状态</option><option value="true">已启用</option><option value="false">已停用</option></select></div>
-        <button type="submit">筛选规则</button>
+        <button type="submit">筛选规则</button><button type="reset" onClick={() => go('/rules')}>清除筛选</button>
       </form></search>
       <QueryState {...query} retry={query.reload} />
       {query.data && (query.data.length ? <div className="table-scroll" role="region" aria-labelledby="published-heading" tabIndex={0}>
-        <table className="data-table"><thead><tr><th scope="col">规则</th><th scope="col">类型 / 来源</th><th scope="col">最新版本</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+        <table className="data-table responsive-table"><thead><tr><th scope="col">规则</th><th scope="col">类型 / 来源</th><th scope="col">最新版本</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
           <tbody>{query.data.map(rule => {
             const edit = '/rules/' + rule.rule_id + '/edit'
             const history = '/rules/' + rule.rule_id + '/versions/' + rule.snapshot.version
             return <tr key={rule.rule_id}>
-              <th scope="row">{rule.name}<br /><code>{rule.rule_id}</code></th>
-              <td>{ruleKinds[rule.type]} / {rule.source.toUpperCase()}</td>
-              <td><a href={history} aria-label={rule.rule_id + ' v' + rule.snapshot.version + ' 版本历史'} onClick={event => onNavigate(event, history)}>v{rule.snapshot.version} · 版本历史</a></td>
-              <td><span className="state" data-tone={rule.enabled ? 'success' : undefined}>{rule.enabled ? '已启用' : '已停用'}</span></td>
-              <td><div className="actions">{canDraft && <a href={edit} onClick={event => onNavigate(event, edit)}>编辑草稿</a>}
+              <th scope="row" data-label="规则">{rule.name}<br /><code>{rule.rule_id}</code></th>
+              <td data-label="类型 / 来源">{ruleKinds[rule.type]} / {rule.source.toUpperCase()}</td>
+              <td data-label="最新版本"><a href={history} aria-label={rule.rule_id + ' v' + rule.snapshot.version + ' 版本历史'} onClick={event => onNavigate(event, history)}>v{rule.snapshot.version} · 版本历史</a></td>
+              <td data-label="状态"><span className="state" data-tone={rule.enabled ? 'success' : undefined}>{rule.enabled ? '已启用' : '已停用'}</span></td>
+              <td data-label="操作"><div className="actions">{canDraft && <a href={edit} onClick={event => onNavigate(event, edit)}>编辑草稿</a>}
                 {session.permissions.includes('rules.enable') && <button type="button" disabled={!!pendingID} onClick={() => void toggle(rule)}
                   aria-label={(rule.enabled ? '停用 ' : '启用 ') + rule.rule_id}>{rule.enabled ? '停用' : '启用'}</button>}
                 {!canDraft && (session.permissions.includes('rules.sandbox') ? <a href={edit} onClick={event => onNavigate(event, edit)}>试跑候选规则</a> : '只读')}</div></td>
@@ -69,7 +69,6 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
     </section>
     {session.permissions.includes('rules.validate') && <section className="panel" aria-labelledby="drafts-heading">
       <div className="section-heading"><h2 id="drafts-heading">{canDraft ? '规则草稿' : '规则校验与试跑'}</h2>
-        <a href="/rules/new" onClick={event => onNavigate(event, '/rules/new')}>{canDraft ? '新建草稿' : '校验并试跑规则 JSON'}</a>
       </div>
       {canDraft && <><QueryState {...drafts} retry={drafts.reload} />
         {drafts.data && (drafts.data.items.length ? <><ul className="recent-list">{drafts.data.items.map(draft => {

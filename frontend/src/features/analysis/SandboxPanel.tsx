@@ -79,7 +79,7 @@ export function SandboxPanel({ raw, session, onNavigate }: { raw: string; sessio
 export function SandboxDetail({ id, session, onNavigate }: { id: string; session: Session } & Pick<DatasetNavigation, 'onNavigate'>) {
   const allowed = session.permissions.includes('rules.sandbox')
   const query = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: allowed, decode: decodeRuleJSON })
-  return <><p><a href="/rules" onClick={event => onNavigate(event, '/rules')}>返回规则库</a></p>
+  return <>
     {!allowed ? <p>当前角色不能查看沙箱结果。</p> : <section className="panel" aria-labelledby="sandbox-detail-heading">
       <h2 id="sandbox-detail-heading">规则沙箱结果</h2><QueryState {...query} retry={query.reload} />
       {query.data && <SandboxResult task={query.data} onNavigate={onNavigate} />}

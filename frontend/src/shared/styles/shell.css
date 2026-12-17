@@ -14,7 +14,7 @@
 }
 .brand-row { display: flex; align-items: center; padding: 22px 10px 32px; }
 .brand-row a { display: inline-flex; text-decoration: none; }
-.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 700; letter-spacing: -.045em; color: #0e1921; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 700; letter-spacing: -.045em; color: var(--text); }
 .menu-toggle { display: none; }
 #navigation { display: flex; flex-direction: column; flex: 1; }
 #navigation nav { display: grid; gap: 5px; padding-bottom: 24px; }
@@ -24,7 +24,7 @@
   gap: 16px;
   min-height: 46px;
   padding: 8px 18px;
-  color: #354452;
+  color: var(--text);
   font-size: 16px;
   font-weight: 400;
   border-radius: 8px;
@@ -34,11 +34,11 @@
 #navigation a[href="/audit"]::before { content: ''; position: absolute; inset: -18px 8px auto; border-top: 1px solid var(--border); }
 #navigation a:hover { background: var(--subtle); }
 #navigation a[aria-current] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-.account-controls { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; margin-top: auto; padding: 20px 6px; }
+.account-controls { border-top: 1px solid var(--border); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; margin-top: auto; padding: 20px 6px; }
 .account-controls div { display: grid; min-width: 0; line-height: 1.45; }
 .account-controls strong { font-size: 16px; }
 .account-controls div span { font-size: 13px; color: var(--muted); }
-.avatar { display: grid; place-items: center; width: 42px; height: 42px; background: #d8f4eb; color: var(--accent); font-size: 21px; font-weight: 600; border-radius: 50%; }
+.avatar { display: grid; place-items: center; width: 42px; height: 42px; background: var(--accent-soft); color: var(--accent); font-size: 21px; font-weight: 600; border-radius: 50%; }
 .account-controls button, .menu-toggle { border: none; padding: 8px; }
 #main { margin-left: var(--sidebar); padding: 24px clamp(24px, 2vw, 40px) 40px; }
 .content { max-width: 1440px; margin-inline: auto; }
@@ -50,21 +50,28 @@
   background: var(--surface);
 }
 .sign-in-art {
-  background: #d9fbef url('../../features/auth/terrain.webp') center center / cover;
+  background: #e4f1ec url('../../features/auth/terrain.webp') center 42% / cover;
   padding: clamp(36px, 5vw, 96px);
   color: #124e49;
 }
-.sign-in-art .brand { font-size: clamp(30px, 3.2vw, 60px); gap: .3em; line-height: 1.2; }
+.sign-in-art .brand { color: #102523; font-size: clamp(30px, 3.2vw, 60px); gap: .3em; line-height: 1.2; }
 .sign-in-art img { width: 1em; height: auto; }
 .sign-in-art p { font-size: clamp(16px, 1.4vw, 22px); margin-top: 10px; letter-spacing: .1em; }
 .auth-content { align-self: center; justify-self: center; width: min(400px, 80%); padding-block: 48px; }
 .auth-content h1 { font-size: 32px; margin-bottom: 28px; }
 .sign-in-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .sign-in-form input:not([type="radio"]), .sign-in-form button { min-height: 48px; padding-inline: 14px; font-size: 15px; }
-.sign-in-form button { margin-top: 20px; gap: 10px; font-size: 16px; }
-.sign-in-form label:not(:first-child), .sign-in-form fieldset { margin-top: 12px; }
+.sign-in-form button[type="submit"] { margin-top: 20px; gap: 10px; font-size: 16px; }
+.sign-in-form > label:not(:first-child), .sign-in-form fieldset { margin-top: 12px; }
 .sign-in-form .choice { display: inline-flex; margin-right: 16px; }
 .sign-in-form .choice label { margin-top: 0; }
+.password-control { position: relative; }
+.password-control input:not([type="radio"]) { padding-right: 52px; }
+.password-control button { position: absolute; inset: 0 0 0 auto; color: var(--muted); border: 0; background: transparent; }
+.password-control button:focus-visible { outline-offset: -5px; }
+@media (min-width: 761px) {
+  .sign-in-art { position: sticky; top: 0; height: 100svh; }
+}
 .sign-in-form p.error-message:not(:empty) { margin: 6px 0 0; }
 .auth-link { display: block; text-align: center; margin-top: 18px; }
 p.auth-link { color: var(--muted); }
@@ -88,7 +95,7 @@ p.auth-link { color: var(--muted); }
 @media (max-width: 760px) {
   #main { padding: 18px 16px 32px; }
   .sign-in { display: block; }
-  .sign-in-art { padding: 24px; background-position: center 44%; min-height: clamp(140px, 23svh, 200px); }
+  .sign-in-art { padding: 24px; background-position: center 29%; min-height: clamp(138px, 22svh, 192px); }
   .sign-in-art .brand { font-size: 26px; }
   .sign-in-art p { font-size: 14px; margin-top: 4px; }
   .auth-content { margin-inline: auto; padding-block: 32px; width: min(400px, 100% - 48px); }

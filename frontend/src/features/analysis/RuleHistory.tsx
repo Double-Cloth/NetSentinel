@@ -16,7 +16,6 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
   const previous = useAPI<PublishedRule>(path + '/' + encodeURIComponent(compare), { enabled: !!compare && compare !== version, decode: decodeRuleJSON })
   const changes = previous.data && current.data && ruleDifferences(previous.data.snapshot.spec, current.data.snapshot.spec)
   return <>
-    <p><a href="/rules" onClick={event => onNavigate(event, '/rules')}>返回规则库</a></p>
     <section className="panel" aria-labelledby="version-heading">
       <h2 id="version-heading">{id} · 发布版本 v{version}</h2>
       <QueryState {...current} retry={current.reload} />

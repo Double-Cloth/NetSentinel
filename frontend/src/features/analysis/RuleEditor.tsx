@@ -48,7 +48,7 @@ export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
     return () => controller.abort()
   }, [id, allowed, retry, session.permissions])
   return <>
-    <p><a href="/rules" onClick={event => onNavigate(event, '/rules')}>返回规则库</a></p>
+
     {!allowed ? <p>当前角色仅可访问已发布版本。</p> :
       !id || loaded ? <DraftForm session={session} initial={loaded} go={go} onNavigate={onNavigate} /> :
         <QueryState loading={!error} error={error} retry={() => { setError(''); setRetry(value => value + 1) }} />}
@@ -165,9 +165,9 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
           onChange={event => { setRaw(event.target.value); setInvalid(false); setMessage('') }} />
       </div>
       <div className="actions">
-        <button type="submit" value="validate" disabled={pending}>校验规则</button>
+        <button type="submit" className={canSave ? 'secondary' : undefined} value="validate" disabled={pending}>校验规则</button>
         {canSave && <button type="submit" value="save" disabled={pending || !!conflictID}>保存草稿</button>}
-        {canPublish && !!saved?.draft_revision && <button type="submit" value="publish" disabled={pending || dirty || !!conflictID || publishedRevision}>
+        {canPublish && !!saved?.draft_revision && <button type="submit" className="secondary" value="publish" disabled={pending || dirty || !!conflictID || publishedRevision}>
           发布修订 {saved.draft_revision}</button>}
       </div>
       {canPublish && saved && dirty && <span className="muted">先保存修改，再发布对应修订。</span>}

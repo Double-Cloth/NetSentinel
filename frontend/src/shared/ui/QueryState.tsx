@@ -7,6 +7,7 @@ export function QueryState({ loading, error, retry }: { loading: boolean; error?
 }
 
 export function Pagination({ offset, count, hasMore, onPage, pageSize = 25 }: { offset: number; count: number; hasMore: boolean; onPage: (offset: number) => void; pageSize?: number }) {
+  if (offset === 0 && !hasMore) return null
   return <div className="pagination" role="group" aria-label="分页">
     <button type="button" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - pageSize))}><Icon name="right" size={15} />上一页</button>
     <span role="status">{count ? `${offset + 1}—${offset + count} 条` : '0 条'}</span>
