@@ -190,12 +190,13 @@ def main():
     assert published["snapshot"]["version"] == 2
     updated = write(browser, csrf, "/tasks", {"dataset_id": dataset_id}, secrets.token_hex(16))
     result = completed(browser, updated["id"])
-    assert result["snapshot"]["rule"] == published["snapshot"]
+    assert published["snapshot"] in result["snapshot"]["rules"]
     assert result["new_alerts"] == result["reused_alerts"] == 0
     disabled = write(browser, csrf, rule_path + "/enabled", {
         "enabled": False, "row_version": published["row_version"],
     }, method="PATCH")
-    assert disabled["enabled"] is False and get(browser, "/rules?enabled=true") == []
+    assert disabled["enabled"] is False
+    assert {r["rule_id"] for r in get(browser, "/rules?enabled=true")} == {"R-003", "R-004", "R-005"}
     history = get(browser, rule_path + "/versions")["items"]
     assert [item["snapshot"]["version"] for item in history] == [2, 1]
     assert history[1]["snapshot"] == original

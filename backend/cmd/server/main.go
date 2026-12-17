@@ -90,6 +90,9 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if err := analyses.InstallSSHDefaults(startup); err != nil {
+		return err
+	}
 	if err := analyses.Recover(startup); err != nil {
 		return err
 	}

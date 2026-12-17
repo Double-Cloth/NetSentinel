@@ -85,20 +85,24 @@ def smoke(args):
     ssh = raw + (b"2026-11-26T10:05:00+08:00 server-node-01 sshd[21006]: "
                  b"Accepted password for root from 192.0.2.10 port 49106 ssh2\n")
     rules = {"R-001": basic}
+    installed = {r["rule_id"] for r in get(browser, args.origin, "/rules?enabled=true")}
+    published = set()
     for rule, body, count in (("R-002", nginx, 20), ("R-003", ssh, 6)):
         spec = json.loads((args.rules_dir / (rule + ".json")).read_text(encoding="utf-8"))
         require(spec["rule_id"] == rule, "规则文件与编号不符")
-        post(browser, args.origin, csrf, "/rules", spec, 201)
-        post(browser, args.origin, csrf, f"/rules/{rule}/publish",
-             {"draft_revision": 1, "row_version": 0}, 201)
+        if rule not in installed:
+            post(browser, args.origin, csrf, "/rules", spec, 201)
+            post(browser, args.origin, csrf, f"/rules/{rule}/publish",
+                 {"draft_revision": 1, "row_version": 0}, 201)
+            published.add(rule)
         rules[rule] = check_fixture(browser, args.origin, csrf, rule, body, count)
     report = {"readiness": ready, "dataset_count": len(rules), "rules": rules}
     if args.roles:
-        report["roles"] = check_roles(browser, args.origin, session, basic["dataset_id"])
+        report["roles"] = check_roles(browser, args.origin, session, basic["dataset_id"], published)
     return report
 
 
-def check_roles(admin, origin, session, dataset_id):
+def check_roles(admin, origin, session, dataset_id, published):
     """仅在本次空卷创建合成账号，验证并发、审计及旧会话失效。"""
     clients = {"admin": (admin, session)}
     for role in ("analyst", "auditor"):
@@ -151,7 +155,7 @@ def check_roles(admin, origin, session, dataset_id):
             and result["reused_alerts"] == 1 and before == get(auditor, origin, path)
             and history == get(auditor, origin, path + "/actions")["items"], "重跑改变了处置或证据")
     audit = get(auditor, origin, "/audit-logs?action=rule.publish&actor_id=" + session["user"]["id"])["items"]
-    require({entry["object_id"] for entry in audit} == {"R-002", "R-003"} and
+    require({entry["object_id"] for entry in audit} == published and
             all(entry["created_at_us"] and entry["change"]["version"] == 1 and entry["change"]["spec_hash"]
                 for entry in audit), "无法核对规则发布审计")
     account = next(u for u in get(admin, origin, "/users")["items"] if u["id"] == member["user"]["id"])

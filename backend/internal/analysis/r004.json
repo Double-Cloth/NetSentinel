@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "rule_id": "R-004",
+  "name": "SSH 多账户失败尝试",
+  "source": "ssh",
+  "type": "distinct",
+  "severity": "high",
+  "group_by": [
+    "source_host",
+    "src_ip"
+  ],
+  "window_seconds": 600,
+  "where": {
+    "all": [
+      {
+        "field": "kind",
+        "op": "eq",
+        "value": "ssh.auth_failed"
+      }
+    ]
+  },
+  "threshold": 5,
+  "distinct_field": "user.name"
+}
