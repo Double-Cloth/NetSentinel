@@ -11,10 +11,11 @@ let selected = 'test'
 let state, timer, lastRead
 let pendingRead
 let writing = false
+let deadline, tick
 
 function select(key) {
   selected = key
-  byId('preview').textContent = '每轮 ' + scenes[key][1]
+  byId('preview').textContent = scenes[key][0] + ' · 每轮 ' + scenes[key][1].split(' · ')[0]
   byId('feedback').textContent = ''
 }
 
@@ -35,11 +36,39 @@ function controls() {
   byId('stop').disabled = writing || !state?.scene
 }
 
+function countdown() {
+  const remaining = Math.max(0, deadline - performance.now())
+  const seconds = Math.ceil(remaining / 1000)
+  const digits = value => String(value).padStart(2, '0')
+  byId('countdown').classList.toggle('waiting', !seconds)
+  byId('countdown').textContent = seconds
+    ? digits(Math.floor(seconds / 60)) + ':' + digits(seconds % 60)
+    : '等待同步'
+  if (seconds) tick = setTimeout(countdown, remaining - (seconds - 1) * 1000)
+}
+
+function renderPlan(data, status) {
+  clearTimeout(tick)
+  const active = Boolean(data?.scene)
+  byId('next').hidden = !active
+  byId('status').classList.toggle('active', active)
+  if (byId('status').textContent !== status) byId('status').textContent = status
+  if (!active) {
+    deadline = null
+    byId('countdown').textContent = ''
+    byId('plan').textContent = ''
+    return
+  }
+  // 服务端按整秒取近似值，保留秒内相位，避免每次轮询都推迟下一跳。
+  const target = performance.now() + data.remaining * 1000
+  if (deadline == null || Math.abs(target - deadline) >= 1000) deadline = target
+  countdown()
+  byId('plan').textContent = scenes[data.scene][0] + ' · 每 ' + data.interval + ' 秒' +
+    (data.background ? ' · 含日常登录' : '')
+}
+
 function render(data) {
-  byId('plan').textContent = data.scene
-    ? scenes[data.scene][0] + ' · 每 ' + data.interval + ' 秒一次' +
-      (data.background ? '，另有日常登录' : '') + '。下轮约 ' + data.remaining + ' 秒后。'
-    : '自动写入已停止'
+  renderPlan(data, data.scene ? '运行中' : '自动写入已停止')
   const list = byId('records')
   if (list.dataset.latest !== data.records[0]?.timestamp || !list.children.length) {
     const opened = new Set([...list.querySelectorAll('details[open]')].map(el => el.dataset.time))
@@ -68,7 +97,10 @@ async function sync(action) {
   pendingRead = controller
   writing = Boolean(action)
   controls()
+  if (action) byId('feedback').textContent = {once:'正在写入…', start:'正在启动…', stop:'正在停止…'}[action]
+  byId('retry').disabled = true
   let message = ''
+  let denied = false
   try {
     if (action) {
       const response = await fetch('/control', {
@@ -78,15 +110,13 @@ async function sync(action) {
       })
       message = response.ok ? {once:'已写入一轮日志', start:'已写入首轮并开始持续生成', stop:'已停止自动写入'}[action]
         : response.status === 409 ? '计划已变化，请核对后重新操作。' : '操作失败，请核对当前计划。'
-      byId('feedback').textContent = ''
+      denied = [401, 403].includes(response.status)
+      if (denied) throw new Error()
     }
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
     const response = await fetch('/state', {signal})
     if (!response.ok) {
-      if ([401, 403].includes(response.status)) {
-        byId('records').replaceChildren()
-        byId('plan').textContent = '无访问权限'
-      }
+      denied = [401, 403].includes(response.status)
       throw new Error()
     }
     const data = await response.json()
@@ -101,12 +131,16 @@ async function sync(action) {
   } catch {
     if (controller.signal.aborted) return
     state = null
+    renderPlan(null, denied ? '无访问权限' : '连接中断')
+    if (denied) byId('records').replaceChildren()
     byId('feedback').textContent = ''
-    byId('error').textContent = '无法确认当前状态，请重试连接并核对记录。' + (lastRead ? '上次读取 UTC ' + lastRead : '')
+    byId('error').textContent = denied ? '请核对本次启动的登录凭据。'
+      : '无法确认当前状态，请重试连接并核对记录。' + (lastRead ? '上次读取 UTC ' + lastRead : '')
     byId('retry').hidden = false
   } finally {
     if (!controller.signal.aborted) {
       writing = false
+      byId('retry').disabled = false
       controls()
     }
   }
@@ -115,7 +149,8 @@ async function sync(action) {
 byId('retry').onclick = () => sync()
 byId('once').onclick = () => sync('once')
 byId('stop').onclick = () => sync('stop')
-byId('start').onclick = () => {
-  if (byId('interval').reportValidity()) sync('start')
+byId('schedule').onsubmit = event => {
+  event.preventDefault()
+  if (state) sync('start')
 }
 sync()

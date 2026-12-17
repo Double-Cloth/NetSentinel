@@ -9,29 +9,36 @@
 <main>
 <h1>SSH 告警演练</h1>
 <p>模拟主机只写入合成日志。请先关闭真实外部通知，在工作台启用采集后查看实际告警。</p>
-<div role="alert" id="error"></div><button id="retry" hidden>重试连接</button>
+<section class="schedule">
+  <div>
+    <h2>当前计划 <span id="status" role="status">正在读取…</span></h2>
+    <div id="plan"></div>
+  </div>
+  <div id="next" hidden><small>距下轮写入</small><strong id="countdown" role="timer"></strong></div>
+  <button id="stop" disabled>停止自动写入</button>
+  <div role="alert" id="error"></div><button id="retry" hidden>重试连接</button>
+</section>
 <div class="grid">
 <section>
 <h2>选择场景</h2>
 <div id="scenes" role="radiogroup" aria-label="演练场景"></div>
 </section>
-<div>
 <section>
 <h2>生成日志</h2>
-<p id="preview"></p>
+<strong id="preview"></strong>
+<small>单次追加一轮，保留当前计划。</small>
 <button id="once" class="primary" disabled>单次生成</button>
 <hr>
-<label for="interval">持续生成间隔（秒）</label>
-<div class="actions"><input id="interval" type="number" min="5" max="3600" required value="30"><button id="start" disabled>持续生成</button></div>
-<small>5 至 3600 秒。立即写入并替换当前计划，关闭网页后仍会继续。</small>
+<form id="schedule">
+  <label for="interval">持续生成间隔（秒）</label>
+  <div class="actions">
+    <input id="interval" type="number" min="5" max="3600" required value="30" aria-describedby="hint">
+    <button id="start" disabled>持续生成</button>
+  </div>
+  <small id="hint">5 至 3600 秒。立即写入并替换当前计划，关闭页面后仍会继续。</small>
+</form>
 <p role="status" id="feedback"></p>
 </section>
-<section>
-<h2>当前计划</h2>
-<p id="plan">正在读取…</p>
-<button id="stop" disabled>停止自动写入</button>
-</section>
-</div>
 </div>
 <section>
 <h2>最近写入 <small>UTC · 本次启动最多保留 20 轮预览</small></h2>
