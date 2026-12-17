@@ -55,17 +55,16 @@ flowchart TB
 
 ## Compose 启动
 
-Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.cmd) 和 [stop.cmd](stop.cmd)。双击默认操作常规工作台。要同时查看两套工作台的实际访问地址，请在 PowerShell 运行 `.\start.cmd all`。
+Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.cmd) 和 [stop.cmd](stop.cmd)。双击默认操作常规工作台。要让工作台采集独立测试主机 `lab-ssh` 的模拟日志，请在 PowerShell 运行 `.\start.cmd all`。
 
 | 服务 | 启动 | 停止 |
 | --- | --- | --- |
 | 常规工作台 | `.\start.cmd` | `.\stop.cmd` |
-| 独立测试工作台和模拟主机 | `.\start.cmd test` | `.\stop.cmd test` 仅停测试工作台 |
-| 独立模拟主机 | `.\start.cmd lab` | `.\stop.cmd lab` |
-| 两套工作台和模拟主机 | `.\start.cmd all` | `.\stop.cmd all` |
+| 仅启动或停止日志生成主机 `lab-ssh` | `.\start.cmd test` | `.\stop.cmd test` |
+| 工作台接入 `lab-ssh` | `.\start.cmd all` | `.\stop.cmd all` |
 | 授权采集工作台 | `.\start.cmd sources` | `.\stop.cmd sources` |
 
-每次启动都从当前目录的源码构建，保留数据卷。脚本不会自动拉取远端代码，更新仓库后再次运行即可。构建失败时脚本报错退出，原来运行的服务可能仍在提供旧版本。两个工作台首次使用时分别初始化管理员，请用不同浏览器配置文件登录。若模拟主机仍被其他工作台使用，请保留它运行。
+每次启动都从当前目录的源码构建，保留数据卷。脚本不会自动拉取远端代码，更新仓库后再次运行即可。构建失败时脚本报错退出，原来运行的服务可能仍在提供旧版本。工作台默认访问 [127.0.0.1:8088](http://127.0.0.1:8088)。`test` 和 `lab` 等效，只操作独立日志主机，显示 Docker 内网 SFTP 地址，无网页入口。
 
 [首次启动](#首次启动) · [更新与重启](#以后每次启动) · [授权采集](#授权采集) · [独立演练](#独立演练) · [本地开发](#本地启动) · [停止服务](#停止服务)
 
@@ -126,9 +125,7 @@ docker compose -f compose.yml -f deploy/compose.sources.yml ps -a
 
 ### 独立演练
 
-使用未设置 `COMPOSE_*` 和 `NETSENTINEL_*` 环境变量的终端，避免覆盖[测试配置](deploy/lab/test.env)。确认 `172.30.139.0/24` 和本机 18088 端口可用。常规工作台与测试工作台可同时运行，请用不同浏览器配置文件或隐私窗口分别登录，同一主机的不同端口会共享 Cookie。
-
-**第一步，启动独立模拟主机。** 只需要模拟日志时执行这一组即可。为加载挂载脚本的改动，每次启动都会重建模拟主机容器并保留卷。共享该主机的采集可能短暂中断，自动写入会重新开始一轮演练。模拟主机使用内部网络，不发布 SSH 端口。
+**仅生成日志**时运行 `.\start.cmd test` 或以下命令。确认 Docker 内网段 `172.30.139.0/24` 可用。`lab-ssh` 在 `172.30.139.10:2222` 提供只读 SFTP，不向宿主机发布端口。每次启动会重建模拟主机容器，保留密钥和日志，并自动开始一轮演练。
 
 ```sh
 docker compose -p netsentinel-lab -f deploy/lab/compose.yml up --build --force-recreate -d --wait
@@ -137,33 +134,13 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml ps -a
 
 确认 `prepare` 以 0 退出，`host` 和 `stream` 运行中。若只暂停过写入，执行 `docker compose -p netsentinel-lab -f deploy/lab/compose.yml start stream` 即可。
 
-**第二步，启动测试工作台。** 该项目单独保存账号、批次和告警，只读挂载模拟主机的授权配置。不要混用真实来源配置。过去使用默认项目演练的数据仍在原卷中，不会自动迁移。
+**让项目采集模拟日志**时运行 `.\start.cmd all`，它会先启动模拟主机，再用以下配置启动原工作台。已单独启动主机时，也可直接执行下列命令。
 
 ```sh
-docker compose -p netsentinel-test --env-file deploy/lab/test.env up --build -d --wait
-docker compose -p netsentinel-test --env-file deploy/lab/test.env ps -a
+docker compose -f compose.yml -f deploy/compose.lab.yml up --build -d --wait
 ```
 
-确认 `migrate` 以 0 退出、`api` 健康且 `web` 在运行。排障时将对应命令的 `ps -a` 换为 `logs --tail=60`。
-
-**第三步，仅在测试库用户表为空时创建管理员。** 账号为 `admin`，密码要求同[首次启动](#首次启动)。
-
-PowerShell 7.1 及以上版本使用以下命令。
-
-```powershell
-(Read-Host '首次管理员密码' -MaskInput) | docker compose -p netsentinel-test --env-file deploy/lab/test.env exec -T api /app/server -init-admin admin
-```
-
-Bash 使用以下命令。
-
-```bash
-read -rsp '首次管理员密码 ' admin_password
-printf '\n'
-printf '%s\n' "$admin_password" | docker compose -p netsentinel-test --env-file deploy/lab/test.env exec -T api /app/server -init-admin admin
-unset admin_password
-```
-
-登录[测试工作台](http://127.0.0.1:18088)，按[模拟主机手册](deploy/lab/#登记主机并确认首次采集)绑定 `lab-ssh`，或使用[人工测试日志](Documentation/Testing/manual/README.md)补录。演练后按[停止步骤](#停止独立演练)关闭服务。
+此模式沿用项目账号和数据卷，API 只读挂载模拟主机授权配置。切换到该模式会替换真实来源挂载，演练记录和告警会保存在项目中。请在适合演练的环境使用，提前检查外部通知。空库按[首次启动](#首次启动)创建管理员，登录工作台后按[模拟主机手册](deploy/lab/README.md#登记主机并确认首次采集)绑定 `lab-ssh` 并启用采集。恢复普通配置时运行 `.\start.cmd`。
 
 ## 本地启动
 
@@ -221,21 +198,18 @@ docker compose -f compose.yml -f deploy/compose.sources.yml down
 docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop stream
 ```
 
-**结束演练**时先停止测试工作台，再停止模拟主机。只运行了模拟主机时只执行第二行。若有其他工作台仍在采集此主机，先停用对应来源或保留主机运行。
+**只停止日志主机**时，先停用对应定时采集，再运行 `.\stop.cmd test` 或以下命令。工作台继续运行，主机密钥和日志保留。
 
 ```sh
-docker compose -p netsentinel-test --env-file deploy/lab/test.env down
 docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 ```
 
-`stop` 保留主机容器、网络、密钥和日志。用下列命令核对，测试工作台应无容器，模拟主机应无运行中的服务。
+**同时停止工作台和日志主机**时，运行 `.\stop.cmd all` 或按顺序执行以下命令。
 
 ```sh
-docker compose -p netsentinel-test --env-file deploy/lab/test.env ps -a
-docker compose -p netsentinel-lab -f deploy/lab/compose.yml ps
+docker compose -f compose.yml -f deploy/compose.lab.yml down
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 ```
-
-按[独立演练](#独立演练)恢复。旧版使用默认项目接入模拟主机的工作台仍需沿用原命令 `docker compose -f compose.yml -f deploy/compose.lab.yml down`，执行前务必确认该项目就是要停的工作台。
 
 ### 停止本地开发
 
