@@ -2,7 +2,6 @@
 setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0.." || exit /b 1
 set "ProjectURL="
-set "TestURL="
 set "action=%~1"
 set "target=%~2"
 if not defined target set "target=project"
@@ -13,33 +12,41 @@ goto usage
 
 :run
 set "lab=-p netsentinel-lab -f deploy/lab/compose.yml"
-set "test=-p netsentinel-test --env-file deploy/lab/test.env"
-set "sources=-f compose.yml -f deploy/compose.sources.yml"
-if /i "%target%"=="all" (
-  call :workbench Project || goto failed
-  goto test
-)
-if /i "%target%"=="test" goto test
+set "options="
+if /i "%target%"=="test" set "target=lab"
 if /i "%target%"=="lab" (
   call :simulator || goto failed
   goto success
 )
+if /i "%target%"=="all" (
+  set "options=-f compose.yml -f deploy/compose.lab.yml"
+  if /i "%action%"=="start" (
+    call :simulator || goto failed
+  )
+  goto workbench
+)
 if /i "%target%"=="sources" (
-  call :workbench Project "%sources%" || goto failed
-  goto success
+  set "options=-f compose.yml -f deploy/compose.sources.yml"
+  goto workbench
 )
 if /i not "%target%"=="project" goto usage
-call :workbench Project || goto failed
-goto success
 
-:test
-if /i "%action%"=="start" (
-  call :simulator || goto failed
+:workbench
+if /i "%action%"=="stop" (
+  docker compose %options% down || goto failed
+  if /i "%target%"=="all" (
+    call :simulator || goto failed
+  )
+  goto success
 )
-call :workbench Test "%test%" || goto failed
-if /i "%action%"=="stop" if /i "%target%"=="all" (
-  call :simulator || goto failed
+docker compose %options% up --build -d --wait || (
+  docker compose %options% logs --tail=20 migrate 1>&2
+  goto failed
 )
+set "address="
+for /f "tokens=*" %%a in ('docker compose %options% port web 8080') do set "address=%%a"
+if not defined address goto failed
+set "ProjectURL=http://%address%/"
 goto success
 
 :simulator
@@ -51,26 +58,7 @@ if /i "%action%"=="stop" (
 )
 rem 挂载的 stream.sh 是常驻循环，需要重启进程才能加载脚本改动。
 docker compose %lab% up --build --force-recreate -d --wait || exit /b 1
-echo Lab SFTP: 172.30.139.10:2222 ^(Docker network only^)
-exit /b 0
-
-:workbench
-setlocal
-if /i "%~1"=="Test" (
-  for %%v in (COMPOSE_FILE COMPOSE_PATH_SEPARATOR COMPOSE_PROFILES NETSENTINEL_PUBLIC_ORIGIN NETSENTINEL_WEB_PORT NETSENTINEL_NOTIFICATION_KEY) do set "%%v="
-)
-if /i "%action%"=="stop" (
-  docker compose %~2 down || exit /b 1
-  exit /b 0
-)
-docker compose %~2 up --build -d --wait || (
-  docker compose %~2 logs --tail=20 migrate 1>&2
-  exit /b 1
-)
-set "address="
-for /f "tokens=*" %%a in ('docker compose %~2 port web 8080') do set "address=%%a"
-if not defined address exit /b 1
-endlocal & set "%~1URL=http://%address%/"
+echo lab-ssh SFTP: 172.30.139.10:2222 ^(Docker network only^)
 exit /b 0
 
 :usage
@@ -83,7 +71,6 @@ set "result=1"
 goto finish
 :success
 if defined ProjectURL echo Project: %ProjectURL%
-if defined TestURL echo Test: %TestURL%
 set "result=0"
 :finish
 popd
