@@ -1,3 +1,4 @@
+import { TimeRange } from '../../shared/ui/FilterPanel'
 import { useRef, useState } from 'react'
 import { datetimeValue, filterParams, formatTime, useAPI } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -54,24 +55,19 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
           onClick={() => setExpanded(value => !value)}>
           <Icon name="calendar" />{from || to ? '自定义时间' : '全部时间'}<Icon name="down" size={16} />
         </button>
-        <button type="button" className="primary" disabled={query.loading} onClick={query.reload}>
+        <button type="button" className="refresh-metrics" disabled={query.loading} onClick={query.reload}>
           <Icon name="refresh" />刷新统计
         </button>
       </div>
     </div>
-    <div id="metrics-range" hidden={!expanded} className="panel">
+    <div onKeyDown={event => {
+      if (event.key === 'Escape') { setExpanded(false); toggle.current?.focus() }
+    }} id="metrics-range" hidden={!expanded} className="panel">
       <form className="filter-form" key={search} method="get" action="/" aria-label="按创建时间筛选统计" onSubmit={event => {
         event.preventDefault()
         applyRange(filterParams(event.currentTarget).toString())
       }}>
-        <div className="field field-time">
-          <label htmlFor="metrics-from">起始时间（UTC）</label>
-          <input id="metrics-from" name="from_us" type="datetime-local" step="1" defaultValue={from} />
-        </div>
-        <div className="field field-time">
-          <label htmlFor="metrics-to">结束时间（UTC）</label>
-          <input id="metrics-to" name="to_us" type="datetime-local" step="1" defaultValue={to} />
-        </div>
+        <TimeRange prefix="metrics" params={params} />
         <button type="submit">应用范围</button>
         <button type="reset" onClick={() => applyRange('')}>全部时间</button>
       </form>
@@ -81,9 +77,9 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
     <div className="panel metrics" aria-label="分析统计" role="region">
       <QueryState {...query} retry={query.reload} />
       {summary && <dl className="metric-values">
-        <div><dt><Icon name="bell" size={23} />待处置 / 全部告警</dt><dd>{number.format(summary.active)} / {number.format(summary.alerts)}</dd></div>
+        <div><dt><Icon name="bell" size={23} />待处置 / 全部告警</dt><dd>{number.format(summary.active)} <span>/ {number.format(summary.alerts)}</span></dd></div>
         <div><dt><Icon name="database" size={23} />数据集</dt><dd>{number.format(summary.datasets)}</dd></div>
-        <div><dt><Icon name="clock" size={23} />平均任务耗时</dt><dd>{summary.average_task_us === null ? '—' : number.format(summary.average_task_us / 1000) + ' ms'}</dd></div>
+        <div><dt><Icon name="clock" size={23} />平均任务耗时</dt><dd>{summary.average_task_us === null ? '—' : <>{number.format(summary.average_task_us / 1000)} <span>ms</span></>}</dd></div>
         <div><dt><Icon name="pulse" size={23} />吞吐（事件/秒）</dt><dd>{summary.events_per_second === null ? '—' : number.format(summary.events_per_second)}</dd></div>
       </dl>}
     </div>

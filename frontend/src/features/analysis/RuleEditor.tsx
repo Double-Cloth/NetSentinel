@@ -1,5 +1,5 @@
 import { SandboxPanel } from './SandboxPanel'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, jsonRequest, requestAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -48,7 +48,6 @@ export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
     return () => controller.abort()
   }, [id, allowed, retry, session.permissions])
   return <>
-    <p><a href="/rules" onClick={event => onNavigate(event, '/rules')}>返回规则库</a></p>
     {!allowed ? <p>当前角色仅可访问已发布版本。</p> :
       !id || loaded ? <DraftForm session={session} initial={loaded} go={go} onNavigate={onNavigate} /> :
         <QueryState loading={!error} error={error} retry={() => { setError(''); setRetry(value => value + 1) }} />}
@@ -60,7 +59,7 @@ const prettyJSON = (value: unknown) => JSON.stringify(value, null, 2)
 function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'> & { initial?: EditableDraft }) {
   const [saved, setSaved] = useState(initial)
   const [template, setTemplate] = useState<RuleKind>('count')
-  const baseline = prettyJSON(saved?.spec ?? draftTemplate(template))
+  const baseline = useMemo(() => prettyJSON(saved?.spec ?? draftTemplate(template)), [saved, template])
   const [raw, setRaw] = useState(baseline)
   const [pending, setPending] = useState(false)
   const [invalid, setInvalid] = useState(false)
@@ -104,6 +103,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     try {
       if (action === 'publish') {
         if (!canPublish || !saved?.draft_revision || dirty || conflictID || publishedRevision) return
+        if (!window.confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？')) return
         const result = await requestAPI<PublishedRule>('/rules/' + id + '/publish',
           jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeRuleJSON)
         setSaved({ ...saved, row_version: result.row_version }); setPublished(result)
@@ -159,21 +159,27 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
         <small>填写规则 ID 和名称，再按日志来源调整模板。</small>
       </div>}
       {saved && <p>当前草稿修订 {saved.draft_revision || '尚未保存'}。</p>}
-      <div className="field"><label htmlFor="rule-json">规则 JSON（必填）</label>
+      <div className="field">
+        <div className="overview-row"><label htmlFor="rule-json">规则 JSON（必填）</label>
+          {dirty && <button type="button" disabled={pending} onClick={() => {
+            if (!window.confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？')) return
+            setRaw(baseline); setInvalid(false); setError(''); setMessage('')
+          }}>{saved ? '恢复原稿' : '恢复模板'}</button>}
+        </div>
         <textarea id="rule-json" name="spec" rows={16} required disabled={pending} spellCheck={false} value={raw}
           aria-invalid={invalid || undefined} aria-describedby={invalid ? 'draft-error' : undefined}
-          onChange={event => { setRaw(event.target.value); setInvalid(false); setMessage('') }} />
+          onChange={event => { setRaw(event.target.value); setInvalid(false); setMessage(''); if (!conflictID) setError('') }} />
       </div>
       <div className="actions">
-        <button type="submit" value="validate" disabled={pending}>校验规则</button>
+        <button type="submit" className={canSave ? 'secondary' : undefined} value="validate" disabled={pending}>校验规则</button>
         {canSave && <button type="submit" value="save" disabled={pending || !!conflictID}>保存草稿</button>}
-        {canPublish && !!saved?.draft_revision && <button type="submit" value="publish" disabled={pending || dirty || !!conflictID || publishedRevision}>
+        {canPublish && !!saved?.draft_revision && <button type="submit" className="secondary" value="publish" disabled={pending || dirty || !!conflictID || publishedRevision}>
           发布修订 {saved.draft_revision}</button>}
       </div>
       {canPublish && saved && dirty && <span className="muted">先保存修改，再发布对应修订。</span>}
       <p id="draft-error" ref={errorRef} tabIndex={-1} role="alert" className="error-message">{error}</p>
       {conflictID && <button type="button" disabled={pending} onClick={() => void refreshConflict()}>读取最新修订并保留输入</button>}
-      {saved && dirty && <details><summary>核对服务器版本</summary><pre>{prettyJSON(saved.spec)}</pre></details>}
+      {saved && dirty && <details><summary>核对服务器版本</summary><pre>{baseline}</pre></details>}
       {message && <p role="status" className="rule-validation">{message}</p>}
       {latestURL && <a href={latestURL} onClick={event => onNavigate(event, latestURL)}>查看已发布版本 v{published.snapshot.version}</a>}
     </form>

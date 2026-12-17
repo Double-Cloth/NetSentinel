@@ -2,7 +2,7 @@ import { SandboxDetail } from '../features/analysis/SandboxPanel'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
 import { Brand, Icon } from '../shared/ui/Icon'
-import { modules, settingsLinks } from './modules'
+import { detailReturn, modules, settingsLinks } from './modules'
 import { NotificationsPanel } from '../features/notifications/NotificationsPanel'
 import { settingsPath } from '../features/notifications/delivery'
 import { Overview } from '../features/overview/Overview'
@@ -50,14 +50,37 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
     return () => window.removeEventListener('popstate', update)
   }, [])
 
-  useEffect(() => { document.title = `NetSentinel · ${page?.label ?? '页面不存在'}` }, [page])
+  const title = datasetID ? '数据集详情' : taskID ? '任务详情' : alertID ? '告警详情' : sourceID ? '日志源详情'
+    : ruleVersion ? '规则版本' : ruleEditID ? '编辑规则' : sandboxID ? '试跑结果' : path === '/rules/new' ? '新建规则'
+    : page?.label ?? '页面不存在'
+  const can = (permission: string) => session.permissions.includes(permission)
+  const shortcut = path === '/datasets' && can('datasets.import') ? ['upload-heading', '补录授权日志']
+    : path === '/tasks' && can('tasks.create') ? ['create-task-heading', '手动复核']
+    : undefined
+  const isDetail = !!(datasetID || taskID || alertID || sourceID || ruleVersion || sandboxID || ruleEditID || path === '/rules/new')
+  const parent = sourceID ? '/settings/sources' : modulePath
+  const back = isDetail && detailReturn(parent, window.history.state?.from, search)
+
+  useEffect(() => { document.title = `NetSentinel · ${title}` }, [title])
 
   function navigate(event: MouseEvent<HTMLAnchorElement>, target: string) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
-    const previousFocus = document.activeElement
-    go(target)
+    go(target, true)
     setMenuOpen(false)
+  }
+
+  function go(target: string, link = false) {
+    const next = target.split('?')[0]
+    const samePage = next === path
+    if (target !== url) {
+      // 列表上下文只跟随当前历史项，避免把导航信息传给业务接口。
+      const from = samePage || (isDetail && next.startsWith(parent + '/')) ? window.history.state?.from : url
+      window.history.pushState({ from }, '', target)
+      setURL(target)
+    }
+    if (samePage && !link) return
+    const previousFocus = document.activeElement
     window.scrollTo(0, 0)
     window.requestAnimationFrame(() => {
       // 原文等深链接会主动定位到内容，保留目标页面已经设置的焦点。
@@ -65,11 +88,6 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
         document.getElementById('page-heading')?.focus()
       }
     })
-  }
-
-  function go(target: string) {
-    window.history.pushState(null, '', target)
-    setURL(target)
   }
 
   const navigation = { onNavigate: navigate, go }
@@ -92,7 +110,8 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
     if (path === settingsPath) return <NotificationsPanel {...props} />
     if (page?.path === '/settings') return <UsersPanel session={session} />
     if (path === '/audit') return <AuditPanel search={search} onSearch={value => go(value ? '/audit?' + value : '/audit')} />
-    return <p>请通过侧导航访问项目页面。</p>
+    return <section className="panel"><p>此地址没有对应的页面，请检查链接。</p>
+      <a href="/" onClick={event => navigate(event, '/')}>返回工作台</a></section>
   }
 
   return (
@@ -127,13 +146,26 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
         </div>
       </header>
       <main id="main" tabIndex={-1}>
-        <div className="content">
+        <div key={modulePath} className="content">
           {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
-          {path !== '/' && <h1 id="page-heading" tabIndex={-1}>{page?.label ?? '页面不存在'}</h1>}
-          {page?.path === '/settings' && <nav className="view-links" aria-label="设置分类">
-            {settingsLinks.map(item => <a key={item.path} href={item.path}
+          {back && <a className="back-link" href={back.href} onClick={event => navigate(event, back.href)}>
+            <Icon name="arrow" size={16} />返回{back.label}
+          </a>}
+          {path !== '/' && <div className="page-heading">
+            <h1 id="page-heading" tabIndex={-1}>{title}</h1>
+            {shortcut && <button type="button" className="primary" onClick={() => {
+              const heading = document.getElementById(shortcut[0])
+              heading?.focus({ preventScroll: true })
+              heading?.scrollIntoView({ block: 'start' })
+            }}><Icon name="plus" />{shortcut[1]}</button>}
+            {path === '/rules' && can('rules.validate') && <a className="primary" href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
+              <Icon name="plus" />{can('rules.draft') ? '新建草稿' : '校验并试跑'}
+            </a>}
+          </div>}
+          {page?.path === '/settings' && <nav className="view-links settings-nav" aria-label="设置分类">
+            {settingsLinks.map(item => <a key={item.path} href={item.path} aria-label={item.label}
               aria-current={settingsTab === item.path ? 'page' : undefined}
-              onClick={event => navigate(event, item.path)}>{item.label}</a>)}
+              onClick={event => navigate(event, item.path)}><Icon name={item.icon} size={17} /><span className="wide-label">{item.label}</span><span className="short-label">{item.short}</span></a>)}
           </nav>}
           {renderPage()}
         </div>

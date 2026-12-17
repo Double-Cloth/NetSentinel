@@ -1,3 +1,4 @@
+import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { formatTime } from '../../shared/api/business'
 import { severityNames, type Finding } from './types'
 
@@ -15,6 +16,6 @@ export function FindingSummary({ finding }: { finding: Finding }) {
       <div><dt>闭合窗口</dt><dd>[{formatTime(finding.window_start_us)}, {formatTime(finding.window_end_us)}]</dd></div>
       <div><dt>第一条证据</dt><dd>{formatTime(finding.first_evidence_time_us)} · 共 {finding.evidence.length} 条证据</dd></div>
     </dl>
-    <details><summary>检测解释与结果身份</summary><pre>{JSON.stringify({ reason_code: finding.reason_code, unique_values: finding.unique_values, spec_hash: finding.spec_hash, engine_semantics_version: finding.engine_semantics_version, fingerprint: finding.fingerprint, result_digest: finding.result_digest }, null, 2)}</pre></details>
+    <JSONDetails title="检测解释与结果身份" value={{ reason_code: finding.reason_code, unique_values: finding.unique_values, spec_hash: finding.spec_hash, engine_semantics_version: finding.engine_semantics_version, fingerprint: finding.fingerprint, result_digest: finding.result_digest }} />
   </>
 }
