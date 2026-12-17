@@ -5,7 +5,7 @@ export interface Health {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly requestId?: string, public readonly details?: { path: string; message: string }[]) {
+  constructor(message: string, public readonly status: number, public readonly requestId?: string, public readonly details?: { path: string; message: string }[], public readonly code?: string) {
     super(message)
     this.name = 'ApiError'
   }
@@ -49,13 +49,13 @@ export async function send<T>(path: string, options: RequestInit, kind: 'busines
     throwIfAborted()
     if (failure instanceof ApiError) throw failure
     return null
-  }) as { data?: T; error?: { message?: string; details?: { path: string; message: string }[] }; request_id?: string } | null
+  }) as { data?: T; error?: { code?: string; message?: string; details?: { path: string; message: string }[] }; request_id?: string } | null
   throwIfAborted()
   const invalid = kind === 'health' ? '服务响应格式无效，请重新检查。' : '服务响应格式无效，请重试。'
   if (kind === 'health' && (!body || typeof body !== 'object')) throw new ApiError(invalid, status)
   if (!response.ok && !(kind === 'health' && status === 503)) {
     const message = body?.error?.message
-    throw new ApiError(typeof message === 'string' ? message : '请求失败，请重试。', status, body?.request_id, body?.error?.details)
+    throw new ApiError(typeof message === 'string' ? message : '请求失败，请重试。', status, body?.request_id, body?.error?.details, body?.error?.code)
   }
   if (body?.data == null) throw new ApiError(invalid, status, body?.request_id)
   return { status, data: body.data, requestId: body.request_id }

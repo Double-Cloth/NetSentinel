@@ -115,7 +115,7 @@ docker compose up -d --wait
 
 默认部署可以直接补录文件。要定时拉取，请按[只读 SFTP 部署说明](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#部署配置)准备授权清单和密钥，将 `NETSENTINEL_SOURCES_HOST_DIR` 指向仓库外的受控目录。将上述命令中的 `docker compose` 换为 `docker compose -f compose.yml -f deploy/compose.sources.yml`。
 
-管理员在「系统设置」→「日志源与采集设置」选择授权来源、填写格式和采集间隔，先测试连接，再启用定时采集。新批次按来源匹配已启用的规则。首次部署默认启用 SSH 规则 R-001 v1。[其他规则样例](engine/testdata/rules/)可先在沙箱试跑，需发布并启用才会参与自动分析。
+管理员在「系统设置」→「日志源与采集设置」点击「添加主机」，填写来源主机名、日志格式和采集间隔。没有可用授权条目时可先保存，主机显示为「待授权」。部署者更新外部 `sources.json` 并重启 API 后，在主机详情刷新授权条目，选择并保存绑定。已有授权条目也可在添加时直接绑定。绑定后不能更换目标，建议先测试连接，再启用定时采集。新批次按来源匹配已启用的规则。首次部署默认启用 SSH 规则 R-001 v1。[其他规则样例](engine/testdata/rules/)可先在沙箱试跑，需发布并启用才会参与自动分析。
 
 [飞书通知和投递恢复](Documentation/Implementation/WP-15_飞书通知与事务Outbox.md)为可选配置。使用 HTTPS 反向代理时，将 `NETSENTINEL_PUBLIC_ORIGIN` 设为浏览器实际使用的协议、主机和端口。勿提交密钥、会话、Webhook 地址、运行数据库或未脱敏日志。
 
