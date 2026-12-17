@@ -1,19 +1,31 @@
-.git
+# 只发送工作台镜像所需的目录，模拟主机有自己的构建上下文。
+*
+!backend/
+!engine/
+!frontend/
+!deploy/
+deploy/*
+!deploy/nginx.conf
+!deploy/*.Dockerfile
+
+# 本地配置、数据和构建产物
+**/.env
+**/.env.*
 **/node_modules
 **/dist
+**/coverage
 **/coverage.out
 **/bin
 **/*.db
 **/*.db-*
 **/*.sqlite
 **/*.sqlite-*
-.env
-.env.*
-data
-uploads
+**/*.exe
+**/*.test
+**/__pycache__
 backend/data
 backend/uploads
-backend/server.exe
-output
-.playwright-cli
-.impeccable
+
+# Go 测试夹具与测试代码不参与服务编译
+**/testdata
+**/*_test.go

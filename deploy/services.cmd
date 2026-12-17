@@ -49,17 +49,8 @@ if /i "%action%"=="stop" (
   docker compose %lab% stop || exit /b 1
   exit /b 0
 )
-set "hostRunning="
-set "streamRunning="
-for /f %%s in ('docker compose %lab% ps --status running --services') do (
-  if "%%s"=="host" set "hostRunning=1"
-  if "%%s"=="stream" set "streamRunning=1"
-)
-if not defined hostRunning (
-  docker compose %lab% up -d --wait || exit /b 1
-) else if not defined streamRunning (
-  docker compose %lab% start stream || exit /b 1
-)
+rem 挂载的 stream.sh 是常驻循环，需要重启进程才能加载脚本改动。
+docker compose %lab% up --build --force-recreate -d --wait || exit /b 1
 echo Lab SFTP: 172.30.139.10:2222 ^(Docker network only^)
 exit /b 0
 
@@ -72,7 +63,7 @@ if /i "%action%"=="stop" (
   docker compose %~2 down || exit /b 1
   exit /b 0
 )
-docker compose %~2 up -d --wait || exit /b 1
+docker compose %~2 up --build -d --wait || exit /b 1
 set "address="
 for /f "tokens=*" %%a in ('docker compose %~2 port web 8080') do set "address=%%a"
 if not defined address exit /b 1
