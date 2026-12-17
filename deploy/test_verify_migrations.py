@@ -39,6 +39,18 @@ class VerifyMigrationsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不一致"):
             verify(self.database, self.migrations)
 
+    def test_legacy_windows_checksum(self):
+        name = "0012_dataset_deletions.sql"
+        raw = (Path(__file__).resolve().parents[1] / "backend" / "migrations" / name).read_bytes()
+        legacy = hashlib.sha256(raw.replace(b"\n", b"\r\n")).hexdigest()
+        (self.migrations / name).write_bytes(raw)
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("INSERT INTO schema_migrations VALUES (?,?)", (name, legacy))
+        self.assertEqual(verify(self.database, self.migrations)["migrations"][-1]["checksum"], legacy)
+        (self.migrations / name).write_bytes(raw + b"SELECT 1;\n")
+        with self.assertRaisesRegex(ValueError, "摘要不符"):
+            verify(self.database, self.migrations)
+
     def test_foreign_key_violation_rejected(self):
         with closing(sqlite3.connect(self.database)) as db, db:
             db.execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)")

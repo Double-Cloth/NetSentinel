@@ -63,7 +63,10 @@ if /i "%action%"=="stop" (
   docker compose %~2 down || exit /b 1
   exit /b 0
 )
-docker compose %~2 up --build -d --wait || exit /b 1
+docker compose %~2 up --build -d --wait || (
+  docker compose %~2 logs --tail=20 migrate 1>&2
+  exit /b 1
+)
 set "address="
 for /f "tokens=*" %%a in ('docker compose %~2 port web 8080') do set "address=%%a"
 if not defined address exit /b 1
