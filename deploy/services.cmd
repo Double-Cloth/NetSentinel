@@ -56,8 +56,14 @@ if /i "%action%"=="stop" (
   docker compose %lab% stop || exit /b 1
   exit /b 0
 )
-rem 挂载的 stream.sh 是常驻循环，需要重启进程才能加载脚本改动。
 docker compose %lab% up --build --force-recreate -d --wait || exit /b 1
+set "console="
+for /f "tokens=*" %%a in ('docker compose %lab% port stream 8090') do set "console=%%a"
+if not defined console exit /b 1
+echo lab-ssh Web: http://%console%/
+echo lab-ssh user: lab
+echo lab-ssh password:
+docker compose %lab% exec -T stream cat /run/lab-password || exit /b 1
 echo lab-ssh SFTP: 172.30.139.10:2222 ^(Docker network only^)
 exit /b 0
 

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSH 告警演练 · lab-ssh</title>
+<link rel="stylesheet" href="/console.css">
+<script defer src="/console.js"></script>
+<header><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M6 12h3l2-4 2 8 2-4h3"/></svg>NetSentinel <span>独立演练</span><code>lab-ssh</code></div></header>
+<main>
+<h1>SSH 告警演练</h1>
+<p>模拟主机只写入合成日志。请先关闭真实外部通知，在工作台启用采集后查看实际告警。</p>
+<div role="alert" id="error"></div><button id="retry" hidden>重试连接</button>
+<div class="grid">
+<section>
+<h2>选择场景</h2>
+<div id="scenes" role="radiogroup" aria-label="演练场景"></div>
+</section>
+<div>
+<section>
+<h2>生成日志</h2>
+<p id="preview"></p>
+<button id="once" class="primary" disabled>单次生成</button>
+<hr>
+<label for="interval">持续生成间隔（秒）</label>
+<div class="actions"><input id="interval" type="number" min="5" max="3600" required value="30"><button id="start" disabled>持续生成</button></div>
+<small>5 至 3600 秒。立即写入并替换当前计划，关闭网页后仍会继续。</small>
+<p role="status" id="feedback"></p>
+</section>
+<section>
+<h2>当前计划</h2>
+<p id="plan">正在读取…</p>
+<button id="stop" disabled>停止自动写入</button>
+</section>
+</div>
+</div>
+<section>
+<h2>最近写入 <small>UTC · 本次启动最多保留 20 轮预览</small></h2>
+<div id="records"></div>
+</section>
+</main>
+</html>
