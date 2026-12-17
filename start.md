@@ -47,10 +47,10 @@ unset admin_password
 
 ### 以后每次启动
 
-在原项目目录使用相同配置，启动 Docker 后执行一条命令。
+在原项目目录使用相同配置。脚本和以下命令都会从本地源码构建，Docker 可复用内容未变的构建层。构建失败时请检查错误，原有服务仍可访问不代表更新成功。
 
 ```sh
-docker compose up -d --wait
+docker compose up --build -d --wait
 ```
 
 打开[工作台](http://127.0.0.1:8088)，继续使用原账号。服务已运行时直接访问即可。无需重复初始化管理员。
@@ -59,7 +59,7 @@ docker compose up -d --wait
 
 ## 授权采集
 
-先按[部署配置](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#部署配置)设置仓库外的 `NETSENTINEL_SOURCES_HOST_DIR`。此模式沿用常规工作台的数据，首次启动或更新执行下列命令，日常启动可去掉 `--build`。
+先按[部署配置](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#部署配置)设置仓库外的 `NETSENTINEL_SOURCES_HOST_DIR`。此模式沿用常规工作台的数据，每次启动执行下列命令。
 
 ```sh
 docker compose -f compose.yml -f deploy/compose.sources.yml up --build -d --wait
@@ -72,10 +72,10 @@ docker compose -f compose.yml -f deploy/compose.sources.yml ps -a
 
 使用未设置 `COMPOSE_*` 和 `NETSENTINEL_*` 环境变量的终端，避免覆盖[测试配置](deploy/lab/test.env)。确认 `172.30.139.0/24` 和本机 18088 端口可用。常规工作台与测试工作台可同时运行，请用不同浏览器配置文件或隐私窗口分别登录，同一主机的不同端口会共享 Cookie。
 
-**第一步，启动独立模拟主机。** 只需要模拟日志时执行这一组即可。已有同名主机正在运行时只检查状态。模拟主机使用内部网络，不发布 SSH 端口。
+**第一步，启动独立模拟主机。** 只需要模拟日志时执行这一组即可。为加载挂载脚本的改动，每次启动都会重建模拟主机容器并保留卷。共享该主机的采集可能短暂中断，自动写入会重新开始一轮演练。模拟主机使用内部网络，不发布 SSH 端口。
 
 ```sh
-docker compose -p netsentinel-lab -f deploy/lab/compose.yml up --build -d --wait
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml up --build --force-recreate -d --wait
 docker compose -p netsentinel-lab -f deploy/lab/compose.yml ps -a
 ```
 
@@ -88,7 +88,7 @@ docker compose -p netsentinel-test --env-file deploy/lab/test.env up --build -d 
 docker compose -p netsentinel-test --env-file deploy/lab/test.env ps -a
 ```
 
-确认 `migrate` 以 0 退出、`api` 健康且 `web` 在运行。后续两组启动命令都可省略 `--build`。排障时将对应命令的 `ps -a` 换为 `logs --tail=60`。
+确认 `migrate` 以 0 退出、`api` 健康且 `web` 在运行。排障时将对应命令的 `ps -a` 换为 `logs --tail=60`。
 
 **第三步，仅在测试库用户表为空时创建管理员。** 账号为 `admin`，密码要求同[首次启动](#首次启动)。
 
