@@ -1,14 +1,13 @@
-import { FilterPanel } from '../../shared/ui/FilterPanel'
+import { FilterPanel, TimeRange } from '../../shared/ui/FilterPanel'
 import { Icon } from '../../shared/ui/Icon'
-import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { AlertDelivery } from '../notifications/DeliverySummary'
-import { settingsPath } from '../notifications/delivery'
 import { DispositionPanel } from './DispositionPanel'
 import type { Session } from '../../shared/api/session'
 import { EvidenceTimeline } from './EvidenceTimeline'
 import { FindingSummary, Severity } from './FindingSummary'
 import { decodeRuleJSON } from './ruleSpec'
-import { useAPI, filterParams, datetimeValue, formatTime, type Page } from '../../shared/api/business'
+import { useAPI, filterParams, formatTime, type Page } from '../../shared/api/business'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
 import type { DatasetNavigation } from '../datasets/DatasetsPanel'
 import { alertStatus, severityNames, type Alert, type AlertSummary, type Evidence } from './types'
@@ -17,10 +16,21 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
   params.delete('view')
+  const mine = params.get('assignee_id') === session.user.id
+  function filter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const next = filterParams(event.currentTarget)
+    const button = (event.nativeEvent as SubmitEvent).submitter
+    if (button instanceof HTMLButtonElement && button.value === 'mine') {
+      if (mine) next.delete('assignee_id')
+      else next.set('assignee_id', session.user.id)
+    }
+    go('/alerts' + (next.size ? '?' + next : ''))
+  }
   const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', decode: decodeRuleJSON })
   return <>
     <p className="page-description">查看命中证据、处置历史与飞书通知。没有告警不代表没有风险。</p>
-    <FilterPanel params={params}><form key={search} className="filter-form" method="get" action="/alerts" aria-label="筛选告警" onSubmit={event => { event.preventDefault(); go(`/alerts?${filterParams(event.currentTarget)}`) }}>
+    <FilterPanel params={params}><form key={search} className="filter-form" method="get" action="/alerts" aria-label="筛选告警" onSubmit={filter}>
       <input type="hidden" name="dataset_id" value={params.get('dataset_id') ?? ''} />
       <input type="hidden" name="assignee_id" value={params.get('assignee_id') ?? ''} />
       <div className="filter-fields">
@@ -30,13 +40,16 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
         <div className="field"><label htmlFor="alert-ip">证据来源 IP</label><input id="alert-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} /></div>
         <div className="field"><label htmlFor="alert-task">任务 ID</label><input id="alert-task" name="task_id" defaultValue={params.get('task_id') ?? ''} /></div>
       </div>
-      <div className="field field-time"><label htmlFor="alert-from">起始时间（UTC）</label><input id="alert-from" name="from_us" type="datetime-local" step="1" defaultValue={datetimeValue(params.get('from_us'))} /></div>
-      <div className="field field-time"><label htmlFor="alert-to">结束时间（UTC）</label><input id="alert-to" name="to_us" type="datetime-local" step="1" defaultValue={datetimeValue(params.get('to_us'))} /></div>
-      <button type="submit">筛选告警</button><button type="button" onClick={() => { params.set('assignee_id', session.user.id); params.delete('offset'); go(`/alerts?${params}`) }}>只看我负责的</button><button type="button" onClick={() => go('/alerts')}>清除筛选</button>
+      <TimeRange prefix="alert" params={params} />
+      <button type="submit">筛选告警</button>
+      <button type="submit" className="secondary" value="mine" aria-pressed={mine}>只看我负责的</button>
+      <button type="reset" onClick={() => go('/alerts')}>清除筛选</button>
     </form></FilterPanel>
     <section className="panel" aria-labelledby="alerts-heading"><div className="section-heading"><h2 id="alerts-heading">站内告警</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新告警</button></div><QueryState {...query} retry={query.reload} />
       {query.data && <>
-        <p role="status">符合条件的告警共 {query.data.total} 条</p>
+        <p role="status">{mine ? '我负责的告警' : '符合条件的告警'}共 {query.data.total} 条
+          {params.has('dataset_id') && <> · 数据集 <code>{params.get('dataset_id')}</code></>}
+        </p>
         {query.data.items.length === 0 ? query.data.total > 0
           ? <button type="button" onClick={() => { params.delete('offset'); go(`/alerts?${params}`) }}>当前页为空，返回第一页</button>
           : <p>没有符合条件的告警。请同时核对输入、任务状态及解析诊断。</p>
@@ -70,19 +83,15 @@ function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Aler
 }
 
 export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavigation & { id: string; session: Session; search: string }) {
-  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeRuleJSON })
-  const [retained, setRetained] = useState<Alert>()
-  useEffect(() => { if (query.data) setRetained(query.data) }, [query.data])
-  const current = query.data ?? retained
+  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeRuleJSON, retainOnRefresh: true })
+  const current = query.data
   const params = new URLSearchParams(search)
-  const returnTo = params.get('back') ?? '/alerts'
-  const back = /^\/(?:alerts|settings\/notifications)?(?:\?[^#]*)?$/.test(returnTo) ? returnTo : '/alerts'
   const evidenceParams = new URLSearchParams(params)
   evidenceParams.delete('back')
   const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`)
   const finding = current?.finding
   return <>
-    <a className="back-link" href={back} onClick={event => onNavigate(event, back)}><Icon name="arrow" size={16} />{back.startsWith(settingsPath) ? '返回投递记录' : back.startsWith('/alerts') ? '返回告警列表' : '返回工作台'}</a><QueryState {...query} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     <div className="alert-detail">
       <div>
         {current && finding && <section className="panel" aria-labelledby="alert-detail-heading">

@@ -1,5 +1,6 @@
 .app-shell { --sidebar: 240px; }
 .skip-link { position: fixed; left: 16px; top: -80px; z-index: 10; padding: 8px 16px; background: var(--surface); }
+.skip-link:not(:focus) { clip-path: inset(50%); }
 .skip-link:focus { top: 8px; }
 .sidebar {
   position: fixed;

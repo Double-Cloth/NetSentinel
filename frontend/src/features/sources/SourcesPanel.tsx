@@ -163,7 +163,6 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
   }
 
   return <>
-
     <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
     {query.data && <section className="panel" aria-labelledby="source-heading">
       <div className="section-heading"><h2 id="source-heading">{query.data.name}</h2><button type="button" onClick={() => { query.reload(); attempts.reload() }}>刷新状态</button></div>
@@ -173,8 +172,8 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
       <p>已提交断点 {query.data.next_offset} 字节 · 下次读取第 {query.data.next_line} 行{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
       <p><a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次</a></p>
       {managed ? <div className="actions">
-        <button type="button" disabled={!!pending} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</button>
-        <button type="button" disabled={!!pending || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</button>
+        <button type="button" disabled={!!pending || !!query.error} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</button>
+        <button type="button" disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</button>
       </div> : <p className="muted">当前为只读访问。</p>}
       <p ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
     </section>}
@@ -196,7 +195,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
       </>}
     </section>
     {managed && query.data && <section className="panel" aria-labelledby="edit-source-heading">
-      <h2 id="edit-source-heading">编辑采集设置</h2><SourceForm session={session} source={query.data} onSaved={() => { query.reload(); attempts.reload() }} />
+      <h2 id="edit-source-heading">编辑采集设置</h2><SourceForm session={session} stale={!!query.error} source={query.data} onSaved={() => { query.reload(); attempts.reload() }} />
     </section>}
   </>
 }
@@ -219,20 +218,21 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Dataset
   </section>
 }
 
-function SourceForm({ session, source, options, onSaved }: { session: Session; source?: Source; options?: Option[]; onSaved: (source: Source) => void }) {
+function SourceForm({ session, source, options, onSaved, stale }: { session: Session; stale?: boolean; source?: Source; options?: Option[]; onSaved: (source: Source) => void }) {
   const [format, setFormat] = useState(source?.format ?? 'ssh_rfc3339')
   const [version, setVersion] = useState(source?.row_version)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [invalid, setInvalid] = useState('')
   const [conflict, setConflict] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const [notice, setNotice] = useState('')
   const summary = useRef<HTMLParagraphElement>(null)
   const request = useRef<{ signature: string; key: string }>(null)
   const title = source ? 'edit-source-heading' : 'create-source-heading'
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (pending || stale || conflict) return
     const data = new FormData(event.currentTarget)
     const input: SourceInput = { name: String(data.get('name')).trim(), format, interval_seconds: Number(data.get('interval_seconds')),
       enabled: data.get('enabled') === 'on', ...(format === 'ssh_rfc3164' && { year: Number(data.get('year')), timezone: String(data.get('timezone')).trim() }) }
@@ -240,13 +240,13 @@ function SourceForm({ session, source, options, onSaved }: { session: Session; s
     const signature = JSON.stringify(payload)
     const key = request.current?.signature === signature ? request.current.key : crypto.randomUUID()
     request.current = { signature, key }
-    setPending(true); setError(''); setSaved(false); setInvalid(''); setConflict(false)
+    setPending(true); setError(''); setNotice(''); setInvalid(''); setConflict(false)
     try {
       const updated = await requestAPI<Source>('/log-sources' + (source ? '/' + source.id : ''), {
         ...jsonRequest(source ? 'PATCH' : 'POST', payload),
         headers: { 'Content-Type': 'application/json', ...(!source && { 'Idempotency-Key': key }) },
       }, session.csrf_token)
-      request.current = null; setVersion(updated.row_version); setSaved(true); onSaved(updated)
+      request.current = null; setVersion(updated.row_version); setNotice('日志源已保存。'); onSaved(updated)
     } catch (failure) {
       setError(errorMessage(failure))
       if (failure instanceof ApiError) {
@@ -262,7 +262,7 @@ function SourceForm({ session, source, options, onSaved }: { session: Session; s
     return invalid === path ? { 'aria-invalid': true, 'aria-describedby': title + '-error' } : {}
   }
 
-  return <form className="business-form split" method="post" action="/api/v1/log-sources" aria-labelledby={title} onSubmit={submit} onInput={() => setInvalid('')}>
+  return <form inert={pending} aria-busy={pending} className="business-form split" method="post" action="/api/v1/log-sources" aria-labelledby={title} onSubmit={submit} onInput={() => { setInvalid(''); setNotice('') }}>
     {options && <div className="field"><label htmlFor="source-ref">部署授权条目（必填）</label>
       <select id="source-ref" name="source_ref" required defaultValue="" {...field('/source_ref')}><option value="">请选择</option>
         {options.map(option => <option key={option.source_ref} value={option.source_ref}>{option.label}</option>)}</select></div>}
@@ -278,14 +278,16 @@ function SourceForm({ session, source, options, onSaved }: { session: Session; s
     <div className="field"><label htmlFor="source-interval">间隔秒数（30–3600，必填）</label>
       <input id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /></div>
     <div className="choice"><input id="source-enabled" name="enabled" type="checkbox" defaultChecked={source?.enabled ?? false} /><label htmlFor="source-enabled">启用定时采集</label></div>
-    <button type="submit" disabled={pending}>{pending ? '正在保存…' : '保存日志源'}</button>
+    <button type="submit" disabled={pending || stale || conflict}>{pending ? '正在保存…' : '保存日志源'}</button>
     <p id={title + '-error'} ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
-    {conflict && source && <button type="button" onClick={async () => {
+    {conflict && source && <button type="button" disabled={pending} onClick={async () => {
+      setPending(true)
       try {
         const current = await requestAPI<Source>('/log-sources/' + source.id)
-        setVersion(current.row_version); setConflict(false); setError('已读取最新版本，原输入已保留。核对后可再次保存。')
-      } catch (failure) { setError(errorMessage(failure)) }
+        setVersion(current.row_version); setConflict(false); setError(''); setNotice('已读取最新版本，原输入已保留。核对后可再次保存。')
+      } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
     }}>读取最新版本并保留输入</button>}
-    {saved && <p role="status">日志源已保存。</p>}
+    {stale && <p className="muted">请先重新加载日志源，核对状态后再保存。</p>}
+    {notice && <p role="status">{notice}</p>}
   </form>
 }

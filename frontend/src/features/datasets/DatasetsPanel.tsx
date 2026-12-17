@@ -61,7 +61,7 @@ function UploadForm({ session, onImported, onNavigate }: { session: Session; onI
   return <section className="panel" aria-labelledby="upload-heading">
     <h2 id="upload-heading" tabIndex={-1}>补录授权日志</h2>
     <p>文件以不可变快照保存，完全相同的内容和解析参数复用已有输入。最多 4 MiB，UTF-8 编码；无有效事件时保留诊断。</p>
-    <form onChange={() => { setResult(null); setError('') }} className="business-form split" method="post" action="/api/v1/datasets" encType="multipart/form-data" aria-labelledby="upload-heading" onSubmit={submit}>
+    <form inert={pending} aria-busy={pending} onChange={() => { setResult(null); setError('') }} className="business-form split" method="post" action="/api/v1/datasets" encType="multipart/form-data" aria-labelledby="upload-heading" onSubmit={submit}>
       <div className="field"><label htmlFor="upload-format">日志格式（必填）</label><select id="upload-format" name="format" value={format} onChange={event => setFormat(event.target.value)} required>{Object.entries(formats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
       <div className="field"><label htmlFor="upload-host">来源主机（必填）</label><input id="upload-host" name="source_host" required maxLength={255} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="host-help" /><small id="host-help">SSH 须与日志中的主机名完全一致；Nginx 填写授权来源的稳定标识。</small></div>
       {format === 'ssh_rfc3164' && <>

@@ -1,3 +1,4 @@
+import { TimeRange } from '../../shared/ui/FilterPanel'
 import { useRef, useState } from 'react'
 import { datetimeValue, filterParams, formatTime, useAPI } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -66,14 +67,7 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
         event.preventDefault()
         applyRange(filterParams(event.currentTarget).toString())
       }}>
-        <div className="field field-time">
-          <label htmlFor="metrics-from">起始时间（UTC）</label>
-          <input id="metrics-from" name="from_us" type="datetime-local" step="1" defaultValue={from} />
-        </div>
-        <div className="field field-time">
-          <label htmlFor="metrics-to">结束时间（UTC）</label>
-          <input id="metrics-to" name="to_us" type="datetime-local" step="1" defaultValue={to} />
-        </div>
+        <TimeRange prefix="metrics" params={params} />
         <button type="submit">应用范围</button>
         <button type="reset" onClick={() => applyRange('')}>全部时间</button>
       </form>

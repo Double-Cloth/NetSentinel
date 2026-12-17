@@ -22,6 +22,8 @@ export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (pending || conflict || !dirty) return
+    if (clear && !window.confirm('确认删除已保存的签名密钥？需要重新填写才能恢复。')) return
     const fields = new FormData(event.currentTarget)
     setPending('save')
     setError('')
@@ -68,6 +70,6 @@ export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) 
       </form>
     </>}
     {error && <p role="alert" className="error-message">{error}</p>}
-    {(conflict || error || dirty || !config.key_available) && <button type="button" disabled={!!pending} onClick={reload}>{dirty ? '放弃输入并重新读取配置' : '重新读取配置'}</button>}
+    {(conflict || error || dirty || !config.key_available) && <button type="button" disabled={!!pending} onClick={() => { if (!dirty || window.confirm('放弃未保存的通知配置并重新读取？')) reload() }}>{dirty ? '放弃输入并重新读取配置' : '重新读取配置'}</button>}
   </section>
 }

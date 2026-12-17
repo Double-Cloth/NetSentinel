@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
+import { datetimeValue } from '../api/business'
 import { Icon } from './Icon'
 
 export function FilterPanel({ params, children }: { params: URLSearchParams; children: ReactNode }) {
@@ -6,15 +7,43 @@ export function FilterPanel({ params, children }: { params: URLSearchParams; chi
   const id = useId()
   const toggle = useRef<HTMLButtonElement>(null)
   const count = Array.from(params).filter(([key, value]) => key !== 'limit' && key !== 'offset' && value).length
-  return <search onKeyDown={event => {
-    if (event.key !== 'Escape' || !open || !toggle.current?.offsetWidth) return
-    event.stopPropagation()
+  function collapse() {
+    if (!open || !toggle.current?.offsetWidth) return
     setOpen(false)
     toggle.current.focus()
+    toggle.current.scrollIntoView({ block: 'nearest' })
+  }
+  return <search onSubmit={collapse} onReset={collapse} onKeyDown={event => {
+    if (event.key !== 'Escape' || !open || !toggle.current?.offsetWidth) return
+    event.stopPropagation()
+    collapse()
   }}>
     <button ref={toggle} type="button" className="filter-toggle" aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
       筛选条件{count > 0 && ` · 已应用 ${count} 项`}<Icon name="down" />
     </button>
     <div id={id}>{children}</div>
   </search>
+}
+
+export function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams }) {
+  const from = datetimeValue(params.get('from_us'))
+  const to = datetimeValue(params.get('to_us'))
+  function checkOrder(input: HTMLInputElement) {
+    const form = input.form
+    const start = form?.elements.namedItem('from_us')
+    const end = form?.elements.namedItem('to_us')
+    if (start instanceof HTMLInputElement && end instanceof HTMLInputElement) end.min = start.value
+  }
+  return <>
+    <div className="field field-time">
+      <label htmlFor={prefix + '-from'}>起始时间（UTC）</label>
+      <input id={prefix + '-from'} name="from_us" type="datetime-local" step="1" defaultValue={from}
+        onInput={event => checkOrder(event.currentTarget)} />
+    </div>
+    <div className="field field-time">
+      <label htmlFor={prefix + '-to'}>结束时间（UTC）</label>
+      <input id={prefix + '-to'} name="to_us" type="datetime-local" step="1" defaultValue={to} min={from}
+        onInput={event => checkOrder(event.currentTarget)} />
+    </div>
+  </>
 }

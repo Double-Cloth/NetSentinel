@@ -17,6 +17,7 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
   const [error, setError] = useState('')
 
   async function toggle(rule: PublishedRule) {
+    if (pendingID || (rule.enabled && !window.confirm('停用 ' + rule.rule_id + ' 后，新任务将不再使用此规则。确定停用？'))) return
     setPendingID(rule.rule_id); setError(''); setMessage('')
     try {
       const state = await requestAPI<PublishedRule>('/rules/' + rule.rule_id + '/enabled',
@@ -68,8 +69,8 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
       <p role="status">{message}</p>{error && <p className="error-message" role="alert">{error}</p>}
     </section>
     {session.permissions.includes('rules.validate') && <section className="panel" aria-labelledby="drafts-heading">
-      <div className="section-heading"><h2 id="drafts-heading">{canDraft ? '规则草稿' : '规则校验与试跑'}</h2>
-      </div>
+      <div className="section-heading"><h2 id="drafts-heading">{canDraft ? '规则草稿' : '规则校验与试跑'}</h2></div>
+      {!canDraft && <p>可选择已发布规则试跑，或使用页面顶部的「校验并试跑」输入候选规则。草稿保存与发布仅向管理员开放。</p>}
       {canDraft && <><QueryState {...drafts} retry={drafts.reload} />
         {drafts.data && (drafts.data.items.length ? <><ul className="recent-list">{drafts.data.items.map(draft => {
           const edit = '/rules/' + draft.rule_id + '/edit'

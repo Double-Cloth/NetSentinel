@@ -1,3 +1,4 @@
+import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
@@ -26,7 +27,7 @@ export function SandboxPanel({ raw, session, onNavigate }: { raw: string; sessio
   const [id, setID] = useState('')
   const attempt = useRef<{ body: string; key: string } | undefined>(undefined)
   const result = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: !!id, decode: decodeRuleJSON })
-  const busy = pending || !!(result.data && active(result.data))
+  const busy = pending || result.loading || !!(result.data && active(result.data) && !result.error)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -103,6 +104,6 @@ function SandboxResult({ task, onNavigate }: { task: SandboxTask } & Pick<Datase
       </section>)}
       <Pagination offset={page * 5} count={task.findings.slice(page * 5, page * 5 + 5).length} pageSize={5} hasMore={(page + 1) * 5 < task.findings.length} onPage={offset => setPage(offset / 5)} />
     </>}
-    <details><summary>本次候选规则与输入快照</summary><pre>{JSON.stringify(task.snapshot, null, 2)}</pre></details>
+    <JSONDetails title="本次候选规则与输入快照" value={task.snapshot} />
   </div>
 }

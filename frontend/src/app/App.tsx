@@ -2,7 +2,7 @@ import { SandboxDetail } from '../features/analysis/SandboxPanel'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
 import { Brand, Icon } from '../shared/ui/Icon'
-import { modules, settingsLinks } from './modules'
+import { detailReturn, modules, settingsLinks } from './modules'
 import { NotificationsPanel } from '../features/notifications/NotificationsPanel'
 import { settingsPath } from '../features/notifications/delivery'
 import { Overview } from '../features/overview/Overview'
@@ -59,10 +59,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
     : undefined
   const isDetail = !!(datasetID || taskID || alertID || sourceID || ruleVersion || sandboxID || ruleEditID || path === '/rules/new')
   const parent = sourceID ? '/settings/sources' : modulePath
-  const from = window.history.state?.from
-  const returnTo = typeof from === 'string' && (from.startsWith(parent + '?') || (datasetID && /^\/alerts\/[\w-]+(?:\?|$)/.test(from))) ? from : parent
-  const returnLabel = returnTo.startsWith('/alerts/') ? '告警详情' : sourceID ? '日志源列表'
-    : taskID ? '任务列表' : datasetID ? '数据集列表' : '规则库'
+  const back = isDetail && detailReturn(parent, window.history.state?.from, search)
 
   useEffect(() => { document.title = `NetSentinel · ${title}` }, [title])
 
@@ -149,10 +146,10 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
         </div>
       </header>
       <main id="main" tabIndex={-1}>
-        <div className="content">
+        <div key={modulePath} className="content">
           {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
-          {isDetail && !alertID && <a className="back-link" href={returnTo} onClick={event => navigate(event, returnTo)}>
-            <Icon name="arrow" size={16} />返回{returnLabel}
+          {back && <a className="back-link" href={back.href} onClick={event => navigate(event, back.href)}>
+            <Icon name="arrow" size={16} />返回{back.label}
           </a>}
           {path !== '/' && <div className="page-heading">
             <h1 id="page-heading" tabIndex={-1}>{title}</h1>

@@ -23,11 +23,14 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   const claimable = session.permissions.includes('alerts.claim') && alert.status === 'open' && !alert.assignee_id
   const active = alert.status === 'acknowledged'
   const disabled = pending || loading || !!recovery
+  const terminal = action === 'close' || action === 'false_positive'
+  const canSubmit = !disabled && !!reason.trim() && (action === 'comment' || active)
+    && (action !== 'assign' || (admin && !!target && target.id !== alert.assignee_id))
 
   function refresh() {
     if (recovery) attempt.current = undefined
     setRecovery(undefined); setError('')
-    setMessage('正在读取最新状态，已填写内容仍保留。请核对负责人和状态后再提交。')
+    setMessage('已保留输入，请核对最新负责人和状态后再提交。')
     onRefresh()
   }
 
@@ -45,7 +48,8 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
       const result = await requestAPI<AlertAction>(`/alerts/${alert.id}/${path}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attempt.current.key }, body: attempt.current.body,
       }, session.csrf_token)
-      attempt.current = undefined; setReason(''); setTarget(undefined)
+      attempt.current = undefined
+      if (kind !== 'claim') { setReason(''); setTarget(undefined); setAction('comment') }
       setMessage(`${actionNames[result.action]}已保存。`)
       onRefresh()
     } catch (failure) {
@@ -58,12 +62,18 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
     } finally { locked.current = false; setPending(false) }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void send(action) }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canSubmit) return
+    if (terminal &&
+        !window.confirm('确定' + actionNames[action] + '？提交后无法重新打开此告警。')) return
+    void send(action)
+  }
 
   return <section className="panel" aria-labelledby="disposition-heading">
     <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><button type="button" disabled={pending || loading} onClick={refresh}>刷新状态并保留输入</button></div>
     <p>状态：{alertStatus[alert.status]} · 负责人：{alert.assignee_username || '未认领'}</p>
-    {claimable && <button type="button" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</button>}
+    {claimable && <button type="button" className="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}
     {session.permissions.includes('alerts.act') && !canAct && <p>{claimable ? '请先认领，再添加备注、关闭或标记误报。' : '仅管理员或当前负责人可处置此告警。'}</p>}
     {canAct && <form className="business-form" onSubmit={submit}>
@@ -76,7 +86,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
         <textarea id="alert-reason" rows={4} required maxLength={2000} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
       </div>
       {!active && <p className="muted">{alert.status === 'open' ? '认领后可关闭、标记误报或转派。' : '该告警已进入终态，管理员或原负责人仍可追加备注。'}</p>}
-      <button type="submit" disabled={disabled || !reason.trim() || (action !== 'comment' && !active) || (action === 'assign' && !target)}>{pending ? '正在提交…' : '提交处置'}</button>
+      <button type="submit" className={terminal ? 'danger' : undefined} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</button>
     </form>}
     {error && <p ref={errorRef} className="error-message" role="alert" tabIndex={-1}>{error}</p>}
     {recovery === 'permission' && <p>请点击“刷新状态并保留输入”，核对当前负责人和处置权限。只有管理员或当前负责人可以继续处置。</p>}

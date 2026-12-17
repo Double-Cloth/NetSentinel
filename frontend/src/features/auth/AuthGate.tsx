@@ -139,7 +139,7 @@ export function AuthGate() {
       setError(failure instanceof ApiError ? failure.message : '登录失败，请重试。')
       if (password instanceof HTMLInputElement) {
         password.value = ''
-        form.querySelector<HTMLInputElement>('#password')?.focus()
+        password.focus()
       }
     } finally {
       setPending(false)
@@ -189,7 +189,7 @@ export function AuthGate() {
           <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>返回登录</a>
         </> : <>
           <p className="muted">若已开启审核，请在管理员批准后登录。</p>
-          <form key="registration" className="sign-in-form" method="post" onSubmit={register}>
+          <form inert={pending} aria-busy={pending} key="registration" className="sign-in-form" method="post" onSubmit={register}>
             <label htmlFor="register-username">用户名</label>
             <input id="register-username" name="username" pattern="[a-z0-9_]{3,32}" minLength={3} maxLength={32} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required aria-describedby="register-username-help" />
             <small id="register-username-help">3—32 位小写字母、数字或下划线。</small>

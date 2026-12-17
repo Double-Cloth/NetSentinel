@@ -110,7 +110,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
         <input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
       </div>
       <button type="submit">筛选记录</button>
-      <button type="button" onClick={() => go(settingsPath)}>清除筛选</button>
+      <button type="reset" onClick={() => go(settingsPath)}>清除筛选</button>
     </form></search>
     <section className="panel notification-panel" aria-labelledby="deliveries-heading">
       <div className="section-heading">

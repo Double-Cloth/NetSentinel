@@ -1,3 +1,4 @@
+import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useRef, useState, type FormEvent } from 'react'
 import { errorMessage, filterParams, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -63,15 +64,22 @@ export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & 
   const sourceInput = useAPI<Dataset>('/datasets/' + (task?.dataset_id ?? ''), { enabled: !!task?.dataset_id })
   const sourceLink = sourceInput.data?.batch ? '/settings/sources/' + sourceInput.data.batch.source_id : undefined
   return <>
-
     <QueryState loading={query.loading && !task} error={query.error} retry={query.reload} />
-    {task && <section className="panel" aria-labelledby="task-detail-heading"><h2 id="task-detail-heading">任务 {task.id}</h2><p role="status">{taskStatus[task.status]} · {phases[task.phase] ?? task.phase} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
+    {task && <section className="panel" aria-labelledby="task-detail-heading">
+      <div className="section-heading">
+        <h2 id="task-detail-heading">{task.origin === 'automatic' ? '自动分析' : task.origin === 'rerun' ? '原快照重跑' : '手动复核'}</h2>
+        <button type="button" disabled={query.loading} onClick={query.reload}>刷新状态</button>
+      </div>
+      <p className="muted">任务 ID　<code>{task.id}</code></p>
+      <p role="status">{taskStatus[task.status]} · {phases[task.phase] ?? task.phase} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
+      {isActive(task) && task.total_events > 0 && <progress aria-label="读取进度" value={task.processed_events} max={task.total_events} />}
       <p>规则快照：{snapshots.map(snapshot => snapshot.spec.rule_id + ' v' + snapshot.version).join('、')}</p>
+      <QueryState {...sourceInput} retry={sourceInput.reload} />
       {sourceLink && <p><a href={sourceLink} onClick={event => onNavigate(event, sourceLink)}>查看日志源与采集记录</a></p>}
       <p>新增告警 {task.new_alerts}，复用告警 {task.reused_alerts}。{task.stats.engine_elapsed_ns !== undefined && `引擎耗时 ${(task.stats.engine_elapsed_ns / 1e6).toFixed(2)} ms。`}</p>
       {task.error_code && <p className="error-message" role="alert">执行失败：{task.error_code}。阶段：{phases[task.phase] ?? task.phase}。没有发布本次暂存结果，可在排除原因后重跑原快照。</p>}
-      <div className="actions"><a href={`/datasets/${task.dataset_id}`} onClick={event => onNavigate(event, `/datasets/${task.dataset_id}`)}>查看输入与原文</a><a href={`/alerts?task_id=${id}`} onClick={event => onNavigate(event, `/alerts?task_id=${id}`)}>查看本任务告警</a><button type="button" disabled={query.loading} onClick={query.reload}>刷新状态</button>{session.permissions.includes('tasks.create') && <button type="button" disabled={pending || isActive(task)} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</button>}</div>
-      <p className="error-message" role="alert">{error}</p><details><summary>固定快照、摘要与指标</summary><pre>{JSON.stringify({ snapshot_hash: task.snapshot_hash, snapshot: task.snapshot, stats: task.stats }, null, 2)}</pre></details>
+      <div className="actions"><a href={`/datasets/${task.dataset_id}`} onClick={event => onNavigate(event, `/datasets/${task.dataset_id}`)}>查看输入与原文</a><a href={`/alerts?task_id=${id}`} onClick={event => onNavigate(event, `/alerts?task_id=${id}`)}>查看本任务告警</a>{session.permissions.includes('tasks.create') && <button type="button" disabled={pending || isActive(task) || !!query.error || query.loading} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</button>}</div>
+      <p className="error-message" role="alert">{error}</p><JSONDetails title="固定快照、摘要与指标" value={{ snapshot_hash: task.snapshot_hash, snapshot: task.snapshot, stats: task.stats }} />
     </section>}
   </>
 }

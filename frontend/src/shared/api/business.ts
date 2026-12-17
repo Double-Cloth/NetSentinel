@@ -26,24 +26,32 @@ interface QueryOptions<T> {
   enabled?: boolean
   decode?: JSONDecoder
   view?: 'summary'
+  retainOnRefresh?: boolean
 }
 
-export function useAPI<T>(resource: string, { pollWhen, enabled = true, decode, view }: QueryOptions<T> = {}) {
+export function useAPI<T>(resource: string, { pollWhen, enabled = true, decode, view, retainOnRefresh = !!pollWhen }: QueryOptions<T> = {}) {
   // 表示形式参与请求身份，不写入用户筛选条件或返回地址。
   const path = view ? resource + (resource.includes('?') ? '&' : '?') + 'view=' + view : resource
   const [revision, setRevision] = useState(0)
-  const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; signal?: AbortSignal }>({ path, revision })
+  const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; receivedAt?: number; signal?: AbortSignal }>({ path, revision })
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()
     requestAPI<T>(path, { signal: controller.signal }, undefined, decode).then(
-      data => { if (!controller.signal.aborted) setState({ path, revision, data, signal: controller.signal }) },
-      error => { if (!controller.signal.aborted) setState({ path, revision, error: errorMessage(error) }) },
+      data => { if (!controller.signal.aborted) setState({ path, revision, data, receivedAt: Date.now(), signal: controller.signal }) },
+      error => {
+        if (controller.signal.aborted) return
+        const failed = { path, revision, error: errorMessage(error), signal: controller.signal }
+        // 仅临时断网或服务故障保留同一查询的快照，权限变化或资源消失立即清空。
+        const transient = error instanceof ApiError && (error.status === 0 || error.status >= 500)
+        setState(previous => transient && retainOnRefresh && path === previous.path
+          ? { ...failed, data: previous.data, receivedAt: previous.receivedAt } : failed)
+      },
     )
     return () => controller.abort()
-  }, [path, revision, enabled, decode])
+  }, [path, revision, enabled, decode, retainOnRefresh])
   const current = state.path === path && state.revision === revision && !state.signal?.aborted
-  const shouldPoll = enabled && current && state.data !== undefined && !!pollWhen?.(state.data)
+  const shouldPoll = enabled && current && !state.error && state.data !== undefined && !!pollWhen?.(state.data)
   useEffect(() => {
     if (!shouldPoll || state.signal?.aborted) return
     let timer: number | undefined
@@ -58,10 +66,14 @@ export function useAPI<T>(resource: string, { pollWhen, enabled = true, decode, 
       document.removeEventListener('visibilitychange', schedule)
     }
   }, [shouldPoll, state.signal, decode])
-  const refreshing = pollWhen && revision !== state.revision
+  const refreshing = retainOnRefresh && revision !== state.revision
+  const data = enabled && state.path === path && (current || refreshing) ? state.data : undefined
+  const failed = enabled && current && state.error
+  const lastSuccess = failed && data !== undefined && state.receivedAt !== undefined
+    ? ' 当前显示上次成功读取的数据（' + formatTime(state.receivedAt * 1000) + '），请重新加载。' : ''
   return {
-    data: enabled && state.path === path && (current || refreshing) ? state.data : undefined,
-    error: enabled && current ? state.error : undefined,
+    data,
+    error: failed ? failed + lastSuccess : undefined,
     loading: enabled && (!current || (state.data === undefined && !state.error)),
     reload: () => setRevision(value => value + 1),
   }
@@ -88,8 +100,9 @@ export function datetimeValue(us: string | null) {
 export function filterParams(form: HTMLFormElement) {
   const params = new URLSearchParams()
   new FormData(form).forEach((value, key) => {
-    if (!String(value)) return
-    params.set(key, key.endsWith('_us') ? String(new Date(`${value}Z`).getTime() * 1000) : String(value))
+    const text = String(value).trim()
+    if (!text) return
+    params.set(key, key.endsWith('_us') ? String(new Date(text + 'Z').getTime() * 1000) : text)
   })
   return params
 }
