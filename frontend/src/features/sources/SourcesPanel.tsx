@@ -19,7 +19,7 @@ interface SourceInput {
 interface Source extends SourceInput {
   id: string
   row_version: number
-  health: 'uncollected' | 'healthy' | 'backlogged' | 'failed' | 'disabled'
+  health: 'pending' | 'uncollected' | 'healthy' | 'backlogged' | 'failed' | 'disabled'
   last_success_at_us: number | null
   last_success_age_us: number | null
   next_collection_at_us: number | null
@@ -45,7 +45,7 @@ interface Attempt {
 
 interface Option { source_ref: string; label: string }
 
-const healthLabels = { uncollected: '尚未采集', healthy: '运行正常', backlogged: '采集积压', failed: '采集失败', disabled: '已停用' }
+const healthLabels = { pending: '待授权', uncollected: '尚未采集', healthy: '运行正常', backlogged: '采集积压', failed: '采集失败', disabled: '已停用' }
 const attemptLabels = { queued: '排队中', running: '读取与处理', succeeded: '已完成', failed: '失败' }
 const attemptKinds = { scheduled: '定时采集', retry: '手动重试', test: '连接测试' }
 
@@ -107,26 +107,29 @@ function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<t
 }
 
 export function SourcesPanel({ session, onNavigate, go }: DatasetNavigation & { session: Session }) {
+  const [adding, setAdding] = useState(false)
   const [offset, setOffset] = useState(0)
   const query = useAPI<Page<Source>>('/log-sources?offset=' + offset, { pollWhen: refreshSources })
   return <>
     <p className="page-description">检查采集计划与最近成功时间。进入日志源可查看执行记录、积压与失败原因。</p>
     <section className="panel" aria-labelledby="sources-heading">
-      <div className="section-heading"><h2 id="sources-heading">授权日志源</h2><button type="button" onClick={query.reload}>刷新状态</button></div>
+      <div className="section-heading"><h2 id="sources-heading">日志源主机</h2>
+        <div className="actions">
+          {session.permissions.includes('sources.manage') && <button type="button" aria-expanded={adding} onClick={() => {
+            setAdding(!adding)
+            if (!adding) window.requestAnimationFrame(() => document.getElementById('source-name')?.focus())
+          }}>{adding ? '取消添加' : '添加主机'}</button>}
+          <button type="button" onClick={query.reload}>刷新状态</button>
+        </div></div>
+      {adding && session.permissions.includes('sources.manage') && <>
+        <h3 id="create-source-heading">添加主机</h3>
+        <SourceForm session={session} onSaved={source => go(sourcePath + '/' + source.id)} />
+      </>}
       <SourcesTable {...query} onNavigate={onNavigate} />
       {query.data && <Pagination offset={offset} count={query.data.items.length} hasMore={query.data.has_more} onPage={setOffset} />}
     </section>
-    {session.permissions.includes('sources.manage') ? <CreateSource session={session} go={go} /> : <p className="muted">当前为只读访问，只有管理员可配置、测试或重试日志源。</p>}
+    {session.permissions.includes('sources.manage') ? null : <p className="muted">当前为只读访问，只有管理员可配置、测试或重试日志源。</p>}
   </>
-}
-
-function CreateSource({ session, go }: { session: Session; go: DatasetNavigation['go'] }) {
-  const query = useAPI<Option[]>('/log-sources/options')
-  return <section className="panel" aria-labelledby="create-source-heading"><h2 id="create-source-heading" tabIndex={-1}>添加日志源</h2>
-    <QueryState {...query} retry={query.reload} />
-    {query.data && (query.data.length ? <SourceForm session={session} options={query.data} onSaved={source => go(sourcePath + '/' + source.id)} />
-      : <p>部署者尚未配置授权条目，请联系部署者添加。</p>)}
-  </section>
 }
 
 export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNavigation & { session: Session; id: string; search: string }) {
@@ -172,7 +175,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
       <p>已提交断点 {query.data.next_offset} 字节 · 下次读取第 {query.data.next_line} 行{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
       <p><a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次</a></p>
       {managed ? <div className="actions">
-        <button type="button" disabled={!!pending || !!query.error} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</button>
+        <button type="button" disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</button>
         <button type="button" disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</button>
       </div> : <p className="muted">当前为只读访问。</p>}
       <p ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
@@ -218,7 +221,11 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Dataset
   </section>
 }
 
-function SourceForm({ session, source, options, onSaved, stale }: { session: Session; stale?: boolean; source?: Source; options?: Option[]; onSaved: (source: Source) => void }) {
+function SourceForm({ session, source, onSaved, stale }: { session: Session; stale?: boolean; source?: Source; onSaved: (source: Source) => void }) {
+  const canBind = !source || source.health === 'pending'
+  const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind })
+  const [ref, setRef] = useState('')
+  const selectedRef = options.data?.some(option => option.source_ref === ref) ? ref : ''
   const [format, setFormat] = useState(source?.format ?? 'ssh_rfc3339')
   const [version, setVersion] = useState(source?.row_version)
   const [pending, setPending] = useState(false)
@@ -236,7 +243,7 @@ function SourceForm({ session, source, options, onSaved, stale }: { session: Ses
     const data = new FormData(event.currentTarget)
     const input: SourceInput = { name: String(data.get('name')).trim(), format, interval_seconds: Number(data.get('interval_seconds')),
       enabled: data.get('enabled') === 'on', ...(format === 'ssh_rfc3164' && { year: Number(data.get('year')), timezone: String(data.get('timezone')).trim() }) }
-    const payload = source ? { ...input, row_version: version } : { ...input, source_ref: data.get('source_ref') }
+    const payload = { ...input, ...(source && { row_version: version }), ...(canBind && { source_ref: selectedRef }) }
     const signature = JSON.stringify(payload)
     const key = request.current?.signature === signature ? request.current.key : crypto.randomUUID()
     request.current = { signature, key }
@@ -251,7 +258,9 @@ function SourceForm({ session, source, options, onSaved, stale }: { session: Ses
       setError(errorMessage(failure))
       if (failure instanceof ApiError) {
         setInvalid(failure.details?.[0]?.path ?? '')
-        setConflict(!!source && failure.status === 409)
+        if (failure.code === 'SOURCE_ALREADY_BOUND') {
+          setRef(''); options.reload()
+        } else setConflict(!!source && failure.status === 409)
         if (failure.status >= 400 && failure.status < 500) request.current = null
       }
       window.requestAnimationFrame(() => summary.current?.focus())
@@ -263,9 +272,6 @@ function SourceForm({ session, source, options, onSaved, stale }: { session: Ses
   }
 
   return <form inert={pending} aria-busy={pending} className="business-form split" method="post" action="/api/v1/log-sources" aria-labelledby={title} onSubmit={submit} onInput={() => { setInvalid(''); setNotice('') }}>
-    {options && <div className="field"><label htmlFor="source-ref">部署授权条目（必填）</label>
-      <select id="source-ref" name="source_ref" required defaultValue="" {...field('/source_ref')}><option value="">请选择</option>
-        {options.map(option => <option key={option.source_ref} value={option.source_ref}>{option.label}</option>)}</select></div>}
     <div className="field"><label htmlFor="source-name">来源主机名（必填）</label>
       <input id="source-name" name="name" required maxLength={128} defaultValue={source?.name} spellCheck={false} {...field('/name')} />
       <small>SSH 须与日志中的主机名一致，Nginx 使用稳定的来源标识。</small></div>
@@ -277,8 +283,20 @@ function SourceForm({ session, source, options, onSaved, stale }: { session: Ses
     </>}
     <div className="field"><label htmlFor="source-interval">间隔秒数（30–3600，必填）</label>
       <input id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /></div>
-    <div className="choice"><input id="source-enabled" name="enabled" type="checkbox" defaultChecked={source?.enabled ?? false} /><label htmlFor="source-enabled">启用定时采集</label></div>
-    <button type="submit" disabled={pending || stale || conflict}>{pending ? '正在保存…' : '保存日志源'}</button>
+    {canBind && <div className="field">
+      <label htmlFor="source-ref">部署授权条目</label>
+      <select id="source-ref" name="source_ref" value={selectedRef} disabled={!options.data?.length}
+        onChange={event => setRef(event.target.value)} {...field('/source_ref')}>
+        <option value="">暂不绑定</option>
+        {options.data?.map(option => <option key={option.source_ref} value={option.source_ref}>{option.label}</option>)}
+      </select>
+      <QueryState {...options} retry={options.reload} />
+      {options.data?.length === 0 && <small>暂无可用条目。请联系部署者更新 sources.json 并重启 API 服务。</small>}
+      <small>{selectedRef ? '保存后无法更换绑定，请核对目标主机。' : '可先保存主机，之后在详情页绑定授权条目，再测试连接或启用采集。'}</small>
+      <button type="button" disabled={options.loading} onClick={options.reload}>刷新授权条目</button>
+    </div>}
+    <div className="choice"><input key={selectedRef} disabled={canBind && !selectedRef} id="source-enabled" name="enabled" type="checkbox" defaultChecked={source?.enabled ?? false} /><label htmlFor="source-enabled">启用定时采集</label></div>
+    <button type="submit" disabled={pending || stale || conflict}>{pending ? '正在保存…' : source ? '保存日志源' : '保存主机'}</button>
     <p id={title + '-error'} ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
     {conflict && source && <button type="button" disabled={pending} onClick={async () => {
       setPending(true)

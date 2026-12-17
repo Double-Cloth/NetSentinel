@@ -1,0 +1,50 @@
+name: netsentinel-lab
+services:
+  prepare:
+    build: ../../backend/testdata/sftp
+    entrypoint: ["/bin/sh", "/prepare.sh"]
+    network_mode: none
+    volumes:
+      - ./prepare.sh:/prepare.sh:ro
+      - keys:/keys
+      - sources:/sources
+      - logs:/export
+
+  stream:
+    build: ../../backend/testdata/sftp
+    entrypoint: ["/bin/sh", "/stream.sh"]
+    network_mode: none
+    depends_on:
+      host:
+        condition: service_started
+    volumes:
+      - logs:/srv/fixture/export
+      - ./login.sh:/login.sh:ro
+      - ./stream.sh:/stream.sh:ro
+    restart: unless-stopped
+
+  host:
+    build: ../../backend/testdata/sftp
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    networks:
+      lab:
+        ipv4_address: 172.30.139.10
+    volumes:
+      - keys:/keys:ro
+      - logs:/srv/fixture/export
+      - ./login.sh:/login.sh:ro
+    restart: unless-stopped
+
+networks:
+  lab:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.139.0/24
+
+volumes:
+  keys:
+  logs:
+  sources:

@@ -53,17 +53,17 @@
 
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
-| `GET /api/v1/log-sources/options` | 管理 | 返回授权条目数组，每项仅含 `source_ref,label`，地址、路径及连接凭据由部署者管理 |
-| `POST /api/v1/log-sources` | 管理，需键 | `source_ref` 加来源配置，201 返回来源。同一授权条目重复绑定返回 409 `SOURCE_ALREADY_BOUND` |
+| `GET /api/v1/log-sources/options` | 管理 | 返回未绑定的授权条目数组，每项仅含 `source_ref,label`，地址、路径及连接凭据由部署者管理 |
+| `POST /api/v1/log-sources` | 管理，需键 | 来源配置加可选 `source_ref`，缺省或空值仅允许 `enabled=false`，此时登记待授权主机，201 返回来源。同一授权条目重复绑定返回 409 `SOURCE_ALREADY_BOUND` |
 | `GET /api/v1/log-sources` | 全部 | 来源分页，默认按名称、ID 排序。`order=attention` 在分页前优先显示失败、积压、未采集、正常、已停用的来源，同组沿用默认排序 |
 | `GET /api/v1/log-sources/{id}` | 全部 | 返回单个来源及其断点 |
-| `PATCH /api/v1/log-sources/{id}` | 管理 | 提交 `row_version` 及完整来源配置，返回新版本的来源，保持原绑定。过期版本返回 409 `VERSION_CONFLICT` |
+| `PATCH /api/v1/log-sources/{id}` | 管理 | 提交 `row_version` 及完整来源配置，返回新版本的来源，待授权主机可用 `source_ref` 一次性绑定未占用的授权条目，已绑定主机不得更换绑定。过期版本返回 409 `VERSION_CONFLICT` |
 | `POST /api/v1/log-sources/{id}/test` | 管理，需键 | `row_version`，202 返回 `attempt_id`，停用时也可测试。最多检查 256 KiB、100 行，不推进断点 |
 | `POST /api/v1/log-sources/{id}/retry` | 管理，需键 | `row_version`，202 返回 `attempt_id`。停用返回 409 `SOURCE_DISABLED`，已有活动尝试返回 409 `SOURCE_BUSY` |
 | `GET /api/v1/log-sources/{id}/attempts` | 全部 | 采集尝试分页，按创建时间倒序 |
 | `GET /api/v1/log-sources/{id}/attempts/{attempt_id}` | 全部 | 读取该来源下的尝试。仅管理员可在测试完成后 10 分钟内读取可选 `preview[]`，每项含 `line_no,status` 和可选 `code` |
 
-来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`last_success_age_us` 是服务端查询时刻距上次采集成功的微秒数，无成功记录或时钟倒退时为 `null`。`health` 取 `disabled,failed,backlogged,uncollected,healthy`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。部署清单可逐源开启[受控交接](../ADR/013_受控日志轮转与跨代次回放.md)。交接声明无效或未获启用时返回 `SOURCE_GENERATION_INVALID`，前代、长度、锚点或历史代次冲突返回 `SOURCE_HANDOFF_MISMATCH`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
+来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`last_success_age_us` 是服务端查询时刻距上次采集成功的微秒数，无成功记录或时钟倒退时为 `null`。`health` 取 `pending,disabled,failed,backlogged,uncollected,healthy`。待授权主机（`pending`）不能启用，测试和重试返回 409 `SOURCE_PENDING`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。部署清单可逐源开启[受控交接](../ADR/013_受控日志轮转与跨代次回放.md)。交接声明无效或未获启用时返回 `SOURCE_GENERATION_INVALID`，前代、长度、锚点或历史代次冲突返回 `SOURCE_HANDOFF_MISMATCH`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
 
 ## 数据集与原始证据
 
@@ -71,7 +71,8 @@
 | --- | --- | --- |
 | `POST /api/v1/datasets` | 管理 | `multipart/form-data`，严格各一份 `config` 和 `file`。201 返回 `{dataset,reused:false}`，相同输入返回 200 和 `reused:true` |
 | `GET /api/v1/datasets` | 全部 | 数据集分页，支持 `source`（`ssh` 或 `nginx`）及 `log_source_id` |
-| `GET /api/v1/datasets/{id}` | 全部 | 返回单个数据集及可选的采集批次信息 |
+| `GET /api/v1/datasets/{id}` | 全部 | 返回单个数据集及可选的采集批次信息。已删除时附带 `deleted:true`，历史详情、事件和原文仍可查阅 |
+| `DELETE /api/v1/datasets/{id}` | 管理 | `datasets.delete`，无参数及请求体。逻辑删除返回 200 和 `{deleted:true}`，重复操作不重复审计，未知 ID 返回 404。列表和数据集统计排除删除项，禁止新复核和沙箱，保留历史重跑及采集回放。同一输入再次补录返回 409 `DATASET_DELETED` |
 | `GET /api/v1/datasets/{id}/events` | 全部 | 事件分页，按 `event_index` 升序，可按 `source,src_ip,username,from_us,to_us` 筛选，时间基于事件发生时间 |
 | `GET /api/v1/datasets/{id}/lines` | 全部 | 原行元数据分页，按行号升序。`classification` 取 `event,error,ignored`，返回 `line_no,byte_offset,byte_length,raw_hash,classification` 和可选诊断 `code` |
 | `GET /api/v1/datasets/{id}/lines/{line_no}` | 全部 | 正整数行号，返回原行元数据及 `text`。大小或摘要不符返回 409 `RAW_INTEGRITY_FAILED` |

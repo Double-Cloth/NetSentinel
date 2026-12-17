@@ -41,7 +41,7 @@ func (s *Service) Summary(ctx context.Context, from, to *int64) (Summary, error)
 	}
 	defer tx.Rollback()
 	result := Summary{GeneratedAt: time.Now().UnixMicro(), Severity: map[string]int64{}, RuleHits: map[string]int64{}}
-	if err := tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(error_lines),0) FROM datasets
+	if err := tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(error_lines),0) FROM active_datasets
 		WHERE created_at BETWEEN ? AND ?`, start, end).Scan(&result.Datasets, &result.ErrorLines); err != nil {
 		return Summary{}, err
 	}

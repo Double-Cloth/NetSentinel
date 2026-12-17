@@ -25,8 +25,9 @@ const MaxBytes = 4 * 1024 * 1024
 var (
 	ErrNotFound   = errors.New("数据集或原始行不存在")
 	ErrIntegrity  = errors.New("原始文件缺失或校验失败")
+	ErrDeleted    = errors.New("相同输入的数据集已删除，无法重复补录")
 	ErrBusy       = errors.New("导入正在进行，请稍后重试")
-	ErrPermission = errors.New("仅启用的管理员可补录文件")
+	ErrPermission = errors.New("仅启用的管理员可管理数据集")
 )
 
 type Input struct {
@@ -45,6 +46,7 @@ type Batch struct {
 }
 
 type Dataset struct {
+	Deleted       bool   `json:"deleted,omitempty"`
 	Batch         *Batch `json:"batch,omitempty"`
 	ID            string `json:"id"`
 	Digest        string `json:"digest"`
@@ -180,12 +182,8 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 	}
 	defer tx.Rollback()
 	if batch == nil {
-		var allowed int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id = ? AND role = 'admin' AND enabled = 1`, actorID).Scan(&allowed); err != nil {
+		if err := requireAdmin(ctx, tx, actorID); err != nil {
 			return ImportResult{}, err
-		}
-		if allowed != 1 {
-			return ImportResult{}, ErrPermission
 		}
 	}
 	insert, err := tx.ExecContext(ctx, `INSERT INTO datasets (`+columns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -203,7 +201,10 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 		if batch != nil {
 			return ImportResult{}, ErrIntegrity
 		}
-		d, err = scanDataset(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM datasets WHERE digest = ?`, d.Digest))
+		d, err = scanDataset(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM active_datasets WHERE digest = ?`, d.Digest))
+		if errors.Is(err, ErrNotFound) {
+			return ImportResult{}, ErrDeleted
+		}
 		if err != nil {
 			return ImportResult{}, err
 		}
@@ -387,4 +388,48 @@ func (s *Service) RecoverRaw(ctx context.Context) error {
 
 func (s *Service) Get(ctx context.Context, id string) (Dataset, error) {
 	return scanDatasetWithBatch(s.db.QueryRowContext(ctx, `SELECT `+columnsWithBatch+` FROM datasets LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE datasets.id = ?`, id))
+}
+
+func requireAdmin(ctx context.Context, tx *sql.Tx, actorID string) error {
+	var allowed int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id = ? AND role = 'admin' AND enabled = 1`, actorID).Scan(&allowed); err != nil {
+		return err
+	}
+	if allowed != 1 {
+		return ErrPermission
+	}
+	return nil
+}
+
+// Delete 仅移出可用数据集，保留历史证据和采集回放所需的不可变输入。
+func (s *Service) Delete(ctx context.Context, id, actorID, requestID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := requireAdmin(ctx, tx, actorID); err != nil {
+		return err
+	}
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM datasets WHERE id=?)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	now := time.Now().UTC().UnixMicro()
+	result, err := tx.ExecContext(ctx, `INSERT INTO dataset_deletions(dataset_id,deleted_at) VALUES (?,?) ON CONFLICT(dataset_id) DO NOTHING`, id, now)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n == 0 {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+ VALUES (?,?,'dataset.delete','dataset',?,?,'{"deleted":true}','success',?)`, rand.Text(), actorID, id, requestID, now); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

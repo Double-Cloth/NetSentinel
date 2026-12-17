@@ -77,6 +77,48 @@ func seededRule(t *testing.T, store *repository.Store) rule.Snapshot {
 	return entry
 }
 
+func TestDeletedDatasetRetainsHistoryOnly(t *testing.T) {
+	s, datasets, store := setup(t)
+	ctx := t.Context()
+	d := importSSH(t, datasets, "ssh_r001_hit.log")
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_delete_audit BEFORE INSERT ON audit_logs
+ WHEN NEW.action='dataset.delete' BEGIN SELECT RAISE(ABORT,'audit failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := datasets.Delete(ctx, d.ID, "admin", "failed-delete"); err == nil || count(t, store, "active_datasets") != 1 {
+		t.Fatal("审计失败应回滚删除", err)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER reject_delete_audit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := datasets.Delete(ctx, d.ID, "admin", "delete"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(ctx, "analyst", "manual", "deleted-manual", d.ID, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatal("不应允许新复核", err)
+	}
+	if _, err := s.CreateSandbox(ctx, "analyst", "sandbox", "deleted-sandbox", d.ID, builtinSpec); !errors.Is(err, ErrNotFound) {
+		t.Fatal("不应允许新沙箱", err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	summary, err := s.Summary(ctx, nil, nil)
+	if err != nil || summary.Datasets != 0 || summary.Alerts != 1 {
+		t.Fatal(summary, err)
+	}
+	tasks, err := s.Tasks(ctx, Filter{Limit: 25})
+	if err != nil || len(tasks.Items) != 1 {
+		t.Fatal(tasks, err)
+	}
+	if _, err := s.Create(ctx, "analyst", "rerun", "deleted-rerun", "", tasks.Items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err != nil || count(t, store, "alerts") != 1 {
+		t.Fatal("重跑应复用原告警", err)
+	}
+}
+
 func TestAutomaticAnalysisAndReplay(t *testing.T) {
 	s, datasets, store := setup(t)
 	ctx := context.Background()

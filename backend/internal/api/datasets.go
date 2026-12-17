@@ -15,15 +15,21 @@ import (
 func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
 	collection := r.URL.Path == "/api/v1/datasets"
 	upload := collection && r.Method == http.MethodPost
-	session, status := businessSession(r, deps, result, upload, upload)
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/datasets"), "/")
+	detail := len(parts) == 2 && parts[1] != ""
+	remove := detail && r.Method == http.MethodDelete
+	write := upload || remove
+	session, status := businessSession(r, deps, result, write, write)
 	if status != 0 {
 		return status
 	}
 	var err error
-	if !upload && r.Method != http.MethodGet {
+	if !write && r.Method != http.MethodGet {
 		allow := "GET"
 		if collection {
 			allow = "GET, POST"
+		} else if detail {
+			allow = "GET, DELETE"
 		}
 		w.Header().Set("Allow", allow)
 		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
@@ -32,7 +38,16 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return businessError(result, 503, "DATASETS_UNAVAILABLE", "数据集服务暂不可用")
 	}
 	status = http.StatusOK
-	if upload {
+	if remove {
+		if r.URL.RawQuery != "" || r.ContentLength != 0 {
+			err = dataset.ErrFilter
+		} else {
+			err = deps.Datasets.Delete(r.Context(), parts[1], session.User.ID, result.RequestID)
+			if err == nil {
+				result.Data = map[string]bool{"deleted": true}
+			}
+		}
+	} else if upload {
 		var input dataset.Input
 		var raw []byte
 		input, raw, err = readUpload(w, r)
@@ -50,11 +65,11 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		var filter dataset.Filter
 		filter, err = datasetFilter(r)
 		if err == nil {
-			parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/datasets"), "/")
+
 			switch {
 			case collection:
 				result.Data, err = deps.Datasets.List(r.Context(), filter)
-			case len(parts) == 2 && parts[1] != "":
+			case detail:
 				result.Data, err = deps.Datasets.Get(r.Context(), parts[1])
 			case len(parts) == 3 && parts[2] == "events":
 				result.Data, err = deps.Datasets.Events(r.Context(), parts[1], filter)
@@ -85,6 +100,8 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return businessError(result, 403, "PERMISSION_DENIED", err.Error())
 	case errors.Is(err, dataset.ErrFilter):
 		return businessError(result, 422, "INPUT_INVALID", err.Error())
+	case errors.Is(err, dataset.ErrDeleted):
+		return businessError(result, 409, "DATASET_DELETED", err.Error())
 	case errors.Is(err, dataset.ErrIntegrity):
 		return businessError(result, 409, "RAW_INTEGRITY_FAILED", err.Error())
 	case errors.Is(err, dataset.ErrBusy):

@@ -55,7 +55,7 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 	status = http.StatusOK
 	switch {
 	case path == "options":
-		result.Data = svc.Options()
+		result.Data, err = svc.Options(ctx)
 	case path == "sources" && r.Method == get:
 		var q listQuery
 		q, err = parseList(r, 25, "order")
@@ -80,10 +80,11 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 	case path == "source" && r.Method == patch:
 		var input struct {
 			collection.Input
-			Version int64 `json:"row_version"`
+			Ref     string `json:"source_ref"`
+			Version int64  `json:"row_version"`
 		}
 		if err = readJSON(w, r, &input); err == nil {
-			result.Data, err = svc.Update(ctx, parts[0], input.Input, input.Version, session.User.ID, result.RequestID)
+			result.Data, err = svc.Update(ctx, parts[0], input.Ref, input.Input, input.Version, session.User.ID, result.RequestID)
 		}
 	case path == "test" || path == "retry":
 		var input struct {
@@ -128,6 +129,8 @@ func collectionError(result *response, err error) int {
 		return businessError(result, 409, "VERSION_CONFLICT", err.Error())
 	case errors.Is(err, collection.ErrBusy):
 		return businessError(result, 409, "SOURCE_BUSY", err.Error())
+	case errors.Is(err, collection.ErrPending):
+		return businessError(result, 409, "SOURCE_PENDING", err.Error())
 	case errors.Is(err, collection.ErrDisabled):
 		return businessError(result, 409, "SOURCE_DISABLED", err.Error())
 	case errors.Is(err, collection.ErrBound):

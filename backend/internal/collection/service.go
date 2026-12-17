@@ -27,6 +27,7 @@ var (
 	ErrPermission  = errors.New("仅启用的管理员可管理日志源")
 	ErrVersion     = errors.New("来源配置已更新，请刷新后重试")
 	ErrBusy        = errors.New("此来源已有采集或连接测试，请等待结束")
+	ErrPending     = errors.New("请先绑定部署授权条目")
 	ErrDisabled    = errors.New("请先启用日志源")
 	ErrBound       = errors.New("该授权条目已绑定来源")
 	ErrIdempotency = errors.New("此幂等键已用于另一请求")
@@ -156,13 +157,32 @@ type Option struct {
 	Label string `json:"label"`
 }
 
-func (s *Service) Options() []Option {
+func (s *Service) Options(ctx context.Context) ([]Option, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT source_ref FROM log_sources WHERE source_ref NOT LIKE 'pending:%'")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	bound := make(map[string]bool)
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		bound[ref] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	options := make([]Option, 0, len(s.entries))
 	for _, entry := range s.entries {
+		if bound[entry.Ref] {
+			continue
+		}
 		options = append(options, Option{entry.Ref, entry.Label})
 	}
 	slices.SortFunc(options, func(a, b Option) int { return strings.Compare(a.Ref, b.Ref) })
-	return options
+	return options, nil
 }
 
 const sourceColumns = `id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,
@@ -186,6 +206,8 @@ func scanSource(row scanner, now int64) (Source, error) {
 		s.LastSuccessAge = &age
 	}
 	switch {
+	case strings.HasPrefix(s.ref, pendingPrefix):
+		s.Health = "pending"
 	case !s.Enabled:
 		s.Health = "disabled"
 	case s.LastError != nil:
@@ -238,14 +260,21 @@ func (s *Service) List(ctx context.Context, limit, offset int, attentionFirst bo
 	return page, rows.Err()
 }
 
+// 冒号不属于部署授权 ID 的字符集，待授权占位值无法命中真实目标。
+const pendingPrefix = "pending:"
+
 func (s *Service) Create(ctx context.Context, ref string, input Input, actor, requestID, key string) (Source, error) {
 	identity := struct {
 		Ref   string
 		Input Input
 	}{ref, input}
 	result, err := accept(ctx, s.db, actor, "create", key, identity, func(tx *sql.Tx) (Source, error) {
+		id := rand.Text()
 		entry, ok := s.entries[ref]
-		if !ok {
+		if ref == "" && !input.Enabled {
+			ref = pendingPrefix + id
+			entry.binding = digest([]byte(ref))
+		} else if !ok {
 			return Source{}, &InputError{"/source_ref"}
 		}
 		if err := input.validate(); err != nil {
@@ -256,7 +285,6 @@ func (s *Service) Create(ctx context.Context, ref string, input Input, actor, re
 		if input.Enabled {
 			due = &now
 		}
-		id := rand.Text()
 		created, err := tx.ExecContext(ctx, `INSERT INTO log_sources(id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,next_at)
 			VALUES(?,?,?,?,?,?,?,?,?,1,?) ON CONFLICT(source_ref) DO NOTHING`, id, ref, entry.binding, input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due)
 		if err != nil {
@@ -269,7 +297,7 @@ func (s *Service) Create(ctx context.Context, ref string, input Input, actor, re
 		if n != 1 {
 			return Source{}, ErrBound
 		}
-		if err := audit(ctx, tx, actor, requestID, "source.create", id, "success", map[string]any{"row_version": 1, "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
+		if err := audit(ctx, tx, actor, requestID, "source.create", id, "success", map[string]any{"row_version": 1, "authorized": ok, "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
 			return Source{}, err
 		}
 		return scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
@@ -280,7 +308,7 @@ func (s *Service) Create(ctx context.Context, ref string, input Input, actor, re
 	return result, err
 }
 
-func (s *Service) Update(ctx context.Context, id string, input Input, version int64, actor, requestID string) (Source, error) {
+func (s *Service) Update(ctx context.Context, id, ref string, input Input, version int64, actor, requestID string) (Source, error) {
 	if version < 1 {
 		return Source{}, &InputError{"/row_version"}
 	}
@@ -303,17 +331,32 @@ func (s *Service) Update(ctx context.Context, id string, input Input, version in
 	if current.Version != version {
 		return Source{}, ErrVersion
 	}
+	if ref != "" {
+		entry, ok := s.entries[ref]
+		if current.Health != "pending" || !ok {
+			return Source{}, &InputError{"/source_ref"}
+		}
+		current.ref, current.binding = ref, entry.binding
+	} else if current.Health == "pending" && input.Enabled {
+		return Source{}, &InputError{"/source_ref"}
+	}
 	due := current.NextAt
 	if !input.Enabled {
 		due = nil
 	} else if due == nil || current.Interval != input.Interval {
 		due = &now
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE log_sources SET name=?,format=?,year=?,timezone=?,interval_seconds=?,enabled=?,row_version=row_version+1,next_at=? WHERE id=?`,
-		input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due, id); err != nil {
+	write, err := tx.ExecContext(ctx, `UPDATE log_sources SET source_ref=?,binding_hash=?,name=?,format=?,year=?,timezone=?,interval_seconds=?,enabled=?,row_version=row_version+1,next_at=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM log_sources WHERE source_ref=? AND id<>?)`,
+		current.ref, current.binding, input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due, id, current.ref, id)
+	if err != nil {
 		return Source{}, err
 	}
-	if err := audit(ctx, tx, actor, requestID, "source.update", id, "success", map[string]any{"row_version": version + 1, "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
+	if n, err := write.RowsAffected(); err != nil {
+		return Source{}, err
+	} else if n == 0 {
+		return Source{}, ErrBound
+	}
+	if err := audit(ctx, tx, actor, requestID, "source.update", id, "success", map[string]any{"row_version": version + 1, "bound_now": ref != "", "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
 		return Source{}, err
 	}
 	updated, err := scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
@@ -343,6 +386,9 @@ func (s *Service) Submit(ctx context.Context, id, kind string, version int64, ac
 		}
 		if source.Version != version {
 			return Accepted{}, ErrVersion
+		}
+		if source.Health == "pending" {
+			return Accepted{}, ErrPending
 		}
 		if kind == "retry" && !source.Enabled {
 			return Accepted{}, ErrDisabled

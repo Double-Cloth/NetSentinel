@@ -124,11 +124,11 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 	}
 
 	input.Enabled = true
-	source, err = service.Update(ctx, source.ID, input, source.Version, "admin", "enable")
+	source, err = service.Update(ctx, source.ID, "", input, source.Version, "admin", "enable")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Update(ctx, source.ID, input, 1, "admin", "stale"); !errors.Is(err, ErrVersion) {
+	if _, err := service.Update(ctx, source.ID, "", input, 1, "admin", "stale"); !errors.Is(err, ErrVersion) {
 		t.Fatal(err)
 	}
 	// 启用采集后再发布，下一次调度应冻结此时的最新版本。
@@ -292,7 +292,7 @@ func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	input.Enabled = false
-	if _, err := service.Update(ctx, source.ID, input, source.Version, "admin", "disable"); err != nil {
+	if _, err := service.Update(ctx, source.ID, "", input, source.Version, "admin", "disable"); err != nil {
 		t.Fatal(err)
 	}
 	service.execute(ctx, stale, logger)
@@ -460,4 +460,53 @@ func syntheticSFTP(t *testing.T, dir, logfile, generation string) entry {
 	}
 	writeTestFile(t, filepath.Join(dir, "sources.json"), raw)
 	return e
+}
+
+func TestPendingHostBinding(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	s, _, config := setupSFTPCollection(t, dir, filepath.Join(dir, "ssh.log"), filepath.Join(dir, "generation"))
+	input := Input{Name: "lab", Format: "ssh_rfc3339", Interval: 60}
+	host, err := s.Create(ctx, "", input, "admin", "register", "register-host-01")
+	if err != nil || host.Health != "pending" || host.NextAt != nil {
+		t.Fatal(host, err)
+	}
+	replay, err := s.Create(ctx, "", input, "admin", "register", "register-host-01")
+	if err != nil || replay.ID != host.ID {
+		t.Fatal(replay, err)
+	}
+	for _, kind := range []string{"test", "retry"} {
+		if _, err := s.Submit(ctx, host.ID, kind, 1, "admin", "attempt", "pending-host-01"); !errors.Is(err, ErrPending) {
+			t.Fatal(err)
+		}
+	}
+	input.Enabled = true
+	for _, ref := range []string{"", "unknown"} {
+		if _, err := s.Update(ctx, host.ID, ref, input, 1, "admin", "enable"); err == nil {
+			t.Fatal("未授权主机被启用")
+		}
+	}
+	input.Enabled = false
+	other, err := s.Create(ctx, "", input, "admin", "other", "register-host-02")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := s.Update(ctx, host.ID, config.Ref, input, 1, "admin", "bind")
+	if err != nil || bound.Health != "disabled" || bound.Version != 2 || bound.binding != s.entries[config.Ref].binding {
+		t.Fatal(bound, err)
+	}
+	if options, err := s.Options(ctx); err != nil || len(options) != 0 {
+		t.Fatal(options, err)
+	}
+	if _, err := s.Update(ctx, other.ID, config.Ref, input, 1, "admin", "duplicate"); !errors.Is(err, ErrBound) {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, host.ID, config.Ref, input, 1, "admin", "stale"); !errors.Is(err, ErrVersion) {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, host.ID, config.Ref, input, 2, "admin", "rebind"); err == nil {
+		t.Fatal("重复绑定")
+	}
+	if _, err := s.Submit(ctx, host.ID, "test", 2, "admin", "preview", "bound-host-01"); err != nil {
+		t.Fatal(err)
+	}
 }
