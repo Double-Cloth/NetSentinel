@@ -11,16 +11,19 @@ services:
       - logs:/export
 
   stream:
-    build: ../../backend/testdata/sftp
-    entrypoint: ["/bin/sh", "/stream.sh"]
-    network_mode: none
+    build: .
+    ports:
+      - "127.0.0.1:${NETSENTINEL_LAB_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8090),2).close()"]
+      interval: 3s
+      timeout: 4s
+      retries: 5
     depends_on:
       host:
         condition: service_started
     volumes:
       - logs:/srv/fixture/export
-      - ./login.sh:/login.sh:ro
-      - ./stream.sh:/stream.sh:ro
     restart: unless-stopped
 
   host:

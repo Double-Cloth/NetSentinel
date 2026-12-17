@@ -1,0 +1,84 @@
+import base64
+import http.client
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from lab.console import Server, Stream, Handler
+
+
+class LabTests(unittest.TestCase):
+    def setUp(self):
+        self.stream = Stream()
+
+    def test_schedule_and_stop(self):
+        with patch.object(self.stream, "emit") as emit, patch("time.monotonic") as clock:
+            clock.return_value = 100
+            self.stream.execute()
+            self.assertEqual([c.args[0] for c in emit.call_args_list], ["test", "normal"])
+            emit.reset_mock()
+            start = dict(version=0, scene="R-001", action="start", interval=5)
+            self.assertEqual(self.stream.execute(start), 200)
+            self.assertEqual(self.stream.execute(start), 409)
+            self.assertEqual(self.stream.execute(dict(version=1, action="once", scene="R-003")), 200)
+            clock.return_value = 104
+            self.stream.execute()
+            clock.return_value = 105
+            self.stream.execute()
+            self.assertEqual(self.stream.execute(dict(version=2, action="stop")), 200)
+            clock.return_value = 2000
+            self.stream.execute()
+            self.assertEqual([c.args[0] for c in emit.call_args_list], ["R-001", "R-003", "R-001"])
+
+    def test_invalid_and_failed_write(self):
+        for interval in (4, 3601, 5.5, "30", None):
+            self.assertEqual(self.stream.execute(dict(version=0, action="start", scene="test",
+                                                      interval=interval)), 400)
+        self.assertEqual(self.stream.execute(dict(version=0, action="once", scene="../")), 400)
+        with patch.object(self.stream, "emit", side_effect=OSError()):
+            self.assertEqual(self.stream.execute(), 500)
+            self.assertTrue(self.stream.error)
+            self.assertIsNone(self.stream.scene)
+            self.assertFalse(self.stream.background)
+
+    def test_access(self):
+        server = Server(("127.0.0.1", 0), Handler)
+        server.stream = self.stream
+        server.stream.stop()
+        server.auth = b"Basic " + base64.b64encode(b"lab:fixture")
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        client = http.client.HTTPConnection(*server.server_address, timeout=3)
+        self.addCleanup(client.close)
+        client.request("GET", "/state")
+        self.assertEqual(client.getresponse().status, 401)
+        headers = {"Authorization": server.auth.decode(), "Content-Type": "application/json"}
+        for origin, expected in [("http://example.org", 403), (f"http://127.0.0.1:{server.server_port}", 200)]:
+            headers["Origin"] = origin
+            client.request("POST", "/control", json.dumps(dict(version=0, action="stop")), headers)
+            self.assertEqual(client.getresponse().status, expected)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "日志脚本使用 Linux 的 flock 和 /proc")
+    def test_samples(self):
+        script = Path(__file__).with_name("lab").joinpath("login.sh").read_text(encoding="utf8")
+        with tempfile.TemporaryDirectory() as folder:
+            script = script.replace("cd /srv/fixture/export", "cd .")
+            samples = {}
+            for scene, count in [("R-001", 5), ("R-003", 6), ("R-004", 5),
+                                 ("R-005", 10), ("test", 16), ("normal", 1)]:
+                result = subprocess.check_output(["sh", "-c", script, "login", scene], cwd=folder, text=True)
+                samples[scene] = result
+                self.assertEqual(len(result.splitlines()), count)
+            self.assertEqual(Path(folder, "ssh.log").read_text(), "".join(samples.values()))
+            self.assertEqual(samples["R-001"].count("Failed password"), 5)
+            self.assertIn("Accepted password", samples["R-003"].splitlines()[-1])
+            self.assertEqual(len({line.split()[6] for line in samples["R-004"].splitlines()}), 5)
+            self.assertEqual(samples["R-005"].count("invalid user"), 10)
+            self.assertIn("Accepted password", samples["normal"])
