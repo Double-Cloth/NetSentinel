@@ -1,5 +1,7 @@
 # 启动 NetSentinel
 
+Windows 可直接使用 [start.cmd](start.cmd)。在 PowerShell 运行 `.\start.cmd` 启动项目，`.\start.cmd test` 启动模拟主机和独立测试工作台，`.\start.cmd all` 同时启动两套环境。脚本等待 Compose 就绪后显示实际访问地址。首次使用仍需按下文分别创建管理员。更多参数见[脚本说明](README.md#compose-启动)。
+
 从仓库根目录选择一种环境。已有部署沿用原项目名、配置文件和卷。停止方法见 [stop.md](stop.md)。
 
 | 场景 | 入口 | 默认端口 |

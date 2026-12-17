@@ -1,5 +1,7 @@
 # 停止 NetSentinel
 
+Windows 可直接使用 [stop.cmd](stop.cmd)。在 PowerShell 运行 `.\stop.cmd` 停止项目，`.\stop.cmd test` 只停止测试工作台。确认没有其他采集方后，用 `.\stop.cmd lab` 停止模拟主机。要停止两套工作台和模拟主机，可运行 `.\stop.cmd all`。
+
 在仓库根目录执行 `docker compose ls` 核对项目，选择与[启动方式](start.md)一致的一组命令。以下操作保留命名卷、账号、原文和历史。不要添加 `-v`。如需离线备份，请先[停止写入并核对卷名](Documentation/Implementation/WP-18_离线数据卷备份恢复.md)。
 
 ## 常规工作台
