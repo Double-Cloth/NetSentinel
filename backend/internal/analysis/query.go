@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/engine/event"
@@ -14,6 +15,7 @@ import (
 
 type Filter struct {
 	Limit, Offset                                               int
+	SourceHost                                                  string
 	Status, DatasetID, Severity, RuleID, IP, TaskID, AssigneeID string
 	FromUS, ToUS                                                *int64
 }
@@ -28,7 +30,7 @@ func (s *Service) Task(ctx context.Context, id string) (Task, error) {
 
 func (s *Service) Tasks(ctx context.Context, f Filter) (pagination.Page[Task], error) {
 	page := pagination.New[Task](f.Limit, f.Offset)
-	if !f.valid() {
+	if !f.valid() || len(f.SourceHost) > 8192 || !utf8.ValidString(f.SourceHost) || strings.ContainsAny(f.SourceHost, "\x00\r\n") {
 		return page, ErrInput
 	}
 	where, args := []string{"1=1"}, []any{}
@@ -39,6 +41,10 @@ func (s *Service) Tasks(ctx context.Context, f Filter) (pagination.Page[Task], e
 	if f.DatasetID != "" {
 		where = append(where, "dataset_id=?")
 		args = append(args, f.DatasetID)
+	}
+	if host := strings.TrimSpace(f.SourceHost); host != "" {
+		where = append(where, "dataset_id IN (SELECT id FROM datasets WHERE instr(lower(source_host), lower(?)) > 0)")
+		args = append(args, host)
 	}
 	args = append(args, f.Limit+1, f.Offset)
 	rows, err := s.db.QueryContext(ctx, `SELECT `+taskColumns+` FROM analysis_tasks WHERE `+strings.Join(where, " AND ")+` ORDER BY created_at DESC,id LIMIT ? OFFSET ?`, args...)

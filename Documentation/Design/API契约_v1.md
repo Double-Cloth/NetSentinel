@@ -118,7 +118,7 @@
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
 | `POST /api/v1/tasks` | 分析，需键 | `dataset_id` 指向 `ready` 数据集。可传 `rules` 数组，每项含 `rule_id,version`，202 返回任务 |
-| `GET /api/v1/tasks` | 全部 | 任务分页，按创建时间倒序，支持 `dataset_id,status` |
+| `GET /api/v1/tasks` | 全部 | 任务分页，按创建时间倒序，支持组合 `source_host,dataset_id,status`。来源主机名去除首尾空白后按字面子串匹配，ASCII 字母忽略大小写，空值不限，最多 8192 字节，先筛选再分页 |
 | `GET /api/v1/metrics/summary` | 全部 | 按创建时间汇总数据集、解析错误行、正式告警及分析任务。可选 `from_us,to_us`，不接受分页参数。口径见[工作台指标](../Implementation/WP-16_工作台指标与来源状态.md) |
 | `GET /api/v1/tasks/{id}` | 全部 | 返回任务、冻结的输入和运行统计 |
 | `POST /api/v1/tasks/{id}/rerun` | 分析，需键 | 正文为 `{}`，仅对 `succeeded` 或 `failed` 的任务按原快照重跑，202 返回新任务 |

@@ -133,7 +133,7 @@ func analysisFilter(r *http.Request) (analysisFilterParams, error) {
 	case path == "metrics/summary":
 		allowed = []string{"from_us", "to_us"}
 	case path == "tasks":
-		allowed = []string{"status", "dataset_id"}
+		allowed = []string{"status", "dataset_id", "source_host"}
 	case path == "alerts":
 		allowed = []string{"view", "status", "dataset_id", "severity", "rule_id", "src_ip", "task_id", "assignee_id", "from_us", "to_us"}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "alerts":
@@ -151,6 +151,7 @@ func analysisFilter(r *http.Request) (analysisFilterParams, error) {
 	f.AssigneeID = q.Get("assignee_id")
 	statuses := []string{"open", "acknowledged", "closed", "false_positive", "active"}
 	if path == "tasks" {
+		f.SourceHost = q.Get("source_host")
 		statuses = []string{"queued", "running", "committing", "succeeded", "failed"}
 	}
 	if (f.Status != "" && !slices.Contains(statuses, f.Status)) || (f.Severity != "" && !slices.Contains([]string{"low", "medium", "high", "critical"}, f.Severity)) {
