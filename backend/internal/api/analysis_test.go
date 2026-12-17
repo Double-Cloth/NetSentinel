@@ -322,6 +322,22 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	read("auditor", "/alerts?from_us=2&to_us=1", 422)
 	read("auditor", "/tasks?limit=1&limit=2", 422)
 	read("auditor", "/alerts?unknown=1", 422)
+	for _, query := range []string{"source_host=a&source_host=b", "source_host=%ff", "source_host=%00", "source_host=" + strings.Repeat("a", 8193)} {
+		read("auditor", "/tasks?"+query, 422)
+	}
+	read("auditor", "/alerts?source_host=node", 422)
+	for _, tc := range []struct {
+		host string
+		want int
+	}{{"NoDe", 1}, {"server-node-01", 1}, {"web", 0}, {"%25", 0}, {"_", 0}} {
+		response := read("auditor", "/tasks?status=succeeded&limit=1&dataset_id="+manual.DatasetID+"&source_host="+tc.host, 200)
+		var result struct {
+			Data pagination.Page[analysis.Task]
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || len(result.Data.Items) != tc.want {
+			t.Fatalf("主机筛选 %q 返回 %d 条任务，期望 %d，错误 %v", tc.host, len(result.Data.Items), tc.want, err)
+		}
+	}
 	read("auditor", "/tasks?status=unknown", 422)
 	read("auditor", "/tasks?src_ip=192.0.2.10", 422)
 	read("auditor", "/alerts?severity=unknown", 422)

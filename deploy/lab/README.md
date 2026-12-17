@@ -4,21 +4,7 @@
 
 ## 启动与接入
 
-先启动主机，再启动工作台。确保 Docker 内部网段 `172.30.139.0/24` 未被占用。已有部署先按[离线备份说明](../../Documentation/Implementation/WP-18_离线数据卷备份恢复.md)备份。此覆盖文件只提供实验来源，已有外部授权清单的部署请另用独立测试环境，不要同时加载两个来源覆盖文件。
-
-```sh
-docker compose -f deploy/lab/compose.yml up -d --build --wait
-docker compose -f compose.yml -f deploy/compose.lab.yml up -d --build --wait
-```
-
-后续启动工作台也要带上两个 `-f` 参数。检查两个项目的状态。
-
-```sh
-docker compose -f deploy/lab/compose.yml ps -a
-docker compose -f compose.yml -f deploy/compose.lab.yml ps -a
-```
-
-`host`、`stream`、`api` 和 `web` 应持续运行，`prepare` 和 `migrate` 正常完成后显示 `Exited (0)`。仅空用户表需要按[首次启动的第二步](../../README.md#首次启动)初始化管理员，将命令中的 `docker compose` 换成 `docker compose -f compose.yml -f deploy/compose.lab.yml`。已有账号直接登录[本地工作台](http://127.0.0.1:8088)，自定义端口时相应修改地址。
+按[独立演练](../../start.md#独立演练)启动模拟主机和测试工作台，登录[测试工作台](http://127.0.0.1:18088)。演练结束后按[停止说明](../../stop.md#独立演练)保留数据。
 
 ## 登记主机并确认首次采集
 
@@ -30,7 +16,7 @@ docker compose -f compose.yml -f deploy/compose.lab.yml ps -a
 ## 立即模拟一轮
 
 ```sh
-docker compose -f deploy/lab/compose.yml exec -T host sh /login.sh test
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml exec -T host sh /login.sh test
 ```
 
 保留终端输出，记下 UTC 时间、以 `ops` 开头的账号、IPv4 和 IPv6 地址。前 6 行是同一账号连续五次输错后成功，后 10 行是同一 IPv6 地址使用 `guest1` 至 `guest10` 登录失败。默认每轮产生以下四条告警。
@@ -49,13 +35,13 @@ docker compose -f deploy/lab/compose.yml exec -T host sh /login.sh test
 3. 打开 R-003 的第六条证据，查看原始行，确认包含 `Accepted password` 且账号、地址和时间与终端一致。R-005 应包含十个不同的无效用户名。多条规则会引用同一行，证据数不能相加作为输入行数。
 4. 认领一条测试告警并追加备注。回到对应任务点「重跑原快照」，应新增 0 条告警，复用原告警，负责人和备注保留。再执行一次手动命令，新账号和 IPv6 地址应产生新的一组告警。
 
-**需要精确核对行数时**，先按下一节暂停 `stream`，等剩余日志采完，再执行一次手动命令。此时应新增 16 行。核对后恢复 `stream`，恢复时会自动演练一轮。
+**需要精确核对行数时**，先按[停止说明](../../stop.md#独立演练)暂停 `stream`，等剩余日志采完，再执行一次手动命令。此时应新增 16 行。核对后恢复 `stream`，恢复时会自动演练一轮。
 
 ## 常见问题
 
 | 现象 | 检查与处理 |
 | --- | --- |
-| 找不到「独立登录测试主机」 | 确认 `prepare` 成功，工作台使用了上方两个 Compose 文件启动。重新打开主机详情刷新授权条目。 |
+| 找不到「独立登录测试主机」 | 确认 `prepare` 成功，工作台使用了测试配置启动。重新打开主机详情刷新授权条目。 |
 | 连接失败 | 检查 `host` 状态及内部网段冲突，查看「采集与测试记录」中的失败原因。修复后重新测试连接，已启用的来源可点「重试采集」。 |
 | 有新日志但没有批次 | 确认已保存启用状态，检查下次采集时间和积压。用下方实时日志命令确认文件仍在增长。 |
 | 有批次但告警不足 | 检查主机名、格式、异常行、任务状态和启用的规则版本。排除时间筛选，修正后重新触发一轮。 |
@@ -65,9 +51,9 @@ docker compose -f deploy/lab/compose.yml exec -T host sh /login.sh test
 `stream` 启动时及每 15 分钟自动执行上述场景，期间每隔 8 至 20 秒模拟日常登录，偶尔先输错一次。两个写入入口通过文件锁串行追加。查看实时日志用下方命令，按 Ctrl+C 退出查看，主机继续运行。
 
 ```sh
-docker compose -f deploy/lab/compose.yml exec -T host tail -f /srv/fixture/export/ssh.log
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml exec -T host tail -f /srv/fixture/export/ssh.log
 ```
 
-暂停自动写入时执行 `docker compose -f deploy/lab/compose.yml stop stream`，只读采集与手动命令仍可用。恢复用 `docker compose -f deploy/lab/compose.yml start stream`。要停掉整个主机，先在工作台停用来源，再执行 `docker compose -f deploy/lab/compose.yml stop`。使用 `start host stream` 恢复，密钥和日志保留。
+[暂停自动写入或停止服务](../../stop.md#独立演练) · [恢复演练](../../start.md#独立演练)
 
 日志持续追加。工作台按来源前缀回放，单次分析上限为 10 万事件、2000 个命中和 2 万条证据引用。按默认频率连续数天可能达到命中上限。演练结束后建议暂停写入，长时间演练请规划独立测试环境和存储空间，不要截断已绑定的日志或删除工作卷。

@@ -38,7 +38,25 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
     <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
     <search><form key={search} className="filter-form" method="get" action="/tasks" aria-label="筛选任务" onSubmit={event => {
       event.preventDefault(); const next = filterParams(event.currentTarget); go(`/tasks?${next}`)
-    }}><div className="field"><label htmlFor="task-status">任务状态</label><select id="task-status" name="status" defaultValue={params.get('status') ?? ''}><option value="">全部状态</option>{Object.entries(taskStatus).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div><div className="field"><label htmlFor="task-dataset">数据集 ID</label><input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} /></div><button type="submit">筛选任务</button><button type="reset" onClick={() => go('/tasks')}>清除筛选</button></form></search>
+    }}>
+      <div className="field">
+        <label htmlFor="task-host">来源主机名</label>
+        <input type="search" id="task-host" name="source_host" placeholder="输入完整或部分主机名" defaultValue={params.get('source_host') ?? ''} />
+      </div>
+      <div className="field">
+        <label htmlFor="task-status">任务状态</label>
+        <select id="task-status" name="status" defaultValue={params.get('status') ?? ''}>
+          <option value="">全部状态</option>
+          {Object.entries(taskStatus).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="task-dataset">数据集 ID</label>
+        <input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} />
+      </div>
+      <button type="submit">筛选任务</button>
+      <button type="reset" onClick={() => go('/tasks')}>清除筛选</button>
+    </form></search>
     <section className="panel" aria-labelledby="tasks-heading"><div className="section-heading"><h2 id="tasks-heading">任务列表</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新任务</button></div>
       <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
       {query.data && <>{query.data.items.length === 0 ? <p>暂无符合条件的任务。请核对筛选条件或输入状态。</p> : (
