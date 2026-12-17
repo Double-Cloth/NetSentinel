@@ -77,7 +77,7 @@ export const isActive = (task: Task) => !['succeeded', 'failed'].includes(task.s
 export interface Finding {
   dataset_id: string; rule_id: string; rule_version: number; spec_hash: string; engine_semantics_version: string
   severity: string; detection_type: RuleKind; actual_count: number; threshold: number; reason_code: string; fingerprint: string; result_digest: string
-  window_start_us: number; window_end_us: number; trigger_time_us: number; first_evidence_time_us: number
+  window_start_us: number; window_end_us: number; trigger_time_us: number; trigger_event_id: string; first_evidence_time_us: number
   group_fields: string[]; group_values: unknown[]
   distinct_field?: string; actual_distinct?: number; unique_values?: unknown[]; stage_counts?: Record<string, number>
   evidence: { event_id: string; event_index: number; event_time_us: number; stage_id?: string; raw_ref: LogEvent['raw_ref'] }[]

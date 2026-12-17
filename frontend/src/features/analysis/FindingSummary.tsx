@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { formatTime } from '../../shared/api/business'
 import { severityNames, type Finding } from './types'
@@ -6,13 +7,15 @@ export function Severity({ level }: { level: string }) {
   return <span className="severity" data-level={level}>{level === 'critical' ? '严重' : severityNames[level] + '危'}</span>
 }
 
-export function FindingSummary({ finding }: { finding: Finding }) {
+export function FindingSummary({ finding, children }: { finding: Finding; children?: ReactNode }) {
   return <>
     <h3 className="actions"><Severity level={finding.severity} />{finding.rule_id} · {finding.rule_version === 0 ? '候选规则' : 'v' + finding.rule_version}</h3>
-    <p>{finding.detection_type === 'distinct' ? `去重字段 ${finding.distinct_field}，不同值 ${finding.actual_distinct}` : `实际计数 ${finding.actual_count}`} / 阈值 {finding.threshold}</p>
-    {finding.stage_counts && <p>开始阶段 {finding.stage_counts.start ?? 0} 条，完成阶段 {finding.stage_counts.finish ?? 0} 条。</p>}
+    {children ?? <>
+      <p>{finding.detection_type === 'distinct' ? `去重字段 ${finding.distinct_field}，不同值 ${finding.actual_distinct}` : `实际计数 ${finding.actual_count}`} / 阈值 {finding.threshold}</p>
+      {finding.stage_counts && <p>开始阶段 {finding.stage_counts.start ?? 0} 条，完成阶段 {finding.stage_counts.finish ?? 0} 条。</p>}
+    </>}
     <dl className="finding-info">
-      {finding.group_fields.map((field, index) => <div key={field}><dt><code>{field}</code></dt><dd>{String(finding.group_values[index])}</dd></div>)}
+      {!children && finding.group_fields.map((field, index) => <div key={field}><dt><code>{field}</code></dt><dd>{String(finding.group_values[index])}</dd></div>)}
       <div><dt>闭合窗口</dt><dd>[{formatTime(finding.window_start_us)}, {formatTime(finding.window_end_us)}]</dd></div>
       <div><dt>第一条证据</dt><dd>{formatTime(finding.first_evidence_time_us)} · 共 {finding.evidence.length} 条证据</dd></div>
     </dl>
