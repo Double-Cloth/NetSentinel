@@ -4,6 +4,7 @@ import type { FormEvent } from 'react'
 import { AlertDelivery } from '../notifications/DeliverySummary'
 import { DispositionPanel } from './DispositionPanel'
 import type { Session } from '../../shared/api/session'
+import { AlertExplanation } from './AlertExplanation'
 import { EvidenceTimeline } from './EvidenceTimeline'
 import { FindingSummary, Severity } from './FindingSummary'
 import { decodeRuleJSON } from './ruleSpec'
@@ -99,11 +100,11 @@ export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavi
             <h2 id="alert-detail-heading">命中信息 · {alertStatus[current.status]}</h2>
             <a className="disposition-link" href="#disposition-heading">告警处置与历史</a>
           </div>
-          <FindingSummary finding={finding} />
+          <FindingSummary finding={finding}><AlertExplanation finding={finding} onNavigate={onNavigate} /></FindingSummary>
           <AlertDelivery id={current.id} onNavigate={onNavigate} />
         </section>}
         <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} retry={evidence.reload} />
-          {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><Pagination offset={evidence.data.offset} pageSize={evidence.data.limit} count={evidence.data.items.length} hasMore={evidence.data.has_more} onPage={offset => { const next = new URLSearchParams(params); next.set('limit', String(evidence.data!.limit)); next.set('offset', String(offset)); go(`/alerts/${id}?${next}`) }} /></>}
+          {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, isTrigger: item.event.event_id === finding?.trigger_event_id, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><Pagination offset={evidence.data.offset} pageSize={evidence.data.limit} count={evidence.data.items.length} hasMore={evidence.data.has_more} onPage={offset => { const next = new URLSearchParams(params); next.set('limit', String(evidence.data!.limit)); next.set('offset', String(offset)); go(`/alerts/${id}?${next}`) }} /></>}
         </section>
       </div>
       {current && <DispositionPanel alert={current} session={session} loading={query.loading || !!query.error} onRefresh={query.reload} />}
