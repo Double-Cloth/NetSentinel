@@ -66,6 +66,7 @@
 .sign-in-form > label:not(:first-child), .sign-in-form fieldset { margin-top: 12px; }
 .sign-in-form .choice { display: inline-flex; margin-right: 16px; }
 .sign-in-form .choice label { margin-top: 0; }
+.password-control input::-ms-reveal { display: none; }
 .password-control { position: relative; }
 .password-control input:not([type="radio"]) { padding-right: 52px; }
 .password-control button { position: absolute; inset: 0 0 0 auto; color: var(--muted); border: 0; background: transparent; }
