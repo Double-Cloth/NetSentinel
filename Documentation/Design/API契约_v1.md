@@ -71,7 +71,8 @@
 | --- | --- | --- |
 | `POST /api/v1/datasets` | 管理 | `multipart/form-data`，严格各一份 `config` 和 `file`。201 返回 `{dataset,reused:false}`，相同输入返回 200 和 `reused:true` |
 | `GET /api/v1/datasets` | 全部 | 数据集分页，支持 `source`（`ssh` 或 `nginx`）及 `log_source_id` |
-| `GET /api/v1/datasets/{id}` | 全部 | 返回单个数据集及可选的采集批次信息 |
+| `GET /api/v1/datasets/{id}` | 全部 | 返回单个数据集及可选的采集批次信息。已删除时附带 `deleted:true`，历史详情、事件和原文仍可查阅 |
+| `DELETE /api/v1/datasets/{id}` | 管理 | `datasets.delete`，无参数及请求体。逻辑删除返回 200 和 `{deleted:true}`，重复操作不重复审计，未知 ID 返回 404。列表和数据集统计排除删除项，禁止新复核和沙箱，保留历史重跑及采集回放。同一输入再次补录返回 409 `DATASET_DELETED` |
 | `GET /api/v1/datasets/{id}/events` | 全部 | 事件分页，按 `event_index` 升序，可按 `source,src_ip,username,from_us,to_us` 筛选，时间基于事件发生时间 |
 | `GET /api/v1/datasets/{id}/lines` | 全部 | 原行元数据分页，按行号升序。`classification` 取 `event,error,ignored`，返回 `line_no,byte_offset,byte_length,raw_hash,classification` 和可选诊断 `code` |
 | `GET /api/v1/datasets/{id}/lines/{line_no}` | 全部 | 正整数行号，返回原行元数据及 `text`。大小或摘要不符返回 409 `RAW_INTEGRITY_FAILED` |

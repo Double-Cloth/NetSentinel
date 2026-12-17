@@ -33,7 +33,7 @@ func (s *Service) List(ctx context.Context, f Filter) (pagination.Page[Dataset],
 	if !f.valid() {
 		return page, ErrFilter
 	}
-	query := `SELECT ` + columnsWithBatch + ` FROM datasets LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE 1=1`
+	query := `SELECT ` + columnsWithBatch + ` FROM active_datasets datasets LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE 1=1`
 	args := []any{}
 	if f.Source != "" {
 		query += ` AND format LIKE ?`
@@ -64,14 +64,14 @@ func (s *Service) List(ctx context.Context, f Filter) (pagination.Page[Dataset],
 	return page, rows.Err()
 }
 
-const columnsWithBatch = columns + `, COALESCE(b.source_id,''), COALESCE(b.generation,''), COALESCE(b.start_offset,0), COALESCE(b.end_offset,0), COALESCE(b.first_line,0)`
+const columnsWithBatch = columns + `, EXISTS(SELECT 1 FROM dataset_deletions WHERE dataset_id=datasets.id), COALESCE(b.source_id,''), COALESCE(b.generation,''), COALESCE(b.start_offset,0), COALESCE(b.end_offset,0), COALESCE(b.first_line,0)`
 
 func scanDatasetWithBatch(row scanner) (Dataset, error) {
 	var d Dataset
 	var b Batch
 	err := row.Scan(&d.ID, &d.Digest, &d.Format, &d.SourceHost, &d.ParserVersion, &d.Year, &d.Timezone,
 		&d.Status, &d.TotalLines, &d.ValidLines, &d.IgnoredLines, &d.ErrorLines, &d.CreatedAt,
-		&b.SourceID, &b.Generation, &b.StartOffset, &b.EndOffset, &b.FirstLine)
+		&d.Deleted, &b.SourceID, &b.Generation, &b.StartOffset, &b.EndOffset, &b.FirstLine)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

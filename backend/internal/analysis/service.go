@@ -291,7 +291,7 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 		}
 	} else {
 		var d dataset.Dataset
-		err := tx.QueryRowContext(ctx, `SELECT id,digest,parser_version,format,status,valid_lines FROM datasets WHERE id=?`, datasetID).Scan(&d.ID, &d.Digest, &d.ParserVersion, &d.Format, &d.Status, &d.ValidLines)
+		err := tx.QueryRowContext(ctx, `SELECT id,digest,parser_version,format,status,valid_lines FROM active_datasets WHERE id=?`, datasetID).Scan(&d.ID, &d.Digest, &d.ParserVersion, &d.Format, &d.Status, &d.ValidLines)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Task{}, ErrNotFound
 		}

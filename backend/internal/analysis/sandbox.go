@@ -100,7 +100,7 @@ func (s *Service) CreateSandbox(ctx context.Context, actor, requestID, key, data
 		return SandboxTask{}, err
 	}
 	var d dataset.Dataset
-	if err := tx.QueryRowContext(ctx, `SELECT id,digest,parser_version,format,status,valid_lines FROM datasets WHERE id=?`, datasetID).Scan(&d.ID, &d.Digest, &d.ParserVersion, &d.Format, &d.Status, &d.ValidLines); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT id,digest,parser_version,format,status,valid_lines FROM active_datasets WHERE id=?`, datasetID).Scan(&d.ID, &d.Digest, &d.ParserVersion, &d.Format, &d.Status, &d.ValidLines); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
 		}

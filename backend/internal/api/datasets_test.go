@@ -117,7 +117,20 @@ func TestDatasetAuthenticationPublicationAndQueries(t *testing.T) {
 	}
 	request("GET", "/missing", "", "", true, nil, "", 404)
 	request("GET", "/"+id+"/lines/99", "", "", true, nil, "", 404)
-	request("DELETE", "/"+id, origin, session.CSRFToken, true, nil, "", 405)
+	request("DELETE", "/"+id+"/events", origin, session.CSRFToken, true, nil, "", 405)
+	request("DELETE", "/"+id, origin, "", true, nil, "", 403)
+	request("DELETE", "/missing", origin, session.CSRFToken, true, nil, "", 404)
+	for range 2 {
+		request("DELETE", "/"+id, origin, session.CSRFToken, true, nil, "", 200)
+	}
+	var count int
+	if err := store.DB.QueryRow(`SELECT count(*) FROM audit_logs WHERE action='dataset.delete' AND object_id=?`, id).Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	if strings.Contains(request("GET", "", "", "", true, nil, "", 200).Body.String(), id) || !strings.Contains(request("GET", "/"+id, "", "", true, nil, "", 200).Body.String(), `"deleted":true`) {
+		t.Fatal("删除后应移出列表并标记历史详情")
+	}
+	request("POST", "", origin, session.CSRFToken, true, body, contentType, 409)
 	request("POST", "", origin, session.CSRFToken, true, []byte("broken"), "application/json", 422)
 	for _, bad := range []string{`{"format":"ssh_rfc3164","source_host":"lab"}`, `{"format":"ssh_rfc3339","source_host":"lab","unexpected":true}`} {
 		b, ct := uploadBody(t, bad, raw)
@@ -129,6 +142,7 @@ func TestDatasetAuthenticationPublicationAndQueries(t *testing.T) {
 		if _, err := store.DB.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, session.User.ID); err != nil {
 			t.Fatal(err)
 		}
+		request("DELETE", "/"+id, origin, session.CSRFToken, true, nil, "", 403)
 		request("POST", "", origin, session.CSRFToken, true, body, contentType, 403)
 		request("GET", "/"+id+"/lines/1", "", "", true, nil, "", 200)
 	}

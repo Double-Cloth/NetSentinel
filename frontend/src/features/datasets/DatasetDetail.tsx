@@ -1,12 +1,29 @@
 import { TimeRange } from '../../shared/ui/FilterPanel'
-import { useEffect, useRef, type FormEvent } from 'react'
-import { useAPI, formatTime, filterParams, type Page } from '../../shared/api/business'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useAPI, requestAPI, errorMessage, formatTime, filterParams, type Page } from '../../shared/api/business'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
 import { formats, classifications, type Dataset, type LogEvent, type RawLine } from './types'
+import type { Session } from '../../shared/api/session'
 import type { DatasetNavigation } from './DatasetsPanel'
 
-export function DatasetDetail({ id, search, onNavigate, go }: DatasetNavigation & { id: string; search: string }) {
+export function DatasetDetail({ id, session, search, onNavigate, go }: DatasetNavigation & { session: Session; id: string; search: string }) {
   const dataset = useAPI<Dataset>(`/datasets/${encodeURIComponent(id)}`)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  async function deleteDataset() {
+    if (deleting || !dataset.data || dataset.data.deleted) return
+    if (!window.confirm(`确定删除「${dataset.data.source_host}」于 ${formatTime(dataset.data.created_at_us)} 创建的数据集吗？删除后将从列表和统计中移除，不能用于新复核或沙箱。同一输入无法再次补录。历史任务、原文和证据仍保留，定时采集不受影响。`)) return
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await requestAPI(`/datasets/${encodeURIComponent(id)}`, { method: 'DELETE' }, session.csrf_token)
+      dataset.reload()
+    } catch (error) {
+      setDeleteError(errorMessage(error))
+    } finally {
+      setDeleting(false)
+    }
+  }
   const batch = dataset.data?.batch
   const params = new URLSearchParams(search)
   const view = params.get('view') === 'lines' ? 'lines' : 'events'
@@ -43,6 +60,9 @@ export function DatasetDetail({ id, search, onNavigate, go }: DatasetNavigation 
         <h2 id="dataset-summary">{dataset.data.source_host} · {formats[dataset.data.format]}</h2>
         {dataset.data.status === 'ready' && <a href={`/tasks?dataset_id=${id}`} onClick={event => onNavigate(event, `/tasks?dataset_id=${id}`)}>查看此输入的分析任务</a>}
       </div>
+      {dataset.data.deleted ? <p role="status">已删除，当前仅供历史查阅。原文和证据仍保留。</p>
+        : session.permissions.includes('datasets.delete') && <button type="button" className="danger" disabled={deleting} onClick={deleteDataset}>{deleting ? '正在删除…' : '删除数据集'}</button>}
+      {deleteError && <p className="error-message" role="alert">{deleteError}</p>}
       <p>{dataset.data.status === 'ready' ? '就绪' : '无有效事件，不能用于分析'} · 共 {dataset.data.total_lines} 行，有效 {dataset.data.valid_lines}，异常 {dataset.data.error_lines}，忽略 {dataset.data.ignored_lines}</p>
       <p>创建于 {formatTime(dataset.data.created_at_us)}{dataset.data.year ? ` · 年份 ${dataset.data.year} / 时区 ${dataset.data.timezone}` : ''}</p>
       {batch && <p><a href={'/settings/sources/' + batch.source_id} onClick={event => onNavigate(event, '/settings/sources/' + batch.source_id)}>查看日志源</a> · 代次 <code>{batch.generation}</code> · 字节区间 [{batch.start_offset}, {batch.end_offset})</p>}

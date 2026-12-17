@@ -103,7 +103,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
     if (sandboxID && !ruleEditID) return <SandboxDetail key={sandboxID} id={sandboxID} session={session} onNavigate={navigate} />
     if (path === '/rules/new' || ruleEditID) return <RuleEditor key={path} id={ruleEditID} session={session} {...navigation} />
     if (path === '/rules') return <RulesPanel {...props} />
-    if (datasetID) return <DatasetDetail key={datasetID} id={datasetID} search={search} {...navigation} />
+    if (datasetID) return <DatasetDetail key={datasetID} id={datasetID} {...props} />
     if (path === '/datasets') return <DatasetsPanel {...props} />
     if (sourceID) return <SourceDetail key={sourceID} id={sourceID} {...props} />
     if (path === '/settings/sources') return <SourcesPanel session={session} {...navigation} />
