@@ -1,0 +1,17 @@
+services:
+  api:
+    environment:
+      NETSENTINEL_SOURCES_DIR: /sources
+    networks: [default, lab]
+    volumes:
+      - lab-sources:/sources:ro
+
+networks:
+  lab:
+    external: true
+    name: netsentinel-lab_lab
+
+volumes:
+  lab-sources:
+    external: true
+    name: netsentinel-lab_sources
