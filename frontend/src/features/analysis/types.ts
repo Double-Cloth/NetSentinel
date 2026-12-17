@@ -33,6 +33,9 @@ export interface RuleSpec {
 export interface DraftSummary { rule_id: string; draft_revision: number }
 export interface Draft extends DraftSummary { spec: RuleSpec; row_version: number }
 export interface Task {
+  source_host: string
+  first_event_us: number
+  last_event_us: number
   id: string
   dataset_id: string
   origin: 'automatic' | 'manual' | 'rerun'

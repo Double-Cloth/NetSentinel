@@ -124,6 +124,8 @@
 | `POST /api/v1/tasks/{id}/rerun` | 分析，需键 | 正文为 `{}`，仅对 `succeeded` 或 `failed` 的任务按原快照重跑，202 返回新任务 |
 | `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，可选 `view=summary`，`total` 返回当前筛选的总条数，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |
 
+任务对象的 `source_host` 为输入数据集的来源主机，`first_event_us` 和 `last_event_us` 为本批次有效事件的最早和最晚 UTC 微秒时间，不包含历史回放前缀。两者可相同。任务创建时间仍为 `created_at_us`。
+
 省略 `rules` 时，选取与来源匹配、当前启用的最新发布版本。显式选择时传 1–100 条来源兼容的发布记录，规则 ID 不重复，版本为正整数，允许已停用规则的历史版本。默认选择无匹配时手动创建返回 422 `NO_MATCHING_RULES`。运行中重跑或幂等键冲突返回 409 `ANALYSIS_CONFLICT`，语义版本不匹配返回 409 `ENGINE_VERSION_UNAVAILABLE`，活动任务达 256 个时返回 429 `ANALYSIS_QUEUE_FULL`。
 
 两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。分步部署时先更新 API 后更新 Web，回退时顺序相反，无需迁移数据。

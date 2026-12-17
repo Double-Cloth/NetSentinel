@@ -8,12 +8,32 @@ import type { DatasetNavigation } from '../datasets/DatasetsPanel'
 import { isActive, phases, taskStatus, type Task } from './types'
 import { decodeRuleJSON } from './ruleSpec'
 
+function taskOrigin(task: Task) {
+  return task.origin === 'automatic' ? '自动分析' : task.origin === 'rerun' ? '原快照重跑' : '手动复核'
+}
+
+function eventTime(value: number) {
+  // 与精确 JSON 解码器兼容，保留毫秒以下的有效位。
+  const us = BigInt(JSON.stringify(value))
+  const remainder = Number((us % 1000n + 1000n) % 1000n)
+  const time = formatTime(value).replace(' UTC', '')
+  return remainder ? time + String(remainder).padStart(3, '0') : time.replace(/\.000$/, '')
+}
+
+export function eventRange(task: Pick<Task, 'first_event_us' | 'last_event_us'>) {
+  if (task.first_event_us == null || task.last_event_us == null) return '时段未知'
+  const start = eventTime(task.first_event_us)
+  const end = eventTime(task.last_event_us)
+  if (start === end) return start
+  return start + ' 至 ' + (start.slice(0, 10) === end.slice(0, 10) ? end.slice(11) : end)
+}
+
 const pollTasks = (page: Page<Task>) => page.items.some(isActive)
 
 export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks })
+  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeRuleJSON })
   return <>
     <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
     <search><form key={search} className="filter-form" method="get" action="/tasks" aria-label="筛选任务" onSubmit={event => {
@@ -21,7 +41,40 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
     }}><div className="field"><label htmlFor="task-status">任务状态</label><select id="task-status" name="status" defaultValue={params.get('status') ?? ''}><option value="">全部状态</option>{Object.entries(taskStatus).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div><div className="field"><label htmlFor="task-dataset">数据集 ID</label><input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} /></div><button type="submit">筛选任务</button><button type="reset" onClick={() => go('/tasks')}>清除筛选</button></form></search>
     <section className="panel" aria-labelledby="tasks-heading"><div className="section-heading"><h2 id="tasks-heading">任务列表</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新任务</button></div>
       <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
-      {query.data && <>{query.data.items.length === 0 ? <p>暂无符合条件的任务。请核对筛选条件或输入状态。</p> : <div className="table-scroll" role="region" aria-label="分析任务列表" tabIndex={0}><table className="data-table responsive-table"><thead><tr><th scope="col">任务 / 来源</th><th scope="col">状态 / 阶段</th><th scope="col">已读取 / 总事件</th><th scope="col">新增 / 复用告警</th><th scope="col">创建时间</th></tr></thead><tbody>{query.data.items.map(task => <tr key={task.id}><th scope="row" data-label="任务 / 来源"><a href={`/tasks/${task.id}`} onClick={event => onNavigate(event, `/tasks/${task.id}`)}>{task.id}</a><br />{task.origin === 'automatic' ? '输入就绪后自动触发' : task.origin === 'rerun' ? '原快照重跑' : '手动复核'}</th><td data-label="状态 / 阶段"><span className="state" data-tone={task.status === 'succeeded' ? 'success' : task.status === 'failed' ? 'danger' : undefined}>{taskStatus[task.status]}</span><br /><span className="muted">{phases[task.phase] ?? task.phase}</span>{task.error_code && <><br /><code>{task.error_code}</code></>}</td><td data-label="已读取 / 总事件">{task.processed_events} / {task.total_events}</td><td data-label="新增 / 复用告警">{task.new_alerts} / {task.reused_alerts}</td><td data-label="创建时间">{formatTime(task.created_at_us)}</td></tr>)}</tbody></table></div>}<Pagination offset={query.data.offset} count={query.data.items.length} hasMore={query.data.has_more} pageSize={query.data.limit} onPage={offset => { params.set('offset', String(offset)); go(`/tasks?${params}`) }} /></>}
+      {query.data && <>{query.data.items.length === 0 ? <p>暂无符合条件的任务。请核对筛选条件或输入状态。</p> : (
+        <div className="table-scroll" role="region" aria-label="分析任务列表" tabIndex={0}>
+          <table className="data-table responsive-table">
+            <thead><tr>
+              <th scope="col">来源主机 / 触发方式</th>
+              <th scope="col">日志时段（UTC）</th>
+              <th scope="col">状态 / 阶段</th>
+              <th scope="col">已读取 / 总事件</th>
+              <th scope="col">新增 / 复用告警</th>
+              <th scope="col">任务创建时间</th>
+            </tr></thead>
+            <tbody>{query.data.items.map(task => {
+              const range = eventRange(task)
+              const host = task.source_host || '主机未知'
+              return <tr key={task.id}>
+                <th scope="row" data-label="来源主机">
+                  <a href={`/tasks/${task.id}`} onClick={event => onNavigate(event, `/tasks/${task.id}`)}
+                    aria-label={`${host}，${range} UTC，${taskOrigin(task)}，创建于${formatTime(task.created_at_us)}`}>{host}</a>
+                  <br /><span className="muted">{taskOrigin(task)}</span>
+                </th>
+                <td data-label="日志时段（UTC）" style={{ textWrap: 'balance' }}>{range}</td>
+                <td data-label="状态 / 阶段">
+                  <span className="state" data-tone={task.status === 'succeeded' ? 'success' : task.status === 'failed' ? 'danger' : undefined}>{taskStatus[task.status]}</span>
+                  <br /><span className="muted">{phases[task.phase] ?? task.phase}</span>
+                  {task.error_code && <><br /><code>{task.error_code}</code></>}
+                </td>
+                <td data-label="已读取 / 总事件">{task.processed_events} / {task.total_events}</td>
+                <td data-label="新增 / 复用告警">{task.new_alerts} / {task.reused_alerts}</td>
+                <td data-label="任务创建时间">{formatTime(task.created_at_us)}</td>
+              </tr>
+            })}</tbody>
+          </table>
+        </div>
+      )}<Pagination offset={query.data.offset} count={query.data.items.length} hasMore={query.data.has_more} pageSize={query.data.limit} onPage={offset => { params.set('offset', String(offset)); go(`/tasks?${params}`) }} /></>}
     </section>
     {session.permissions.includes('tasks.create') ? <CreateTask key={params.get('dataset_id') ?? ''} session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
   </>
@@ -67,9 +120,11 @@ export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & 
     <QueryState loading={query.loading && !task} error={query.error} retry={query.reload} />
     {task && <section className="panel" aria-labelledby="task-detail-heading">
       <div className="section-heading">
-        <h2 id="task-detail-heading">{task.origin === 'automatic' ? '自动分析' : task.origin === 'rerun' ? '原快照重跑' : '手动复核'}</h2>
+        <h2 id="task-detail-heading">{task.source_host || '主机未知'} · {taskOrigin(task)}</h2>
         <button type="button" disabled={query.loading} onClick={query.reload}>刷新状态</button>
       </div>
+      <p>日志时段（UTC）　{eventRange(task)}</p>
+      <p className="muted">任务创建时间　{formatTime(task.created_at_us)}</p>
       <p className="muted">任务 ID　<code>{task.id}</code></p>
       <p role="status">{taskStatus[task.status]} · {phases[task.phase] ?? task.phase} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
       {isActive(task) && task.total_events > 0 && <progress aria-label="读取进度" value={task.processed_events} max={task.total_events} />}

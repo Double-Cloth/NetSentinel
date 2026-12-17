@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
@@ -36,6 +37,28 @@ func publishReplayBatch(t testing.TB, datasets *dataset.Service, source, generat
 		t.Fatalf("发布第 %d 行开始的批次失败，状态 %s，错误 %v", line, published.Status, err)
 	}
 	return published
+}
+
+func TestTaskInputRange(t *testing.T) {
+	s, datasets, store := setup(t)
+	replaySource(t, store.DB, "range")
+	first := publishReplayBatch(t, datasets, "range", "g1", 0, 1, []byte(replayLine))
+	raw := strings.Replace(replayLine, "10:00:00", "10:03:00.000001", 1) + strings.Replace(replayLine, "10:00:00", "10:02:00", 1)
+	second := publishReplayBatch(t, datasets, "range", "g1", first.Batch.EndOffset, 2, []byte(raw))
+	page, err := s.Tasks(t.Context(), Filter{DatasetID: second.ID, Limit: 1})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatal(page, err)
+	}
+	detail, err := s.Task(t.Context(), page.Items[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 11, 26, 2, 2, 0, 0, time.UTC)
+	for _, task := range []Task{page.Items[0], detail} {
+		if task.SourceHost != "server-node-01" || task.FirstEventUS != start.UnixMicro() || task.LastEventUS != start.Add(time.Minute+time.Microsecond).UnixMicro() {
+			t.Fatalf("任务时段应仅覆盖本批次事件，得到 %s %d 至 %d", task.SourceHost, task.FirstEventUS, task.LastEventUS)
+		}
+	}
 }
 
 func TestSourcePrefixPageBoundary(t *testing.T) {

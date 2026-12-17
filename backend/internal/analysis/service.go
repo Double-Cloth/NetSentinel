@@ -36,6 +36,9 @@ var (
 type Task struct {
 	ID              string          `json:"id"`
 	DatasetID       string          `json:"dataset_id"`
+	SourceHost      string          `json:"source_host"`
+	FirstEventUS    int64           `json:"first_event_us"`
+	LastEventUS     int64           `json:"last_event_us"`
 	CreatedBy       string          `json:"created_by"`
 	Origin          string          `json:"origin"`
 	CreatedAt       int64           `json:"created_at_us"`
@@ -343,14 +346,17 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 	return task, nil
 }
 
-const taskColumns = `id,dataset_id,COALESCE(created_by,''),origin,created_at,snapshot_json,snapshot_hash,total_events,processed_events,status,phase,error_code,new_alerts,reused_alerts,stats_json,started_at,finished_at`
+const taskColumns = `id,dataset_id,COALESCE(created_by,''),origin,created_at,snapshot_json,snapshot_hash,total_events,processed_events,status,phase,error_code,new_alerts,reused_alerts,stats_json,started_at,finished_at,
+ (SELECT source_host FROM datasets WHERE id=analysis_tasks.dataset_id),
+ (SELECT event_time_us FROM events WHERE dataset_id=analysis_tasks.dataset_id ORDER BY event_time_us LIMIT 1),
+ (SELECT event_time_us FROM events WHERE dataset_id=analysis_tasks.dataset_id ORDER BY event_time_us DESC LIMIT 1)`
 
 type scanner interface{ Scan(...any) error }
 
 func scanTask(row scanner) (Task, error) {
 	var task Task
 	var snapshot, stats string
-	err := row.Scan(&task.ID, &task.DatasetID, &task.CreatedBy, &task.Origin, &task.CreatedAt, &snapshot, &task.SnapshotHash, &task.TotalEvents, &task.ProcessedEvents, &task.Status, &task.Phase, &task.ErrorCode, &task.NewAlerts, &task.ReusedAlerts, &stats, &task.StartedAt, &task.FinishedAt)
+	err := row.Scan(&task.ID, &task.DatasetID, &task.CreatedBy, &task.Origin, &task.CreatedAt, &snapshot, &task.SnapshotHash, &task.TotalEvents, &task.ProcessedEvents, &task.Status, &task.Phase, &task.ErrorCode, &task.NewAlerts, &task.ReusedAlerts, &stats, &task.StartedAt, &task.FinishedAt, &task.SourceHost, &task.FirstEventUS, &task.LastEventUS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return task, ErrNotFound
 	}
