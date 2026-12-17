@@ -55,6 +55,18 @@ flowchart TB
 
 ## Compose 启动
 
+Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.cmd) 和 [stop.cmd](stop.cmd)。双击默认操作常规工作台。要同时查看两套工作台的实际访问地址，请在 PowerShell 运行 `.\start.cmd all`。
+
+| 服务 | 启动 | 停止 |
+| --- | --- | --- |
+| 常规工作台 | `.\start.cmd` | `.\stop.cmd` |
+| 独立测试工作台和模拟主机 | `.\start.cmd test` | `.\stop.cmd test` 仅停测试工作台 |
+| 独立模拟主机 | `.\start.cmd lab` | `.\stop.cmd lab` |
+| 两套工作台和模拟主机 | `.\start.cmd all` | `.\stop.cmd all` |
+| 授权采集工作台 | `.\start.cmd sources` | `.\stop.cmd sources` |
+
+脚本沿用已有镜像和数据卷，缺少镜像时自动构建。更新源码后按下方说明重新构建。两个工作台首次使用时分别初始化管理员，请用不同浏览器配置文件登录。若模拟主机仍被其他工作台使用，请保留它运行。
+
 从仓库根目录按 [start.md](start.md) 启动，按 [stop.md](stop.md) 停止。常规工作台默认使用 8088，独立演练使用 18088 和单独的数据卷。
 
 - [首次启动与管理员初始化](start.md#首次启动) · [以后每次启动](start.md#以后每次启动) · [授权采集](start.md#授权采集)
