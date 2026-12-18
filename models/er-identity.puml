@@ -39,6 +39,9 @@ entity audit_logs {
   action, result, request_id
   change_json, created_at
 }
+entity log_purge_commands {
+  PK, FK  audit_id
+}
 entity schema_migrations {
   PK  name
   --
@@ -49,6 +52,7 @@ entity schema_migrations {
 registration_settings ..right.. users : 注册时读取
 users "1" -- "0..*" sessions : 登录
 users "0..1" -- "0..*" audit_logs : 执行
+audit_logs "1" -- "0..1" log_purge_commands : 全量清除时校验
 sessions -[hidden]right- audit_logs
 users -[hidden]right- schema_migrations
 caption 实线为外键，虚线为业务依赖。迁移记录由仓储创建。

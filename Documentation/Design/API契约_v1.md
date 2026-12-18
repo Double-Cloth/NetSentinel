@@ -72,11 +72,15 @@
 | --- | --- | --- |
 | `POST /api/v1/datasets` | 管理 | `multipart/form-data`，严格各一份 `config` 和 `file`。201 返回 `{dataset,reused:false}`，相同输入返回 200 和 `reused:true` |
 | `GET /api/v1/datasets` | 全部 | 数据集分页，支持 `source`（`ssh` 或 `nginx`）及 `log_source_id` |
+| `GET /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。返回全部来源的 `datasets,lines,attempts,tasks,sandboxes,alerts,actions,deliveries` 数量与当前管理员的 `revision`，包含已逻辑删除的输入 |
+| `POST /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。JSON 提交预览中的 `revision` 和 `confirmation`（固定为 `清除全部日志`）。200 返回清除数量、原 `revision` 和 `cleanup_pending`，服务端记录 `dataset.purge` 审计 |
 | `GET /api/v1/datasets/{id}` | 全部 | 返回单个数据集及可选的采集批次信息。已删除时附带 `deleted:true`，历史详情、事件和原文仍可查阅 |
 | `DELETE /api/v1/datasets/{id}` | 管理 | `datasets.delete`，无参数及请求体。逻辑删除返回 200 和 `{deleted:true}`，重复操作不重复审计，未知 ID 返回 404。列表和数据集统计排除删除项，禁止新复核和沙箱，保留历史重跑及采集回放。同一输入再次补录返回 409 `DATASET_DELETED` |
 | `GET /api/v1/datasets/{id}/events` | 全部 | 事件分页，按 `event_index` 升序，可按 `source,src_ip,username,from_us,to_us` 筛选，时间基于事件发生时间 |
 | `GET /api/v1/datasets/{id}/lines` | 全部 | 原行元数据分页，按行号升序。`classification` 取 `event,error,ignored`，返回 `line_no,byte_offset,byte_length,raw_hash,classification` 和可选诊断 `code` |
 | `GET /api/v1/datasets/{id}/lines/{line_no}` | 全部 | 正整数行号，返回原行元数据及 `text`。大小或摘要不符返回 409 `RAW_INTEGRITY_FAILED` |
+
+[全量清除](../../README.md#清除平台日志数据)只作用于平台内日志及派生记录。采集、分析、试跑有排队或执行中任务、关联通知发送中或提交时遇到发布冲突返回 409 `PURGE_BUSY`。预览版本失效或提交空范围返回 409 `PURGE_CHANGED`，需重新核对。确认短语错误或附加筛选返回 422。成功后 `cleanup_pending=true` 表示数据库已提交，仍需核验原文清理，不应重复提交。
 
 补录的 `config` 为最多 4 KiB 的 JSON，包含 `format,source_host` 和适用的年份、时区。`file` 上限 4 MiB，整个请求上限 4 MiB 加 16 KiB。单行最多 64 KiB，最多 100000 行，补录允许末行无换行符。服务按解析配置、原文摘要和解析版本复用数据集，无需幂等键。超限可返回 413 `INPUT_LIMIT_EXCEEDED` 或解析阶段的 422 `LINE_TOO_LONG`、`LINE_LIMIT_EXCEEDED`。队列满返回 429 `ANALYSIS_QUEUE_FULL`，本次补录未发布。
 

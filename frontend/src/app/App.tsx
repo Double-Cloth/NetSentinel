@@ -17,6 +17,8 @@ const DatasetsPanel = lazy(() => import('../features/datasets/DatasetsPanel')
   .then(module => ({ default: module.DatasetsPanel })).catch(pageFailure))
 const DatasetDetail = lazy(() => import('../features/datasets/DatasetDetail')
   .then(module => ({ default: module.DatasetDetail })).catch(pageFailure))
+const LogDataPanel = lazy(() => import('../features/datasets/LogDataPanel')
+  .then(module => ({ default: module.LogDataPanel })).catch(pageFailure))
 const AuditPanel = lazy(() => import('../features/audit/AuditPanel')
   .then(module => ({ default: module.AuditPanel })).catch(pageFailure))
 const UsersPanel = lazy(() => import('../features/users/UsersPanel')
@@ -50,6 +52,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
   const compact = useMedia('(max-width: 1160px)')
   const menuButton = useRef<HTMLButtonElement>(null)
   const can = (permission: string) => session.permissions.includes(permission)
+  const canPurge = session.user.role === 'admin' && can('datasets.purge')
   const shortcut = path === '/datasets' && can('datasets.import') ? ['upload-heading', '补录授权日志']
     : path === '/tasks' && can('tasks.create') ? ['create-task-heading', '手动复核']
     : undefined
@@ -75,6 +78,8 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
       case 'source': return <SourceDetail key={id} id={id!} {...props} />
       case '/sources': return <SourcesPanel {...props} />
       case settingsPath: return <NotificationsPanel {...props} />
+      case '/settings/logs': return canPurge ? <LogDataPanel session={session} />
+        : <Alert showIcon type="error" title="仅管理员可以管理平台日志数据。" />
       case '/settings': return <UsersPanel {...props} />
       case '/audit': return <AuditPanel search={search} go={go} />
       default: return <section className="panel"><p>此地址没有对应的页面，请检查链接。</p>
@@ -133,7 +138,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
             </Button>}
           </div>}
           {page?.path === '/settings' && <nav className="view-links settings-nav" aria-label="设置分类">
-            {settingsLinks.map(item => <a key={item.path} href={item.path} aria-label={item.label}
+            {settingsLinks.filter(item => item.path !== '/settings/logs' || canPurge).map(item => <a key={item.path} href={item.path} aria-label={item.label}
               aria-current={route.tab?.path === item.path ? 'page' : undefined}
               onClick={event => navigate(event, item.path)}><Icon name={item.icon} size={17} /><span className="wide-label">{item.label}</span><span className="short-label">{item.short}</span></a>)}
           </nav>}

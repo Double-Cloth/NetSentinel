@@ -61,6 +61,9 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .task-actions, .management-actions { border-top: 1px solid var(--border); padding-top: 14px; }
 .task-actions .actions { gap: 8px 22px; }
 .dataset-management summary, .management-actions { color: var(--muted); }
+.purge-scope { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: var(--gap); }
+.purge-scope dt { color: var(--muted); }
+.purge-scope dd { font-size: 22px; font-weight: 600; }
 .source-workspace .form-actions { justify-content: flex-start; }
 .source-workspace .field-heading button { height: auto; min-height: 30px; padding: 0 4px; }
 .filter-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px 12px; }
@@ -231,7 +234,8 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .business-form.split > :not(.field), .business-form.split > .full { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
-  .settings-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .settings-nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+  .purge-scope { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-nav a { font-size: 13px; text-align: center; justify-content: center; }
   .settings-nav svg, .settings-nav .wide-label { display: none; }
   .settings-nav .short-label { display: inline; }

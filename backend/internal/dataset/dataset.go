@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
@@ -69,10 +70,11 @@ type ImportResult struct {
 }
 
 type Service struct {
-	db        *sql.DB
-	directory string
-	slots     chan struct{}
-	onReady   func(context.Context, *sql.Tx, Dataset) error
+	publishing sync.RWMutex
+	db         *sql.DB
+	directory  string
+	slots      chan struct{}
+	onReady    func(context.Context, *sql.Tx, Dataset) error
 }
 
 func NewService(db *sql.DB, dataDir string, onReady ...func(context.Context, *sql.Tx, Dataset) error) (*Service, error) {
@@ -126,6 +128,8 @@ func (s *Service) PublishBatch(ctx context.Context, input Input, raw []byte, bat
 }
 
 func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *Batch, actorID, requestID string, finish func(context.Context, *sql.Tx, Dataset) error) (ImportResult, error) {
+	s.publishing.RLock()
+	defer s.publishing.RUnlock()
 	if batch == nil {
 		select {
 		case s.slots <- struct{}{}:
