@@ -140,11 +140,7 @@ func (s *Service) Versions(ctx context.Context, id string, limit, offset int) (p
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
-		}
+	for page.Next(rows) {
 		p, err := scanPublished(rows)
 		if err != nil {
 			return page, err

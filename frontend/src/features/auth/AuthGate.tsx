@@ -2,7 +2,7 @@ import { Alert, Button, Form, Input, Radio } from 'antd'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Brand, Icon } from '../../shared/ui/Icon'
 import { ApiError, sessionExpired, sessionCheck } from '../../shared/api/client'
-import { requestSession, type Session } from '../../shared/api/session'
+import { requestSession, validPassword, type Session } from '../../shared/api/session'
 import { requestRegistration, type RegistrationRole, type RegistrationStatus } from '../../shared/api/registration'
 
 const App = lazy(async () => {
@@ -28,6 +28,7 @@ export function AuthGate() {
   const checking = useRef<AbortController | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [registrationForm] = Form.useForm()
   const [loginForm] = Form.useForm<{ username: string; password: string }>()
   const [path, setPath] = useState(window.location.pathname)
   const [registrationDone, setRegistrationDone] = useState<RegistrationStatus | null>(null)
@@ -36,6 +37,7 @@ export function AuthGate() {
     const updatePath = () => {
       setPath(window.location.pathname)
       setError('')
+      window.requestAnimationFrame(() => document.getElementById('sign-in-heading')?.focus())
     }
     window.addEventListener('popstate', updatePath)
     return () => window.removeEventListener('popstate', updatePath)
@@ -51,6 +53,7 @@ export function AuthGate() {
   }
 
   function navigate(target: '/login' | '/register') {
+    if (pending) return
     window.history.pushState(null, '', target)
     setPath(target)
     setError('')
@@ -88,10 +91,12 @@ export function AuthGate() {
   }) {
     if (pending) return
     if (password !== confirmation) {
+      registrationForm.focusField('confirmation')
       setError('两次输入的密码不一致。')
       return
     }
-    if ([...password].length < 12 || new TextEncoder().encode(password).length > 72) {
+    if (!validPassword(password)) {
+      registrationForm.focusField('password')
       setError('密码至少 12 个字符且最多 72 个 UTF-8 字节。')
       return
     }
@@ -101,6 +106,8 @@ export function AuthGate() {
       const status = await requestRegistration(username, password, role)
       setRegistrationDone(status)
     } catch (failure) {
+      registrationForm.setFieldsValue({ password: '', confirmation: '' })
+      window.requestAnimationFrame(() => registrationForm.focusField(failure instanceof ApiError && failure.code === 'USERNAME_TAKEN' ? 'username' : 'password'))
       setError(failure instanceof ApiError ? failure.message : '申请失败，请重试。')
     } finally {
       setPending(false)
@@ -121,7 +128,7 @@ export function AuthGate() {
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : '登录失败，请重试。')
       loginForm.setFieldValue('password', '')
-      loginForm.focusField('password')
+      window.requestAnimationFrame(() => loginForm.focusField('password'))
     } finally {
       setPending(false)
     }
@@ -170,7 +177,7 @@ export function AuthGate() {
           <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>返回登录</a>
         </> : <>
           <p className="muted">若已开启审核，请在管理员批准后登录。</p>
-          <Form layout="vertical" key="registration" disabled={pending} method="post" onFinish={register}
+          <Form form={registrationForm} clearOnDestroy layout="vertical" key="registration" disabled={pending} method="post" onFinish={register}
             initialValues={{ role: 'auditor' }} requiredMark={false}>
             <Form.Item name="username" label="用户名" extra="3—32 位小写字母、数字或下划线。">
               <Input name="username" pattern="[a-z0-9_]{3,32}" minLength={3} maxLength={32} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
@@ -192,7 +199,7 @@ export function AuthGate() {
           {!pending && <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>已有账号？返回登录</a>}
         </>)}
         {state.phase === 'anonymous' && path !== '/register' && (
-          <Form form={loginForm} clearOnDestroy layout="vertical" key="login" method="post" onFinish={login}>
+          <Form form={loginForm} disabled={pending} clearOnDestroy layout="vertical" key="login" method="post" onFinish={login}>
             <Form.Item label="用户名" name="username">
               <Input name="username" placeholder="请输入用户名" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
             </Form.Item>

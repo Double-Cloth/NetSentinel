@@ -50,14 +50,10 @@ func (s *Service) List(ctx context.Context, f Filter) (pagination.Page[Dataset],
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		d, err := scanDatasetWithBatch(rows)
 		if err != nil {
 			return page, err
-		}
-		if len(page.Items) == f.Limit {
-			page.HasMore = true
-			break
 		}
 		page.Items = append(page.Items, d)
 	}
@@ -110,14 +106,10 @@ func (s *Service) Events(ctx context.Context, id string, f Filter) (pagination.P
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return page, err
-		}
-		if len(page.Items) == f.Limit {
-			page.HasMore = true
-			break
 		}
 		var e event.Event
 		if err := json.Unmarshal([]byte(raw), &e); err != nil {
@@ -158,14 +150,10 @@ func (s *Service) Lines(ctx context.Context, id string, f Filter) (pagination.Pa
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		var l Line
 		if err := rows.Scan(&l.LineNo, &l.ByteOffset, &l.ByteLength, &l.RawHash, &l.Classification, &l.Code); err != nil {
 			return page, err
-		}
-		if len(page.Items) == f.Limit {
-			page.HasMore = true
-			break
 		}
 		page.Items = append(page.Items, l)
 	}

@@ -28,10 +28,6 @@ func NewCount(config rule.Config) *Count {
 
 func (c *Count) State() (groups, refs, bytes int) { return len(c.groups), c.refs, c.bytes }
 
-func evidenceBytes(e finding.Evidence) int {
-	return len(e.EventID) + len(e.RawRef.FileID) + len(e.RawRef.RawHash)
-}
-
 func (c *Count) expire(group *countGroup, cutoff int64) {
 	expired := 0
 	for expired < len(group.items) && group.items[expired].TimeUS < cutoff {
@@ -67,7 +63,7 @@ func (c *Count) Push(ctx context.Context, e event.Event, key string, values []an
 	}
 	cutoff := e.TimeUS - c.config.WindowSeconds*1000000
 	c.expire(group, cutoff)
-	evidence := finding.Evidence{EventID: e.ID, EventIndex: e.Index, TimeUS: e.TimeUS, RawRef: e.RawRef}
+	evidence := evidenceOf(e, "")
 	group.items = append(group.items, evidence)
 	c.refs++
 	c.bytes += evidenceBytes(evidence)
@@ -75,17 +71,9 @@ func (c *Count) Push(ctx context.Context, e event.Event, key string, values []an
 		return nil, nil
 	}
 	group.armed = false
-	result := &finding.Finding{
-		DatasetID: e.DatasetID, RuleID: c.config.RuleID, RuleVersion: c.config.Version,
-		SpecHash: c.config.SpecHash, SemanticsVersion: rule.SemanticsVersion,
-		Severity: c.config.Severity, DetectionType: "count",
-		GroupFields: append([]string(nil), c.config.GroupBy...), GroupValues: append([]any(nil), group.values...),
-		WindowStartUS: cutoff, WindowEndUS: e.TimeUS, TriggerEventID: e.ID,
-		FirstEvidenceTimeUS: group.items[0].TimeUS, LastEvidenceTimeUS: e.TimeUS,
-		TriggerIndex: e.Index, TriggerTimeUS: e.TimeUS, ActualCount: len(group.items),
-		Threshold: c.config.Threshold, ReasonCode: "COUNT_THRESHOLD_ENTERED",
-		Evidence: make([]finding.Evidence, len(group.items)),
-	}
+	result := newFinding(c.config, e, group.values, cutoff, group.items[0].TimeUS, len(group.items))
+	result.ReasonCode = "COUNT_THRESHOLD_ENTERED"
+	result.Evidence = make([]finding.Evidence, len(group.items))
 	for i, item := range group.items {
 		if err := ctx.Err(); err != nil {
 			return nil, err

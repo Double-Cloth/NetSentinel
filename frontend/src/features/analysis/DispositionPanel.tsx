@@ -3,8 +3,8 @@ import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
-import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
+import { roleNames, type Session } from '../../shared/api/session'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { alertStatus, type Alert as AlertRecord, type AlertAction, type Assignee } from './types'
 
 const actionNames: Record<string, string> = { claim: '认领', assign: '转派', comment: '追加备注', close: '关闭告警', false_positive: '标记误报' }
@@ -69,17 +69,18 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
     event.preventDefault()
     if (!canSubmit) return
     if (terminal &&
-        !await confirm('确定' + actionNames[action] + '？提交后无法重新打开此告警。')) return
+        !await confirm('确定' + actionNames[action] + '？提交后无法重新打开此告警。', actionNames[action])) return
+    if (action === 'assign' && !await confirm('转派后当前负责人可能失去处置权限。新负责人为 ' + target?.username + '。', '转派负责人')) return
     void send(action)
   }
 
   return <section className="panel" aria-labelledby="disposition-heading">
-    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><Button disabled={pending || loading} onClick={refresh}>刷新状态并保留输入</Button></div>
+    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><RefreshButton disabled={pending} loading={loading} onClick={refresh}>刷新状态并保留输入</RefreshButton></div>
     <p>状态：{alertStatus[alert.status]} · 负责人：{alert.assignee_username || '未认领'}</p>
     {claimable && <Button type="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</Button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}
     {session.permissions.includes('alerts.act') && !canAct && <p>{claimable ? '请先认领，再添加备注、关闭或标记误报。' : '仅管理员或当前负责人可处置此告警。'}</p>}
-    {canAct && <form className="business-form" onSubmit={submit}>
+    {canAct && <form data-unsaved={!!reason.trim() || !!target} className="business-form" onSubmit={submit}>
       <div className="field"><label htmlFor="alert-action">处置操作</label><Select id="alert-action" value={action} disabled={pending} onChange={setAction}
           options={[
           { value: 'comment', label: '追加备注' },
@@ -92,7 +93,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
         <Input.TextArea id="alert-reason" rows={4} required maxLength={2000} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
       </div>
       {!active && <p className="muted">{alert.status === 'open' ? '认领后可关闭、标记误报或转派。' : '该告警已进入终态，管理员或原负责人仍可追加备注。'}</p>}
-      <Button htmlType="submit" type="primary" danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button>
+      <Button htmlType="submit" type={claimable ? 'default' : 'primary'} danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button>
     </form>}
     {error && <p ref={errorRef} className="error-message" role="alert" tabIndex={-1}>{error}</p>}
     {recovery === 'permission' && <p>请点击“刷新状态并保留输入”，核对当前负责人和处置权限。只有管理员或当前负责人可以继续处置。</p>}
@@ -109,9 +110,9 @@ function AssigneeSelector({ selected, current, disabled, onSelect }: { selected?
           options={[
       ...(selected && !users.data?.items.some(item => item.id === selected.id) ? [{ value: selected.id, label: selected.username }] : []),
       ...(users.data?.items ?? []).map(user => ({ value: user.id, disabled: user.id === current,
-        label: <>{user.username} · {user.role === 'admin' ? '管理员' : '分析员'}{user.id === current ? '（当前负责人）' : ''}</> })),
+        label: <>{user.username} · {roleNames[user.role]}{user.id === current ? '（当前负责人）' : ''}</> })),
     ]} /></div><QueryState {...users} retry={users.reload} />
-    {users.data && <Pagination offset={offset} count={users.data.items.length} hasMore={users.data.has_more} pageSize={users.data.limit} onPage={setOffset} />}
+    {users.data && <PageControls page={users.data} onPage={setOffset} />}
   </>
 }
 
@@ -124,7 +125,7 @@ function ActionHistory({ id }: { id: string }) {
       <p>{alertStatus[item.from_status]} → {alertStatus[item.to_status]} · 负责人：{item.from_assignee_username || '未认领'} → {item.to_assignee_username || '未认领'}</p>
       {item.reason && <p className="action-reason">{item.reason}</p>}
     </li>)}</ol> : <p>暂无人工处置记录。</p>}
-      <Pagination offset={offset} count={query.data.items.length} pageSize={query.data.limit} hasMore={query.data.has_more} onPage={setOffset} />
+      <PageControls page={query.data} onPage={setOffset} />
     </>}
   </div>
 }

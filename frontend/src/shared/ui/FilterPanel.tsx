@@ -1,13 +1,20 @@
+import { withSearch, type Navigation } from './navigation'
 import { Button, Input } from 'antd'
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { datetimeValue } from '../api/business'
+import { datetimeValue, filterParams } from '../api/business'
 import { Icon } from './Icon'
+
+const viewKeys = new Set(['limit', 'offset', 'view', 'line', 'back', 'draft_offset', 'attempt', 'compare'])
+
+export function appliedCount(params: URLSearchParams) {
+  return Array.from(params).filter(([key, value]) => !viewKeys.has(key) && value).length
+}
 
 export function FilterPanel({ params, children }: { params: URLSearchParams; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const toggle = useRef<HTMLButtonElement>(null)
-  const count = Array.from(params).filter(([key, value]) => key !== 'limit' && key !== 'offset' && value).length
+  const count = appliedCount(params)
   function collapse() {
     if (!open || !toggle.current?.offsetWidth) return
     setOpen(false)
@@ -15,7 +22,7 @@ export function FilterPanel({ params, children }: { params: URLSearchParams; chi
     toggle.current.scrollIntoView({ block: 'nearest' })
   }
   return <search onSubmit={collapse} onReset={collapse} onKeyDown={event => {
-    if (event.key !== 'Escape' || !open || !toggle.current?.offsetWidth) return
+    if (event.defaultPrevented || event.key !== 'Escape' || !open || !toggle.current?.offsetWidth) return
     event.stopPropagation()
     collapse()
   }}>
@@ -23,7 +30,46 @@ export function FilterPanel({ params, children }: { params: URLSearchParams; chi
       筛选条件{count > 0 && ` · 已应用 ${count} 项`}<Icon name="down" />
     </Button>
     <div id={id}>{children}</div>
+    {count > 0 && <small className="applied-count">已应用 {count} 项筛选条件</small>}
   </search>
+}
+
+type FilterFormProps = Pick<Navigation, 'go'> & {
+  path: string; params: URLSearchParams; label: string; children: ReactNode; view?: string; button?: string
+  extra?: ReactNode
+  adjust?: (params: URLSearchParams, action: string) => void
+}
+
+export function FilterForm({ path, params, label, children, view, button, extra, adjust, go }: FilterFormProps) {
+  const [reset, setReset] = useState(0)
+  function apply(next: URLSearchParams) {
+    if (view) next.set('view', view)
+    go(withSearch(path, next))
+  }
+  return <FilterPanel params={params}>
+    <form key={params.toString() + ':' + reset} className="filter-form" method="get" action={path} aria-label={label}
+      onReset={event => {
+        event.preventDefault()
+        setReset(value => value + 1)
+        apply(new URLSearchParams())
+      }}
+      onSubmit={event => {
+        event.preventDefault()
+        const next = filterParams(event.currentTarget, params)
+        const limit = params.get('limit')
+        if (limit) next.set('limit', limit)
+        const trigger = (event.nativeEvent as SubmitEvent).submitter
+        adjust?.(next, trigger instanceof HTMLButtonElement ? trigger.value : '')
+        apply(next)
+      }}>
+      {children}
+      <div className="filter-actions">
+        <Button htmlType="reset" type="text">清除筛选</Button>
+        <Button htmlType="submit" color="primary" variant="outlined" icon={<Icon name="search" size={16} />}>{button ?? label}</Button>
+        {extra}
+      </div>
+    </form>
+  </FilterPanel>
 }
 
 export function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams }) {

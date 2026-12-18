@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, fetchHealth } from './client'
+import { ApiError, fetchHealth, send, retryDeadline } from './client'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -29,4 +29,19 @@ describe('健康检查 API', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>upstream error</html>', { status: 502 })))
     await expect(fetchHealth(new AbortController().signal)).rejects.toMatchObject({ message: '服务响应格式无效，请重新检查。', status: 502 })
   })
+})
+
+it('限流接受秒数和 HTTP 日期，等待期不重复写入且不阻断查询', async () => {
+  expect(retryDeadline('5', 100)).toBe(5100)
+  expect(retryDeadline('Thu, 01 Jan 1970 00:01:00 GMT', 0)).toBe(60000)
+  expect(retryDeadline('invalid', 0)).toBeUndefined()
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response('', { status: 429, headers: { 'Retry-After': '5', 'X-Request-ID': 'test' } }))
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+  vi.stubGlobal('fetch', fetch)
+  const submit = () => send('/tasks', { method: 'POST' }, 'business')
+  await expect(submit()).rejects.toMatchObject({ status: 429, requestId: 'test', retryAt: expect.any(Number) })
+  await expect(submit()).rejects.toThrow('秒后重试')
+  await expect(send('/tasks', {}, 'business')).resolves.toMatchObject({ data: [] })
+  expect(fetch).toHaveBeenCalledTimes(2)
 })

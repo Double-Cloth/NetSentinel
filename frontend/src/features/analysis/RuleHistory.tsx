@@ -1,20 +1,21 @@
+import { decodeExactJSON } from '../../shared/api/client'
 import { Button, Input, Table } from 'antd'
-import { useState } from 'react'
 import { formatTime, useAPI, type Page } from '../../shared/api/business'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
-import { decodeRuleJSON, ruleDifferences } from './ruleSpec'
+import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { pageURL, withSearch, type Navigation } from '../../shared/ui/navigation'
+import { ruleDifferences } from './ruleSpec'
 import type { PublishedRule } from './types'
 
-type HistoryProps = { id: string; version: string; search: string } & DatasetNavigation
+type HistoryProps = { id: string; version: string; search: string } & Navigation
 
 export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProps) {
-  const [offset, setOffset] = useState(0)
+  const params = new URLSearchParams(search)
+  const offset = Number(params.get('offset') ?? 0)
   const path = '/rules/' + id + '/versions'
-  const current = useAPI<PublishedRule>(path + '/' + version, { decode: decodeRuleJSON })
+  const current = useAPI<PublishedRule>(path + '/' + version, { decode: decodeExactJSON })
   const history = useAPI<Page<PublishedRule>>(path + '?offset=' + offset)
-  const compare = new URLSearchParams(search).get('compare') ?? (Number(version) > 1 ? String(Number(version) - 1) : '')
-  const previous = useAPI<PublishedRule>(path + '/' + encodeURIComponent(compare), { enabled: !!compare && compare !== version, decode: decodeRuleJSON })
+  const compare = params.get('compare') ?? (Number(version) > 1 ? String(Number(version) - 1) : '')
+  const previous = useAPI<PublishedRule>(path + '/' + encodeURIComponent(compare), { enabled: !!compare && compare !== version, decode: decodeExactJSON })
   const changes = previous.data && current.data && ruleDifferences(previous.data.snapshot.spec, current.data.snapshot.spec)
   return <>
     <section className="panel" aria-labelledby="version-heading">
@@ -33,7 +34,8 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
       <form key={compare} className="filter-form" method="get" action={path + '/' + version} onSubmit={event => {
         event.preventDefault()
         const value = String(new FormData(event.currentTarget).get('compare'))
-        go(path + '/' + version + '?compare=' + encodeURIComponent(value))
+        params.set('compare', value)
+        go(withSearch(path + '/' + version, params))
       }}><div className="field"><label htmlFor="compare-version">与哪个版本比较</label>
         <Input id="compare-version" name="compare" type="number" min="1" step="1" required defaultValue={compare} /></div>
         <Button htmlType="submit" type="primary">比较版本</Button>
@@ -56,12 +58,12 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
     <section className="panel" aria-labelledby="history-heading"><h2 id="history-heading">发布历史</h2>
       <QueryState {...history} retry={history.reload} />
       {history.data && <><ul className="recent-list">{history.data.items.map(entry => {
-        const link = path + '/' + entry.snapshot.version
+        const link = pageURL(path + '/' + entry.snapshot.version, new URLSearchParams(), offset)
         return <li key={entry.snapshot.version}><a href={link} aria-current={String(entry.snapshot.version) === version ? 'page' : undefined}
           onClick={event => onNavigate(event, link)}>v{entry.snapshot.version} · {entry.name}</a>
           <span>{entry.published_by_username ?? entry.published_by ?? '系统内置'} · {formatTime(entry.published_at_us)}</span></li>
       })}</ul>
-        <Pagination offset={offset} count={history.data.items.length} hasMore={history.data.has_more} pageSize={history.data.limit} onPage={setOffset} /></>}
+        <PageControls page={history.data} onPage={value => go(pageURL(path + '/' + version, params, value))} /></>}
     </section>
   </>
 }

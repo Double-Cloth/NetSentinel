@@ -1,7 +1,7 @@
 import { column } from '../../shared/ui/column'
 import { Table } from 'antd'
 import { formatTime } from '../../shared/api/business'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 
 export interface TimelineItem {
   ordinal: number; event_index: number; event_time_us: number; stage_id?: string; dataset_id: string
@@ -9,7 +9,7 @@ export interface TimelineItem {
   isTrigger?: boolean; kind?: string; src_ip?: string; username?: string
 }
 
-export function EvidenceTimeline({ items, onNavigate }: { items: TimelineItem[] } & Pick<DatasetNavigation, 'onNavigate'>) {
+export function EvidenceTimeline({ items, onNavigate }: { items: TimelineItem[] } & Pick<Navigation, 'onNavigate'>) {
   return <div className="table-scroll" role="region" aria-label="证据时间线" tabIndex={0}>
     <Table className="data-table responsive-table" pagination={false} rowKey="ordinal" dataSource={items}
       columns={[

@@ -97,6 +97,12 @@ func TestDatasetAuthenticationPublicationAndQueries(t *testing.T) {
 	request("POST", "", "", session.CSRFToken, true, body, contentType, 403)
 	request("POST", "", "https://other.example", session.CSRFToken, true, body, contentType, 403)
 	request("POST", "", origin, "wrong", true, body, contentType, 403)
+	invalid, media := uploadBody(t, `{"format":"ssh_rfc3339","source_host":""}`, raw)
+	failed := request("POST", "", origin, session.CSRFToken, true, invalid, media, 422)
+	if !strings.Contains(failed.Body.String(), `"path":"/source_host"`) {
+		t.Fatalf("缺少补录字段定位：%s", failed.Body)
+	}
+	request("GET", "?log_source_id=%ff", "", "", true, nil, "", 422)
 	created := request("POST", "", origin, session.CSRFToken, true, body, contentType, 201)
 	var payload struct {
 		Data dataset.ImportResult `json:"data"`

@@ -1,10 +1,10 @@
 import { Icon } from '../../shared/ui/Icon'
 import { useAPI, formatTime, type Page } from '../../shared/api/business'
 import { QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 import { deliveryPath, settingsPath, isActive, statusNames, type Delivery } from './delivery'
 
-type Links = Pick<DatasetNavigation, 'onNavigate'>
+type Links = Pick<Navigation, 'onNavigate'>
 
 export function DeliveryStatus({ item }: { item: Delivery }) {
   return <span className={item.status === 'dead' ? 'error-message' : undefined}>
@@ -24,7 +24,7 @@ export function AlertDelivery({ id, onNavigate }: Links & { id: string }) {
       <strong>飞书通知</strong>
       <a href={target} onClick={event => onNavigate(event, target)}>查看投递记录</a>
     </div>
-    <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {query.data && <p role="status">{item ? <DeliveryStatus item={item} /> : '此告警没有投递记录。'}</p>}
   </>
 }
@@ -38,7 +38,7 @@ function Attention({ status, onNavigate }: Links & { status: 'dead' | 'retry_wai
     <a href={target} onClick={event => onNavigate(event, target)}>
       <Icon name={status === 'dead' ? 'error' : 'clock'} />{statusNames[status]}
     </a>
-    <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {query.data && <div role="status">{item
       ? <><span>{item.alert_id ? '告警通知' : '测试消息'} · </span><DeliveryStatus item={item} />{query.data.has_more && ' · 还有其他记录'}</>
       : <span className="muted">暂无记录</span>}</div>}

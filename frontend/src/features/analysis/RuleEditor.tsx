@@ -2,27 +2,27 @@ import { Alert, Button, Input, Select } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { SandboxPanel } from './SandboxPanel'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ApiError } from '../../shared/api/client'
+import { ApiError, decodeExactJSON } from '../../shared/api/client'
 import { errorMessage, jsonRequest, requestAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
-import { decodeRuleJSON, draftTemplate } from './ruleSpec'
+import type { Navigation } from '../../shared/ui/navigation'
+import { draftTemplate } from './ruleSpec'
 import { ruleKinds, type Draft, type PublishedRule, type RuleKind } from './types'
 
-type EditorProps = { session: Session; id?: string } & DatasetNavigation
+type EditorProps = { session: Session; id?: string } & Navigation
 type Validation = { rule_id: string; spec_hash: string }
 type EditableDraft = Draft & { published?: PublishedRule }
 
 async function loadDraft(id: string, signal?: AbortSignal): Promise<EditableDraft> {
   // drafts 是旧版草稿列表路径，同时也是允许使用的规则 ID。
   if (id === 'drafts') {
-    const draft = await requestAPI<Draft>('/rules/drafts/draft', { signal }, undefined, decodeRuleJSON)
+    const draft = await requestAPI<Draft>('/rules/drafts/draft', { signal }, undefined, decodeExactJSON)
     if (!draft.row_version) return draft
-    const history = await requestAPI<Page<PublishedRule>>('/rules/drafts/versions?limit=1', { signal }, undefined, decodeRuleJSON)
+    const history = await requestAPI<Page<PublishedRule>>('/rules/drafts/versions?limit=1', { signal }, undefined, decodeExactJSON)
     return { ...draft, published: history.items[0] }
   }
-  const detail = await requestAPI<(PublishedRule & { draft?: Draft }) | { draft: Draft }>('/rules/' + id, { signal }, undefined, decodeRuleJSON)
+  const detail = await requestAPI<(PublishedRule & { draft?: Draft }) | { draft: Draft }>('/rules/' + id, { signal }, undefined, decodeExactJSON)
   if ('snapshot' in detail) {
     const draft = detail.draft ?? { rule_id: id, row_version: detail.row_version, draft_revision: 0, spec: detail.snapshot.spec }
     return { ...draft, published: detail }
@@ -39,7 +39,7 @@ export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
     if (!id || !allowed) return
     const controller = new AbortController()
     void (session.permissions.includes('rules.draft') ? loadDraft(id, controller.signal) :
-      requestAPI<Page<PublishedRule>>('/rules/' + id + '/versions?limit=1', { signal: controller.signal }, undefined, decodeRuleJSON).then(page => {
+      requestAPI<Page<PublishedRule>>('/rules/' + id + '/versions?limit=1', { signal: controller.signal }, undefined, decodeExactJSON).then(page => {
         const rule = page.items[0]
         if (!rule) throw new ApiError('规则没有已发布版本。', 404)
         return { rule_id: id, draft_revision: 0, row_version: rule.row_version, spec: rule.snapshot.spec } as EditableDraft
@@ -75,32 +75,9 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
   const canSave = session.permissions.includes('rules.draft')
   const canPublish = session.permissions.includes('rules.publish')
   const publishedRevision = published?.draft_revision === saved?.draft_revision && !!published
+  const readyToPublish = canPublish && !!saved?.draft_revision && !dirty && !conflictID && !publishedRevision
   const latestURL = published && '/rules/' + published.rule_id + '/versions/' + published.snapshot.version
 
-  useEffect(() => {
-    if (!dirty) return
-    const guardUnload = (event: BeforeUnloadEvent) => event.preventDefault()
-    // 确认后只重放本次点击，让原链接继续处理历史记录与焦点。
-    let approved: HTMLAnchorElement | undefined
-    const guardLink = async (event: MouseEvent) => {
-      const link = event.target instanceof Element && event.target.closest('a[href]')
-      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.getAttribute('href')?.startsWith('#')) return
-      if (approved === link || !(link instanceof HTMLAnchorElement)) return
-      event.preventDefault()
-      event.stopPropagation()
-      if (await confirm('草稿有未保存的修改，确定离开？') && link.isConnected) {
-        approved = link
-        link.click()
-        approved = undefined
-      }
-    }
-    window.addEventListener('beforeunload', guardUnload)
-    document.addEventListener('click', guardLink, true)
-    return () => {
-      window.removeEventListener('beforeunload', guardUnload)
-      document.removeEventListener('click', guardLink, true)
-    }
-  }, [dirty, confirm])
 
   async function act(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -111,10 +88,10 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     setError(''); setMessage(''); setInvalid(false); setPending(true)
     try {
       if (action === 'publish') {
-        if (!canPublish || !saved?.draft_revision || dirty || conflictID || publishedRevision) return
-        if (!await confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？')) return
+        if (!readyToPublish || !saved) return
+        if (!await confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？', '发布修订', false)) return
         const result = await requestAPI<PublishedRule>('/rules/' + id + '/publish',
-          jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeRuleJSON)
+          jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeExactJSON)
         setSaved({ ...saved, row_version: result.row_version }); setPublished(result)
         setMessage(id + ' 的修订 ' + saved.draft_revision + ' 已发布为 v' + result.snapshot.version + '。')
         return
@@ -134,7 +111,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       const result = await requestAPI<Draft>('/rules/' + id + '/draft', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: '{"draft_revision":' + revision + ',"spec":' + raw + '}',
-      }, session.csrf_token, decodeRuleJSON)
+      }, session.csrf_token, decodeExactJSON)
       if (!initial) { go('/rules/' + id + '/edit'); return }
       setSaved(result); setRaw(prettyJSON(result.spec)); setConflictID('')
       setMessage(id + ' 草稿修订 ' + result.draft_revision + ' 已保存。')
@@ -143,7 +120,10 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       setError((path ? path + ' · ' : '') + errorMessage(failure))
       setInvalid(failure instanceof ApiError && failure.status === 422)
       if (failure instanceof ApiError && failure.status === 409) setConflictID(id)
-      window.requestAnimationFrame(() => errorRef.current?.focus())
+      window.requestAnimationFrame(() => {
+        if (failure instanceof ApiError && failure.status === 422) document.getElementById('rule-json')?.focus()
+        else errorRef.current?.focus()
+      })
     } finally { setPending(false) }
   }
 
@@ -158,11 +138,11 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
 
   return <><section className="panel" aria-labelledby="draft-heading">
     <h2 id="draft-heading">{saved ? saved.rule_id + (canSave ? ' · 编辑草稿' : ' · 候选规则') : canSave ? '新建规则草稿' : '校验规则 JSON'}</h2>
-    <form className="business-form" method="post" action="/api/v1/rules/validate" onSubmit={act}>
+    <form data-unsaved={dirty} className="business-form" method="post" action="/api/v1/rules/validate" onSubmit={act}>
       {!saved && <div className="field"><label htmlFor="rule-kind">起始模板</label>
         <Select id="rule-kind" disabled={pending} value={template} onChange={async value => {
           const kind = value as RuleKind
-          if (dirty && !await confirm('使用新模板会替换当前 JSON，确定继续？')) return
+          if (dirty && !await confirm('使用新模板会替换当前 JSON，确定继续？', '替换模板')) return
           setTemplate(kind); setRaw(prettyJSON(draftTemplate(kind))); setInvalid(false); setError(''); setMessage(''); setConflictID('')
         }}
           options={Object.entries(ruleKinds).map(([value, label]) => ({ value, label }))} />
@@ -171,8 +151,8 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       {saved && <p>当前草稿修订 {saved.draft_revision || '尚未保存'}。</p>}
       <div className="field">
         <div className="overview-row"><label htmlFor="rule-json">规则 JSON（必填）</label>
-          {dirty && <Button disabled={pending} onClick={async () => {
-            if (!await confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？')) return
+          {dirty && <Button type="text" disabled={pending} onClick={async () => {
+            if (!await confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？', '放弃修改')) return
             setRaw(baseline); setInvalid(false); setError(''); setMessage('')
           }}>{saved ? '恢复原稿' : '恢复模板'}</Button>}
         </div>
@@ -180,10 +160,10 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
           aria-invalid={invalid || undefined} aria-describedby={invalid ? 'draft-error' : undefined}
           onChange={event => { setRaw(event.target.value); setInvalid(false); setMessage(''); if (!conflictID) setError('') }} />
       </div>
-      <div className="actions">
+      <div className="form-actions">
         <Button htmlType="submit" type={canSave ? 'default' : 'primary'} value="validate" disabled={pending}>校验规则</Button>
-        {canSave && <Button htmlType="submit" type="primary" value="save" disabled={pending || !!conflictID}>保存草稿</Button>}
-        {canPublish && !!saved?.draft_revision && <Button htmlType="submit" value="publish" disabled={pending || dirty || !!conflictID || publishedRevision}>
+        {canSave && <Button htmlType="submit" type={readyToPublish ? 'default' : 'primary'} value="save" disabled={pending || !!conflictID}>保存草稿</Button>}
+        {canPublish && !!saved?.draft_revision && <Button htmlType="submit" type={readyToPublish ? 'primary' : 'default'} value="publish" disabled={pending || !readyToPublish}>
           发布修订 {saved.draft_revision}</Button>}
       </div>
       {canPublish && saved && dirty && <span className="muted">先保存修改，再发布对应修订。</span>}

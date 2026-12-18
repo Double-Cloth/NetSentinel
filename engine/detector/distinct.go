@@ -93,7 +93,7 @@ func (d *Distinct) Push(ctx context.Context, e event.Event, key string, values [
 	}
 	stored.count++
 	group.counts[valueKey] = stored
-	evidence := finding.Evidence{EventID: e.ID, EventIndex: e.Index, TimeUS: e.TimeUS, RawRef: e.RawRef}
+	evidence := evidenceOf(e, "")
 	group.items = append(group.items, distinctItem{evidence: evidence, key: valueKey})
 	d.refs++
 	d.bytes += evidenceBytes(evidence) + len(valueKey)
@@ -101,15 +101,12 @@ func (d *Distinct) Push(ctx context.Context, e event.Event, key string, values [
 		return nil, nil
 	}
 	group.armed = false
-	result := &finding.Finding{
-		DatasetID: e.DatasetID, RuleID: d.config.RuleID, RuleVersion: d.config.Version,
-		SpecHash: d.config.SpecHash, SemanticsVersion: rule.SemanticsVersion, Severity: d.config.Severity,
-		DetectionType: "distinct", GroupFields: append([]string(nil), d.config.GroupBy...), GroupValues: append([]any(nil), group.values...),
-		WindowStartUS: cutoff, WindowEndUS: e.TimeUS, FirstEvidenceTimeUS: group.items[0].evidence.TimeUS, LastEvidenceTimeUS: e.TimeUS,
-		TriggerEventID: e.ID, TriggerIndex: e.Index, TriggerTimeUS: e.TimeUS, ActualCount: len(group.items), Threshold: d.config.Threshold,
-		DistinctField: d.config.DistinctField, ActualDistinct: len(group.counts), ReasonCode: "DISTINCT_THRESHOLD_ENTERED",
-		Evidence: make([]finding.Evidence, len(group.items)), UniqueValues: make([]any, 0, len(group.counts)),
-	}
+	result := newFinding(d.config, e, group.values, cutoff, group.items[0].evidence.TimeUS, len(group.items))
+	result.ReasonCode = "DISTINCT_THRESHOLD_ENTERED"
+	result.DistinctField = d.config.DistinctField
+	result.ActualDistinct = len(group.counts)
+	result.UniqueValues = make([]any, 0, len(group.counts))
+	result.Evidence = make([]finding.Evidence, len(group.items))
 	for i, item := range group.items {
 		if err := ctx.Err(); err != nil {
 			return nil, err

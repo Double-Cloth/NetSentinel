@@ -8,7 +8,6 @@ import (
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
-	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/engine/predicate"
 )
 
@@ -51,9 +50,7 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 		var limit, offset int
 		limit, offset, err = pageQuery(r)
 		if err == nil {
-			var items []analysis.DraftSummary
-			items, err = deps.Analysis.Drafts(ctx, limit+1, offset)
-			result.Data = pagination.Page[analysis.DraftSummary]{Items: items[:min(limit, len(items))], Limit: limit, Offset: offset, HasMore: len(items) > limit}
+			result.Data, err = deps.Analysis.Drafts(ctx, limit, offset)
 		}
 	case strings.HasSuffix(path, "/draft") && r.Method == http.MethodGet:
 		result.Data, err = deps.Analysis.Draft(ctx, strings.Split(path, "/")[1])
@@ -79,8 +76,7 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 		if path == "rules/drafts" {
 			allow = "GET"
 		}
-		w.Header().Set("Allow", allow)
-		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+		return methodNotAllowed(w, result, allow)
 	}
 	if err == nil && path == "rules" {
 		return http.StatusCreated

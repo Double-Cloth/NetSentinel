@@ -26,14 +26,15 @@ func handleSandbox(w http.ResponseWriter, r *http.Request, deps Dependencies, re
 	var err error
 	if len(parts) == 3 {
 		if r.Method != http.MethodGet {
-			return ruleMethod(w, result, "GET")
+			return methodNotAllowed(w, result, "GET")
 		}
 		result.Data, err = deps.Analysis.Sandbox(r.Context(), session.User.ID, parts[2])
 	} else {
 		if r.Method != http.MethodPost {
-			return ruleMethod(w, result, "POST")
+			return methodNotAllowed(w, result, "POST")
 		}
-		if len(r.Header.Values("Idempotency-Key")) != 1 {
+		key := idempotencyKey(r)
+		if key == "" {
 			return businessError(result, 422, "IDEMPOTENCY_KEY_REQUIRED", "请提供唯一 Idempotency-Key")
 		}
 		var raw []byte
@@ -46,7 +47,7 @@ func handleSandbox(w http.ResponseWriter, r *http.Request, deps Dependencies, re
 			if decodeObject(raw, &input) != nil {
 				err = auth.ErrInput
 			} else {
-				result.Data, err = deps.Analysis.CreateSandbox(r.Context(), session.User.ID, result.RequestID, r.Header.Get("Idempotency-Key"), input.DatasetID, input.Spec)
+				result.Data, err = deps.Analysis.CreateSandbox(r.Context(), session.User.ID, result.RequestID, key, input.DatasetID, input.Spec)
 			}
 		}
 		if err == nil {

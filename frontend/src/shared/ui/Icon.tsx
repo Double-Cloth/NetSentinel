@@ -1,4 +1,6 @@
 const paths = {
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
+  upload: 'M12 16V3M6 9l6-6 6 6M4 15v5h16v-5',
   plus: 'M12 4v16M4 12h16',
   users: 'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2m0-17q6 4 0 8m2 3q3 2 2 6',
   folder: 'M3 5h7l2 3h9v12H3Z',

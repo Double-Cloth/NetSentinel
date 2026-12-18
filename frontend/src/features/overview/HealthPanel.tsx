@@ -1,6 +1,7 @@
-import { Alert, Button } from 'antd'
+import { RefreshButton } from '../../shared/ui/QueryState'
+import { Alert } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
-import { useEffect, useState } from 'react'
+import { useAPI } from '../../shared/api/business'
 import { fetchHealth, type Health } from '../../shared/api/client'
 
 const checks = [
@@ -10,36 +11,13 @@ const checks = [
 ] as const
 
 export function HealthPanel() {
-  const [health, setHealth] = useState<Health | null>(null)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const current = new AbortController()
-    fetchHealth(current.signal).then(result => {
-      if (!current.signal.aborted) setHealth(result)
-    }).catch((cause: unknown) => {
-      if (current.signal.aborted) return
-      setError(cause instanceof Error ? cause.message : '无法连接服务，请确认后端已启动。')
-    }).finally(() => {
-      if (!current.signal.aborted) setLoading(false)
-    })
-    return () => current.abort()
-  }, [attempt])
-
-  function refresh() {
-    setLoading(true)
-    setError('')
-    setHealth(null)
-    setAttempt(value => value + 1)
-  }
+  const { data: health, loading, error, reload } = useAPI<Health>('/health/ready', { load: fetchHealth })
 
   return (
     <section className="health-panel" aria-labelledby="health-heading" aria-busy={loading}>
       <div className="section-heading">
         <h2 id="health-heading">服务状态</h2>
-        <Button onClick={refresh} disabled={loading}>{loading ? '检查中…' : '重新检查'}<Icon name="refresh" size={15} /></Button>
+        <RefreshButton onClick={reload} loading={loading}>重新检查</RefreshButton>
       </div>
       <div aria-live="polite">
         {error ? <Alert showIcon type="error" title={error} /> : null}

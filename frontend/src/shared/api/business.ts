@@ -12,16 +12,39 @@ export async function requestAPI<T>(path: string, options: RequestInit = {}, csr
   return data
 }
 
-export function jsonRequest(method: string, data: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
+export function jsonRequest(method: string, data: unknown, key?: string): RequestInit {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (key) headers['Idempotency-Key'] = key
+  return { method, headers, body: JSON.stringify(data) }
 }
 
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return `${error.message}${error.requestId ? `（请求标识：${error.requestId}）` : ''}`
+  if (error instanceof ApiError) {
+    const hints: Record<string, string> = {
+      ORIGIN_DENIED: '请核对访问地址和部署来源。',
+      CSRF_INVALID: '请刷新页面以更新会话验证信息。',
+      PERMISSION_DENIED: '请核对当前角色和对象权限。',
+      VERSION_CONFLICT: '请读取最新版本，核对后再提交。',
+      ALERT_VERSION_CONFLICT: '请刷新告警并核对负责人。',
+      ALERT_STATE_CONFLICT: '请核对最新处置状态。',
+      IDEMPOTENCY_CONFLICT: '请核对上次操作结果。',
+      RAW_INTEGRITY_FAILED: '请联系管理员核验原始文件和行摘要。',
+      SOURCE_BUSY: '请等待当前采集结束。',
+      NOTIFICATION_DISABLED: '请先确认通知配置已启用。',
+    }
+    const hint = hints[error.code ?? ''] ?? (error.status === 403 ? '请核对访问权限。' : '')
+    const reference = [error.code, error.requestId && '请求标识：' + error.requestId].filter(Boolean).join(' · ')
+    return [error.message, hint, reference && '（' + reference + '）'].filter(Boolean).join(' ')
+  }
   return '请求失败，请重试。'
 }
 
+export function transientFailure(error: unknown) {
+  return error instanceof ApiError && [0, 408, 429, 500, 502, 503, 504].includes(error.status)
+}
+
 interface QueryOptions<T> {
+  load?: (signal: AbortSignal) => Promise<T>
   pollWhen?: (data: T) => boolean
   enabled?: boolean
   decode?: JSONDecoder
@@ -29,27 +52,31 @@ interface QueryOptions<T> {
   retainOnRefresh?: boolean
 }
 
-export function useAPI<T>(resource: string, { pollWhen, enabled = true, decode, view, retainOnRefresh = !!pollWhen }: QueryOptions<T> = {}) {
+export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, decode, view, retainOnRefresh = !!pollWhen }: QueryOptions<T> = {}) {
   // 表示形式参与请求身份，不写入用户筛选条件或返回地址。
   const path = view ? resource + (resource.includes('?') ? '&' : '?') + 'view=' + view : resource
   const [revision, setRevision] = useState(0)
-  const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; receivedAt?: number; signal?: AbortSignal }>({ path, revision })
+  const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; retryAt?: number; receivedAt?: number; signal?: AbortSignal }>({ path, revision })
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled) {
+      setState({ path, revision })
+      return
+    }
+    setState(previous => previous.path === path ? previous : { path, revision })
     const controller = new AbortController()
-    requestAPI<T>(path, { signal: controller.signal }, undefined, decode).then(
+    const request = load ? load(controller.signal) : requestAPI<T>(path, { signal: controller.signal }, undefined, decode)
+    request.then(
       data => { if (!controller.signal.aborted) setState({ path, revision, data, receivedAt: Date.now(), signal: controller.signal }) },
       error => {
         if (controller.signal.aborted) return
-        const failed = { path, revision, error: errorMessage(error), signal: controller.signal }
+        const failed = { path, revision, error: errorMessage(error), retryAt: error instanceof ApiError ? error.retryAt : undefined, signal: controller.signal }
         // 仅临时断网或服务故障保留同一查询的快照，权限变化或资源消失立即清空。
-        const transient = error instanceof ApiError && (error.status === 0 || error.status >= 500)
-        setState(previous => transient && retainOnRefresh && path === previous.path
+        setState(previous => transientFailure(error) && retainOnRefresh && path === previous.path
           ? { ...failed, data: previous.data, receivedAt: previous.receivedAt } : failed)
       },
     )
     return () => controller.abort()
-  }, [path, revision, enabled, decode, retainOnRefresh])
+  }, [path, revision, enabled, decode, retainOnRefresh, load])
   const current = state.path === path && state.revision === revision && !state.signal?.aborted
   const shouldPoll = enabled && current && !state.error && state.data !== undefined && !!pollWhen?.(state.data)
   useEffect(() => {
@@ -73,6 +100,7 @@ export function useAPI<T>(resource: string, { pollWhen, enabled = true, decode, 
     ? ' 当前显示上次成功读取的数据（' + formatTime(state.receivedAt * 1000) + '），请重新加载。' : ''
   return {
     data,
+    ...(failed && state.retryAt ? { retryAt: state.retryAt } : {}),
     error: failed ? failed + lastSuccess : undefined,
     loading: enabled && (!current || (state.data === undefined && !state.error)),
     reload: () => setRevision(value => value + 1),
@@ -80,29 +108,34 @@ export function useAPI<T>(resource: string, { pollWhen, enabled = true, decode, 
 }
 
 export function formatTime(us: number | { readonly rawJSON: string }) {
-  // 精确 JSON 解码器会保留大整数原文。先换算为毫秒，避免边界日期被舍入到下一天。
-  let ms: number
-  if (typeof us === 'number') {
-    ms = Math.floor(us / 1000)
-  } else {
-    const micros = BigInt(us.rawJSON)
-    ms = Number((micros < 0n ? micros - 999n : micros) / 1000n)
-  }
-  return new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC')
+  // 负时间也按毫秒向下取整，余数补回微秒。避免边界日期被舍入到下一天。
+  if (typeof us === 'number' && !Number.isSafeInteger(us)) return '—'
+  const micros = BigInt(typeof us === 'number' ? us : us.rawJSON)
+  const remainder = (micros % 1000n + 1000n) % 1000n
+  const date = new Date(Number((micros - remainder) / 1000n))
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toISOString().replace('T', ' ').slice(0, -1) + (remainder ? String(remainder).padStart(3, '0') : '') + ' UTC'
 }
 
 export function datetimeValue(us: string | null) {
-  if (!us || !Number.isFinite(Number(us))) return ''
-  const date = new Date(Math.floor(Number(us) / 1000))
-  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 19)
+  if (!us || !/^-?\d{1,19}$/.test(us)) return ''
+  const time = formatTime({ rawJSON: us })
+  return /^\d{4}-/.test(time) ? time.slice(0, 19).replace(' ', 'T') : ''
 }
 
-export function filterParams(form: HTMLFormElement) {
+export function timeFilterValue(text: string, original: string | null) {
+  // datetime-local 在秒为零时会省略秒。未改动的回填值沿用链接中的微秒边界。
+  const value = text.length === 16 ? text + ':00' : text
+  if (original && value === datetimeValue(original)) return original
+  return String(BigInt(Date.parse(text + 'Z')) * 1000n)
+}
+
+export function filterParams(form: HTMLFormElement, applied: URLSearchParams) {
   const params = new URLSearchParams()
   new FormData(form).forEach((value, key) => {
     const text = String(value).trim()
     if (!text) return
-    params.set(key, key.endsWith('_us') ? String(new Date(text + 'Z').getTime() * 1000) : text)
+    params.set(key, key.endsWith('_us') ? timeFilterValue(text, applied.get(key)) : text)
   })
   return params
 }

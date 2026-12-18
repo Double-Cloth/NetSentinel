@@ -26,7 +26,7 @@ func handleAlertActions(w http.ResponseWriter, r *http.Request, deps Dependencie
 	var err error
 	if assignees || (!write && parts[2] == "actions") {
 		if r.Method != http.MethodGet {
-			return ruleMethod(w, result, http.MethodGet)
+			return methodNotAllowed(w, result, http.MethodGet)
 		}
 		var limit, offset int
 		limit, offset, err = pageQuery(r)
@@ -43,12 +43,13 @@ func handleAlertActions(w http.ResponseWriter, r *http.Request, deps Dependencie
 			if parts[2] == "actions" {
 				allow = "GET, POST"
 			}
-			return ruleMethod(w, result, allow)
+			return methodNotAllowed(w, result, allow)
 		}
 		if r.URL.RawQuery != "" {
 			return alertActionResult(deps, result, auth.ErrInput)
 		}
-		if len(r.Header.Values("Idempotency-Key")) != 1 {
+		key := idempotencyKey(r)
+		if key == "" {
 			return businessError(result, 422, "IDEMPOTENCY_KEY_REQUIRED", "请提供唯一 Idempotency-Key")
 		}
 		var input analysis.Disposition
@@ -89,7 +90,7 @@ func handleAlertActions(w http.ResponseWriter, r *http.Request, deps Dependencie
 			}
 		}
 		if err == nil {
-			result.Data, err = deps.Analysis.ActOnAlert(r.Context(), session.User.ID, result.RequestID, r.Header.Get("Idempotency-Key"), parts[1], input)
+			result.Data, err = deps.Analysis.ActOnAlert(r.Context(), session.User.ID, result.RequestID, key, parts[1], input)
 		}
 	}
 	return alertActionResult(deps, result, err)

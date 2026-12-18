@@ -66,22 +66,17 @@ func (s *Sequence) Push(ctx context.Context, e event.Event, key string, values [
 		if len(group.items) < s.config.Threshold {
 			return nil, nil
 		}
-		result := &finding.Finding{
-			DatasetID: e.DatasetID, RuleID: s.config.RuleID, RuleVersion: s.config.Version,
-			SpecHash: s.config.SpecHash, SemanticsVersion: rule.SemanticsVersion, Severity: s.config.Severity,
-			DetectionType: "sequence", GroupFields: append([]string(nil), s.config.GroupBy...), GroupValues: append([]any(nil), group.values...),
-			WindowStartUS: cutoff, WindowEndUS: e.TimeUS, FirstEvidenceTimeUS: group.items[0].TimeUS, LastEvidenceTimeUS: e.TimeUS,
-			TriggerEventID: e.ID, TriggerIndex: e.Index, TriggerTimeUS: e.TimeUS, ActualCount: len(group.items), Threshold: s.config.Threshold,
-			StageCounts: map[string]int{"start": len(group.items), "finish": 1}, ReasonCode: "SEQUENCE_COMPLETED",
-			Evidence: make([]finding.Evidence, len(group.items)+1),
-		}
+		result := newFinding(s.config, e, group.values, cutoff, group.items[0].TimeUS, len(group.items))
+		result.ReasonCode = "SEQUENCE_COMPLETED"
+		result.StageCounts = map[string]int{"start": len(group.items), "finish": 1}
+		result.Evidence = make([]finding.Evidence, len(group.items)+1)
 		for i, item := range group.items {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 			result.Evidence[i] = item
 		}
-		result.Evidence[len(group.items)] = finding.Evidence{EventID: e.ID, EventIndex: e.Index, TimeUS: e.TimeUS, RawRef: e.RawRef, StageID: "finish"}
+		result.Evidence[len(group.items)] = evidenceOf(e, "finish")
 		if err := result.Seal(); err != nil {
 			return nil, err
 		}
@@ -95,7 +90,7 @@ func (s *Sequence) Push(ctx context.Context, e event.Event, key string, values [
 		s.groups[key] = group
 		s.bytes += len(key)
 	}
-	evidence := finding.Evidence{EventID: e.ID, EventIndex: e.Index, TimeUS: e.TimeUS, RawRef: e.RawRef, StageID: "start"}
+	evidence := evidenceOf(e, "start")
 	group.items = append(group.items, evidence)
 	s.refs++
 	s.bytes += evidenceBytes(evidence)

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
@@ -100,16 +101,26 @@ func pageQuery(r *http.Request) (int, int, error) {
 }
 
 // 使用 ParseQuery 显式处理非法转义，避免忽略损坏的筛选条件而返回更大的结果集。
-func parseList(r *http.Request, defaultLimit int, extras ...string) (listQuery, error) {
-	values, err := url.ParseQuery(r.URL.RawQuery)
+func uniqueQuery(raw string) (url.Values, error) {
+	values, err := url.ParseQuery(raw)
 	if err != nil {
-		return listQuery{}, auth.ErrInput
+		return nil, auth.ErrInput
+	}
+	for key, entries := range values {
+		if len(entries) != 1 || !utf8.ValidString(key) || !utf8.ValidString(entries[0]) {
+			return nil, auth.ErrInput
+		}
+	}
+	return values, nil
+}
+
+func parseList(r *http.Request, defaultLimit int, extras ...string) (listQuery, error) {
+	values, err := uniqueQuery(r.URL.RawQuery)
+	if err != nil {
+		return listQuery{}, err
 	}
 	q := listQuery{Values: values, limit: defaultLimit}
 	for key, entries := range values {
-		if len(entries) != 1 {
-			return listQuery{}, auth.ErrInput
-		}
 		switch key {
 		case "limit":
 			q.limit, err = strconv.Atoi(entries[0])
@@ -137,4 +148,18 @@ func parseList(r *http.Request, defaultLimit int, extras ...string) (listQuery, 
 		return listQuery{}, auth.ErrInput
 	}
 	return q, nil
+}
+
+func methodNotAllowed(w http.ResponseWriter, result *response, allow string) int {
+	w.Header().Set("Allow", allow)
+	return businessError(result, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+}
+
+// 不接受重复头。长度、字符集和重放摘要继续由业务服务按各自契约检查。
+func idempotencyKey(r *http.Request) string {
+	values := r.Header.Values("Idempotency-Key")
+	if len(values) != 1 {
+		return ""
+	}
+	return values[0]
 }

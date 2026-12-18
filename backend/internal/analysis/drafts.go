@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/engine/predicate"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
@@ -48,21 +49,24 @@ type DraftSummary struct {
 	UpdatedAt int64  `json:"updated_at_us"`
 }
 
-func (s *Service) Drafts(ctx context.Context, limit, offset int) (drafts []DraftSummary, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT rule_id,revision,updated_at FROM rule_drafts ORDER BY updated_at DESC,rule_id LIMIT ? OFFSET ?`, limit, offset)
+func (s *Service) Drafts(ctx context.Context, limit, offset int) (pagination.Page[DraftSummary], error) {
+	page := pagination.New[DraftSummary](limit, offset)
+	if !pagination.Valid(limit, offset) {
+		return page, ErrInput
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT rule_id,revision,updated_at FROM rule_drafts ORDER BY updated_at DESC,rule_id LIMIT ? OFFSET ?`, limit+1, offset)
 	if err != nil {
-		return nil, err
+		return page, err
 	}
 	defer rows.Close()
-	drafts = []DraftSummary{}
-	for rows.Next() {
+	for page.Next(rows) {
 		var d DraftSummary
 		if err := rows.Scan(&d.RuleID, &d.Revision, &d.UpdatedAt); err != nil {
-			return nil, err
+			return page, err
 		}
-		drafts = append(drafts, d)
+		page.Items = append(page.Items, d)
 	}
-	return drafts, rows.Err()
+	return page, rows.Err()
 }
 
 func (s *Service) Draft(ctx context.Context, id string) (Draft, error) {

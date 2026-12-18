@@ -62,23 +62,30 @@ func TestOutboxPublicationRollbackAndReplay(t *testing.T) {
 	if success.NewAlerts != 2 || count(t, store, "notification_deliveries") != 1 {
 		t.Fatal("只有新高危告警应入队")
 	}
-	var id, msg, ruleID string
+	var id, alertID, msg, ruleID string
 	var version int64
-	if err := store.DB.QueryRow(`SELECT n.id,n.message,a.rule_id,n.config_revision FROM notification_deliveries n JOIN alerts a ON n.alert_id=a.id`).
-		Scan(&id, &msg, &ruleID, &version); err != nil || ruleID != "R-003" || version != 1 ||
+	if err := store.DB.QueryRow(`SELECT n.id,a.id,n.message,a.rule_id,n.config_revision FROM notification_deliveries n JOIN alerts a ON n.alert_id=a.id`).
+		Scan(&id, &alertID, &msg, &ruleID, &version); err != nil || ruleID != "R-003" || version != 1 ||
 		!strings.Contains(msg, "https://netsentinel.example/alerts/") || strings.Contains(msg, "192.0.2.10") || strings.Contains(msg, "Accepted password") {
 		t.Fatal("固定消息缺少关联或未脱敏", msg, err)
 	}
-	if _, err := store.DB.Exec(`UPDATE notification_deliveries SET status='sent',next_at=NULL WHERE id=?`, id); err != nil {
-		t.Fatal(err)
-	}
-	replay := rerun(success.ID, "outbox-replay")
-	if replay.NewAlerts != 0 || replay.ReusedAlerts != 2 || count(t, store, "notification_deliveries") != 1 {
-		t.Fatal("重跑不得产生新的 Outbox", replay)
-	}
-	var status string
-	if err := store.DB.QueryRow(`SELECT status FROM notification_deliveries WHERE id=?`, id).Scan(&status); err != nil || status != "sent" {
-		t.Fatal("重跑改变了原投递状态", status, err)
+	// 模拟投递端写回的两种终态。重跑仅复用告警，不能重置投递或丢失站内证据。
+	for _, terminal := range []string{"dead", "sent"} {
+		if _, err := store.DB.Exec(`UPDATE notification_deliveries SET status=?,next_at=NULL WHERE id=?`, terminal, id); err != nil {
+			t.Fatal(err)
+		}
+		replay := rerun(success.ID, "outbox-replay-"+terminal)
+		if replay.NewAlerts != 0 || replay.ReusedAlerts != 2 || count(t, store, "notification_deliveries") != 1 {
+			t.Fatal("重跑不得产生新的 Outbox", replay)
+		}
+		var status string
+		if err := store.DB.QueryRow(`SELECT status FROM notification_deliveries WHERE id=?`, id).Scan(&status); err != nil || status != terminal {
+			t.Fatal("重跑改变了原投递状态", status, err)
+		}
+		evidence, err := s.Evidence(ctx, alertID, Filter{Limit: 10})
+		if err != nil || len(evidence.Items) != 6 || count(t, store, "alerts") != 2 {
+			t.Fatal("投递终态影响站内告警或证据", terminal, len(evidence.Items), err)
+		}
 	}
 	if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(2,0,X'00',1,0,'')`); err != nil {
 		t.Fatal(err)

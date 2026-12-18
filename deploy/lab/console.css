@@ -1,30 +1,32 @@
 * { box-sizing: border-box }
 :root {
-  --surface: #fff; --background: #f5f8fa; --border: #dfe6eb; --text: #121c26;
-  --muted: #556476; --accent: #006962; --soft: #e1f5f0; --danger: #b42332;
+  --surface: #fff; --background: #f3f5fb; --border: #dfe5f1; --text: #101a35;
+  --muted: #56647e; --accent: #304fd4; --soft: #eaf0ff; --danger: #b52340;
   --on-accent: white;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    color-scheme: dark; --surface: #182129; --background: #10161d; --border: #30404d;
-    --text: #edf3f7; --muted: #afbecb; --accent: #74dfc8; --soft: #153e3b;
-    --danger: #ff99a1; --on-accent: #082f2a;
+    color-scheme: dark; --surface: #171f31; --background: #0d1321; --border: #2e3951;
+    --text: #e8edff; --muted: #b6c2dc; --accent: #91adff; --soft: #21356a;
+    --danger: #ff9b9e; --on-accent: #091532;
   }
 }
-body { margin: 0; color: var(--text); background: var(--background); font: 15px/1.55 Geist,'Noto Sans SC','Microsoft YaHei',sans-serif; font-variant-numeric: tabular-nums }
+body { margin: 0; color: var(--text); background: var(--background); font: 14px/1.55 Geist,'Noto Sans SC','Microsoft YaHei',sans-serif; font-variant-numeric: tabular-nums }
 main, header div { width: min(1080px, 100% - 48px); margin: auto }
 main { padding: 30px 0 }
-header { background: var(--surface); border-bottom: 1px solid var(--border) }
+header { background: #091532; color: white; --muted: #ced9f5; --accent: #91adff; }
+header button { color: var(--text); }
+header { border-bottom: 1px solid var(--border) }
 header div, .actions, #scenes label { display: flex; align-items: center; gap: 12px }
 header div { height: 64px; font-size: 18px; font-weight: 700 }
 svg { width: 26px; stroke: var(--accent); fill: none; stroke-width: 1.8 }
 code { margin-left: auto; color: var(--accent) }
 h1, h2 { font-size: 30px; margin: 0 }
-h2 { font-size: 18px; margin-bottom: 12px }
+h2 { font-size: 19px; margin-bottom: 12px }
 p { margin: 8px 0 18px; color: var(--muted) }
 small, header span { color: var(--muted); font-size: 13px; font-weight: 400 }
 .grid { display: grid; grid-template-columns: 3fr 2fr; gap: 20px }
-section { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 22px; margin-bottom: 20px }
+section { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 24px; margin-bottom: 20px }
 .schedule { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px 28px }
 .schedule h2 { display: flex; align-items: center; gap: 10px; margin: 0 }
 #status { font-size: 13px; color: var(--muted) }
@@ -104,11 +106,15 @@ pre { padding: 12px; background: var(--background); white-space: pre-wrap; overf
 @media(max-width: 740px) {
   main, header div { width: calc(100% - 32px) }
   .grid { display: block }
-  section { padding: 16px }
+  section { padding: 16px; margin-bottom: 14px }
   h1 { font-size: 24px }
   h2 small { display: block }
   .schedule { grid-template-columns: 1fr auto; gap: 12px }
   #next { width: 84px; padding-left: 12px }
   #countdown { font-size: 22px }
   #stop, #retry { grid-column: 1 / -1; justify-self: stretch }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none; animation: none }
 }

@@ -83,11 +83,7 @@ func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (p
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
-		}
+	for page.Next(rows) {
 		a, err := scanAttempt(rows, false)
 		if err != nil {
 			return page, err

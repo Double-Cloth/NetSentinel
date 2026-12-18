@@ -1,15 +1,16 @@
+import { decodeExactJSON } from '../../shared/api/client'
+import { FilterForm } from '../../shared/ui/FilterPanel'
 import { column } from '../../shared/ui/column'
 import { Button, Empty, Input, Progress, Table } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useState } from 'react'
-import { errorMessage, filterParams, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
+import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import type { Dataset } from '../datasets/types'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { isActive, phases, taskStatus, type Task } from './types'
-import { decodeRuleJSON } from './ruleSpec'
 import { CreateTask } from './CreateTask'
 
 function taskOrigin(task: Task) {
@@ -17,11 +18,7 @@ function taskOrigin(task: Task) {
 }
 
 function eventTime(value: number) {
-  // 与精确 JSON 解码器兼容，保留毫秒以下的有效位。
-  const us = BigInt(JSON.stringify(value))
-  const remainder = Number((us % 1000n + 1000n) % 1000n)
-  const time = formatTime(value).replace(' UTC', '')
-  return remainder ? time + String(remainder).padStart(3, '0') : time.replace(/\.000$/, '')
+  return formatTime(value).replace(/(?:\.000)? UTC$/, '')
 }
 
 export function eventRange(task: Pick<Task, 'first_event_us' | 'last_event_us'>) {
@@ -34,33 +31,30 @@ export function eventRange(task: Pick<Task, 'first_event_us' | 'last_event_us'>)
 
 const pollTasks = (page: Page<Task>) => page.items.some(isActive)
 
-export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
+export function TasksPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeRuleJSON })
+  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeExactJSON })
   return <>
     <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
-    <search><form key={search} className="filter-form" method="get" action="/tasks" aria-label="筛选任务" onSubmit={event => {
-      event.preventDefault(); const next = filterParams(event.currentTarget); go(`/tasks?${next}`)
-    }}>
-      <div className="field">
-        <label htmlFor="task-host">来源主机名</label>
-        <Input type="search" id="task-host" name="source_host" placeholder="输入完整或部分主机名" defaultValue={params.get('source_host') ?? ''} />
-      </div>
-      <div className="field">
-        <label htmlFor="task-status">任务状态</label>
-        <FilterSelect id="task-status" name="status" defaultValue={params.get('status') ?? ''}
-          options={[{ value: '', label: '全部状态' }, ...Object.entries(taskStatus).map(([value, label]) => ({ value, label }))]} />
-      </div>
-      <div className="field">
-        <label htmlFor="task-dataset">数据集 ID</label>
-        <Input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} />
-      </div>
-      <Button htmlType="submit" type="primary">筛选任务</Button>
-      <Button htmlType="reset" onClick={() => go('/tasks')}>清除筛选</Button>
-    </form></search>
-    <section className="panel" aria-labelledby="tasks-heading"><div className="section-heading"><h2 id="tasks-heading">任务列表</h2><Button loading={query.loading} onClick={query.reload}>刷新任务</Button></div>
-      <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    <section className="panel" aria-labelledby="tasks-heading">
+      <div className="section-heading"><h2 id="tasks-heading" tabIndex={-1}>任务列表</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新任务</RefreshButton></div>
+      <FilterForm path="/tasks" params={params} go={go} label="筛选任务">
+        <div className="field">
+          <label htmlFor="task-host">来源主机名</label>
+          <Input type="search" id="task-host" name="source_host" placeholder="输入完整或部分主机名" defaultValue={params.get('source_host') ?? ''} />
+        </div>
+        <div className="field">
+          <label htmlFor="task-status">任务状态</label>
+          <FilterSelect id="task-status" name="status" defaultValue={params.get('status') ?? ''}
+            options={[{ value: '', label: '全部状态' }, ...Object.entries(taskStatus).map(([value, label]) => ({ value, label }))]} />
+        </div>
+        <div className="field">
+          <label htmlFor="task-dataset">数据集 ID</label>
+          <Input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} />
+        </div>
+      </FilterForm>
+      <QueryState {...query} retry={query.reload} />
       {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请核对筛选条件或输入状态。" /> : (
         <div className="table-scroll" role="region" aria-label="分析任务列表" tabIndex={0}>
           <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={query.data.items}
@@ -87,44 +81,53 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
                 render: (_, task) => formatTime(task.created_at_us) },
             ]} />
         </div>
-      )}<Pagination offset={query.data.offset} count={query.data.items.length} hasMore={query.data.has_more} pageSize={query.data.limit} onPage={offset => { params.set('offset', String(offset)); go(`/tasks?${params}`) }} /></>}
+      )}<PageControls page={query.data} onPage={offset => go(pageURL('/tasks', params, offset))} /></>}
     </section>
-    {session.permissions.includes('tasks.create') ? <CreateTask key={params.get('dataset_id') ?? ''} session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
+    {session.permissions.includes('tasks.create') ? <CreateTask session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
   </>
 }
 
-export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & { id: string; session: Session }) {
-  const query = useAPI<Task>(`/tasks/${id}`, { pollWhen: isActive, decode: decodeRuleJSON })
+export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: string; session: Session }) {
+  const query = useAPI<Task>(`/tasks/${id}`, { pollWhen: isActive, decode: decodeExactJSON })
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [key] = useState(() => crypto.randomUUID())
   async function rerun() {
-    if (pending) return; setPending(true); setError('')
-    try { const options = jsonRequest('POST', {}); options.headers = { ...options.headers, 'Idempotency-Key': key }; const task = await requestAPI<Task>(`/tasks/${id}/rerun`, options, session.csrf_token); go(`/tasks/${task.id}`) }
-    catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
+    if (pending) return
+    setPending(true); setError('')
+    try {
+      const task = await requestAPI<Task>('/tasks/' + id + '/rerun', jsonRequest('POST', {}, key), session.csrf_token)
+      go('/tasks/' + task.id)
+    } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
   const task = query.data
   const snapshots = task?.snapshot.rules ?? (task?.snapshot.rule ? [task.snapshot.rule] : [])
   const sourceInput = useAPI<Dataset>('/datasets/' + (task?.dataset_id ?? ''), { enabled: !!task?.dataset_id })
   const sourceLink = sourceInput.data?.batch ? '/settings/sources/' + sourceInput.data.batch.source_id : undefined
   return <>
-    <QueryState loading={query.loading && !task} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {task && <section className="panel" aria-labelledby="task-detail-heading">
       <div className="section-heading">
         <h2 id="task-detail-heading">{task.source_host || '主机未知'} · {taskOrigin(task)}</h2>
-        <Button loading={query.loading} onClick={query.reload}>刷新状态</Button>
+        <RefreshButton loading={query.loading} onClick={query.reload}>刷新状态</RefreshButton>
       </div>
       <p>日志时段（UTC）　{eventRange(task)}</p>
       <p className="muted">任务创建时间　{formatTime(task.created_at_us)}</p>
       <p className="muted">任务 ID　<code>{task.id}</code></p>
-      <p role="status">{taskStatus[task.status]} · {phases[task.phase] ?? task.phase} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
+      <p role="status">{taskStatus[task.status] ?? task.status}{isActive(task) && ' · ' + (phases[task.phase] ?? task.phase)} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
       {isActive(task) && task.total_events > 0 && <Progress aria-label="读取进度" percent={Math.floor(task.processed_events * 100 / task.total_events)} />}
       <p>规则快照：{snapshots.map(snapshot => snapshot.spec.rule_id + ' v' + snapshot.version).join('、')}</p>
       <QueryState {...sourceInput} retry={sourceInput.reload} />
-      {sourceLink && <p><a href={sourceLink} onClick={event => onNavigate(event, sourceLink)}>查看日志源与采集记录</a></p>}
       <p>新增告警 {task.new_alerts}，复用告警 {task.reused_alerts}。{task.stats.engine_elapsed_ns !== undefined && `引擎耗时 ${(task.stats.engine_elapsed_ns / 1e6).toFixed(2)} ms。`}</p>
       {task.error_code && <p className="error-message" role="alert">执行失败：{task.error_code}。阶段：{phases[task.phase] ?? task.phase}。没有发布本次暂存结果，可在排除原因后重跑原快照。</p>}
-      <div className="actions"><a href={`/datasets/${task.dataset_id}`} onClick={event => onNavigate(event, `/datasets/${task.dataset_id}`)}>查看输入与原文</a><a href={`/alerts?task_id=${id}`} onClick={event => onNavigate(event, `/alerts?task_id=${id}`)}>查看本任务告警</a>{session.permissions.includes('tasks.create') && <Button disabled={pending || isActive(task) || !!query.error || query.loading} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</Button>}</div>
+      <div className="task-actions">
+        <div className="actions">
+          <a href={`/alerts?task_id=${id}`} onClick={event => onNavigate(event, `/alerts?task_id=${id}`)}>查看本任务告警</a>
+          <a href={`/datasets/${task.dataset_id}`} onClick={event => onNavigate(event, `/datasets/${task.dataset_id}`)}>查看输入与原文</a>
+          {sourceLink && <a href={sourceLink} onClick={event => onNavigate(event, sourceLink)}>查看日志源与采集记录</a>}
+        </div>
+        {session.permissions.includes('tasks.create') && <Button type={task.status === 'failed' ? 'primary' : 'default'} disabled={pending || isActive(task) || !!query.error || query.loading} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</Button>}
+      </div>
       <p className="error-message" role="alert">{error}</p><JSONDetails title="固定快照、摘要与指标" value={{ snapshot_hash: task.snapshot_hash, snapshot: task.snapshot, stats: task.stats }} />
     </section>}
   </>

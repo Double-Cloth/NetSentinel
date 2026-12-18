@@ -1,10 +1,12 @@
+import { useConfirm } from '../../shared/ui/useConfirm'
+import { FilterForm } from '../../shared/ui/FilterPanel'
 import { Alert, Button, Empty, Input, Select } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useState, type FormEvent } from 'react'
-import { errorMessage, filterParams, formatTime, useAPI, type Page } from '../../shared/api/business'
+import { errorMessage, formatTime, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { ConfigPanel } from './ConfigPanel'
 import { DeliveryStatus } from './DeliverySummary'
 import { deliveryCommand, deliveryPath, isActive, settingsPath, statusNames, type Config, type Delivery } from './delivery'
@@ -29,19 +31,20 @@ function Attempts({ item }: { item: Delivery }) {
             ? '发送中' : <>{attempt.error_code || '已发送'} · 结束于 {formatTime(attempt.finished_at_us)}</>}
         </li>)}
       </ol>}
-      {(page.has_more || page.offset > 0) && <Pagination offset={page.offset} count={page.items.length} pageSize={page.limit} hasMore={page.has_more} onPage={setOffset} />}
+      {(page.has_more || page.offset > 0) && <PageControls page={page} onPage={setOffset} />}
     </>}
   </>
 }
 
 function Retry({ item, csrf, onQueued }: { item: Delivery; csrf: string; onQueued: (result: Delivery) => void }) {
+  const confirm = useConfirm()
   const [reason, setReason] = useState<string>()
   const [command] = useState(deliveryCommand)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   async function retry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!reason) return
+    if (pending || !reason || !await confirm('将按原配置重投，远端可能收到重复消息。', '确认重投')) return
     setPending(true)
     setError('')
     try {
@@ -74,7 +77,7 @@ function History({ item }: { item: Delivery }) {
   </details>
 }
 
-export function NotificationsPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
+export function NotificationsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const manager = session.permissions.includes('notifications.manage')
   const config = useAPI<Config>('/notifications/config', { enabled: manager })
   const [notice, setNotice] = useState('')
@@ -96,28 +99,23 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
     {manager && config.data && <ConfigPanel key={config.data.revision} config={config.data} csrf={session.csrf_token} reload={config.reload}
       onSaved={saved => { setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
     {notice && <Alert showIcon type="info" title={notice} />}
-    <search><form key={search} className="filter-form" action={settingsPath} method="get" aria-label="筛选投递记录" onSubmit={event => {
-      event.preventDefault()
-      go(`${settingsPath}?${filterParams(event.currentTarget)}`)
-    }}>
-      <div className="field">
-        <label htmlFor="delivery-status">投递状态</label>
-        <FilterSelect id="delivery-status" name="status" defaultValue={params.get('status') ?? ''}
-          options={[{ value: '', label: '全部状态' }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
-      </div>
-      <div className="field">
-        <label htmlFor="delivery-alert">告警 ID</label>
-        <Input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
-      </div>
-      <Button htmlType="submit" type="primary">筛选记录</Button>
-      <Button htmlType="reset" onClick={() => go(settingsPath)}>清除筛选</Button>
-    </form></search>
     <section className="panel notification-panel" aria-labelledby="deliveries-heading">
       <div className="section-heading">
         <h2 id="deliveries-heading">投递记录</h2>
-        <Button disabled={query.loading} onClick={refresh}>刷新记录</Button>
+        <RefreshButton loading={query.loading} onClick={refresh}>刷新记录</RefreshButton>
       </div>
-      <QueryState loading={query.loading && !page} error={query.error} retry={query.reload} />
+      <FilterForm path={settingsPath} params={params} go={go} label="筛选投递记录" button="筛选记录">
+        <div className="field">
+          <label htmlFor="delivery-status">投递状态</label>
+          <FilterSelect id="delivery-status" name="status" defaultValue={params.get('status') ?? ''}
+            options={[{ value: '', label: '全部状态' }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
+        </div>
+        <div className="field">
+          <label htmlFor="delivery-alert">告警 ID</label>
+          <Input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
+        </div>
+      </FilterForm>
+      <QueryState {...query} retry={query.reload} />
       {page && <>
         {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的投递记录。请核对筛选条件及通知启用时间。</>} />
           : <ul className="delivery-list">{page.items.map(item => {
@@ -134,10 +132,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
                 : <p>请先确认密钥可用并启用飞书通知，再重投。</p>)}
             </li>
           })}</ul>}
-        <Pagination offset={page.offset} count={page.items.length} pageSize={page.limit} hasMore={page.has_more} onPage={offset => {
-          params.set('offset', String(offset))
-          go(`${settingsPath}?${params}`)
-        }} />
+        <PageControls page={page} onPage={offset => go(pageURL(settingsPath, params, offset))} />
       </>}
     </section>
   </>

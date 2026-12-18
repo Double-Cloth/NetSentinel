@@ -10,7 +10,7 @@ import { DeliverySummary } from '../notifications/DeliverySummary'
 import { RecentDatasets } from './RecentDatasets'
 import { HealthPanel } from './HealthPanel'
 import { QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 import { severityNames } from '../analysis/types'
 
 interface Summary {
@@ -32,8 +32,8 @@ interface Summary {
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 const levels = ['critical', 'high', 'medium', 'low']
 
-export function Overview({ session, search, go, onNavigate }: DatasetNavigation & { session: Session; search: string }) {
-  const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''))
+export function Overview({ session, search, go, onNavigate }: Navigation & { session: Session; search: string }) {
+  const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''), { retainOnRefresh: true })
   const summary = query.data
   const params = new URLSearchParams(search)
   const from = datetimeValue(params.get('from_us'))
@@ -66,11 +66,13 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
     }} id="metrics-range" hidden={!expanded} className="panel">
       <form className="filter-form" key={search} method="get" action="/" aria-label="按创建时间筛选统计" onSubmit={event => {
         event.preventDefault()
-        applyRange(filterParams(event.currentTarget).toString())
+        applyRange(filterParams(event.currentTarget, params).toString())
       }}>
         <TimeRange prefix="metrics" params={params} />
-        <Button htmlType="submit" type="primary">应用范围</Button>
-        <Button htmlType="reset" onClick={() => applyRange('')}>全部时间</Button>
+        <div className="filter-actions">
+          <Button htmlType="reset" type="text" onClick={() => applyRange('')}>全部时间</Button>
+          <Button htmlType="submit" color="primary" variant="outlined">应用范围</Button>
+        </div>
       </form>
       <small>按记录创建时间筛选，仅影响统计数字和分析概览。</small>
     </div>
@@ -84,6 +86,7 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
         <div><dt><Icon name="pulse" size={23} />吞吐（事件/秒）</dt><dd>{summary.events_per_second === null ? '—' : number.format(summary.events_per_second)}</dd></div>
       </dl>}
     </div>
+    {summary && summary.datasets === 0 && <p className="range-note">当前统计范围没有日志输入，请同时核对采集计划和最近成功时间。</p>}
     <div className="overview-pair">
       <RecentAlerts search={search} onNavigate={onNavigate} />
       <RecentSources session={session} onNavigate={onNavigate} />
@@ -99,7 +102,7 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
   </div>
 }
 
-function AnalysisSummary({ summary, onNavigate }: Pick<DatasetNavigation, 'onNavigate'> & { summary: Summary }) {
+function AnalysisSummary({ summary, onNavigate }: Pick<Navigation, 'onNavigate'> & { summary: Summary }) {
   const hits = Object.entries(summary.rule_hits).sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
   return <section className="panel overview-metrics" aria-labelledby="metrics-heading">
     <div className="section-heading">
