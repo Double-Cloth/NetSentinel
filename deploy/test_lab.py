@@ -15,34 +15,54 @@ from lab.console import Server, Stream, Handler, console_password
 
 @unittest.skipUnless(sys.platform == "win32", "工作台启停脚本使用 cmd.exe")
 class WorkbenchTests(unittest.TestCase):
-    def run_script(self, action, mounts, target=""):
+    def run_script(self, action, mounts, target="", remembered=False):
         with tempfile.TemporaryDirectory() as folder:
             # 只执行脚本的模式选择，隔离本机 Docker 和正在运行的工作台。
             root = Path(folder)
             (root / "deploy").mkdir()
             script = Path(__file__).with_name("services.cmd")
             (root / "deploy" / script.name).write_bytes(script.read_bytes())
+            if remembered:
+                (root / ".lab-access-fixture").touch()
             (root / "docker.cmd").write_text(
                 "@echo off\n"
+                "if \"%2\"==\"config\" (echo name: fixture& exit /b 0)\n"
                 "if \"%2\"==\"ps\" (\n"
                 "  if defined FAIL exit 1\n"
                 "  if defined MOUNT echo %MOUNT%\n"
                 "  exit /b 0\n"
                 ")\n"
                 "echo docker %*\n"
+                "if \"%2\"==\"up\" exit /b 0\n"
+                "if \"%6\"==\"up\" exit /b 0\n"
                 "exit 0\n", encoding="ascii")
             env = dict(os.environ, PATH=str(Path(os.environ["COMSPEC"]).parent),
                        MOUNT=mounts or "", FAIL="1" if mounts is None else "")
-            return subprocess.run(
+            result = subprocess.run(
                 [os.environ["COMSPEC"], "/d", "/c", r"deploy\services.cmd", action, target],
                 cwd=root, env=env, capture_output=True, text=True, timeout=10)
+
+            result.remembered = (root / ".lab-access-fixture").exists()
+            return result
 
     def test_existing_lab_access(self):
         for action, operation in [("start", "up"), ("stop", "stop")]:
             result = self.run_script(action, "netsentinel-lab_sources")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(f"-f compose.yml -f deploy/compose.lab.yml {operation}", result.stdout)
-            self.assertNotIn("deploy/lab/compose.yml", result.stdout)
+            if action == "start":
+                self.assertTrue(result.remembered)
+            if action == "stop":
+                self.assertNotIn("deploy/lab/compose.yml", result.stdout)
+
+    def test_remember_after_container_removal(self):
+        result = self.run_script("start", "", remembered=True)
+        self.assertIn("deploy/lab/compose.yml up -d --wait host", result.stdout)
+        self.assertIn("deploy/compose.lab.yml up", result.stdout)
+        self.assertTrue(result.remembered)
+        result = self.run_script("start", "", "project", remembered=True)
+        self.assertNotIn("compose.lab.yml", result.stdout)
+        self.assertFalse(result.remembered)
 
     def test_standard_mode_and_explicit_switch(self):
         for mount, target in [("", ""), ("netsentinel-lab_sources_other", ""),
