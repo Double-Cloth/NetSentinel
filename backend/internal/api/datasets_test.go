@@ -144,14 +144,41 @@ func TestDatasetAuthenticationPublicationAndQueries(t *testing.T) {
 	}
 	oversize, ct := uploadBody(t, config, strings.Repeat("x", dataset.MaxBytes+1))
 	request("POST", "", origin, session.CSRFToken, true, oversize, ct, 413)
+	const purge = "/purge"
+	const mediaJSON = "application/json"
+	request("GET", purge, "", "", false, nil, "", 401)
+	request("GET", purge+"?limit=3", "", "", true, nil, "", 422)
+	request("DELETE", purge, origin, session.CSRFToken, true, nil, "", 405)
+	preview := request("GET", purge, "", "", true, nil, "", 200)
+	var scope struct {
+		Data dataset.PurgeScope `json:"data"`
+	}
+	if err := json.Unmarshal(preview.Body.Bytes(), &scope); err != nil || scope.Data.Datasets != 1 || scope.Data.Lines != 2 {
+		t.Fatal(scope, err)
+	}
+	command := []byte(`{"revision":"` + scope.Data.Revision + `","confirmation":"清除全部日志"}`)
+	request("POST", purge, origin, session.CSRFToken, false, command, mediaJSON, 401)
+	request("POST", purge, origin, "", true, command, mediaJSON, 403)
+	request("POST", purge, "https://other.example", session.CSRFToken, true, command, mediaJSON, 403)
+	request("POST", purge+"?source=ssh", origin, session.CSRFToken, true, command, mediaJSON, 422)
+	request("POST", purge, origin, session.CSRFToken, true, bytes.ReplaceAll(command, []byte("清除全部日志"), []byte("清除")), mediaJSON, 422)
 	for _, role := range []auth.Role{auth.Analyst, auth.Auditor} {
 		if _, err := store.DB.Exec(`UPDATE users SET role = ? WHERE id = ?`, role, session.User.ID); err != nil {
 			t.Fatal(err)
 		}
 		request("DELETE", "/"+id, origin, session.CSRFToken, true, nil, "", 403)
+		request("GET", purge, "", "", true, nil, "", 403)
+		request("POST", purge, origin, session.CSRFToken, true, command, mediaJSON, 403)
 		request("POST", "", origin, session.CSRFToken, true, body, contentType, 403)
 		request("GET", "/"+id+"/lines/1", "", "", true, nil, "", 200)
 	}
+	if _, err := store.DB.Exec(`UPDATE users SET role='admin' WHERE id=?`, session.User.ID); err != nil {
+		t.Fatal(err)
+	}
+	request("POST", purge, origin, session.CSRFToken, true, command, mediaJSON, 200)
+	request("GET", "/"+id+"/lines/1", "", "", true, nil, "", 404)
+	request("POST", "", origin, session.CSRFToken, true, body, contentType, 201)
+	request("POST", purge, origin, session.CSRFToken, true, command, mediaJSON, 409)
 	if _, err := store.DB.Exec(`UPDATE users SET enabled = 0 WHERE id = ?`, session.User.ID); err != nil {
 		t.Fatal(err)
 	}

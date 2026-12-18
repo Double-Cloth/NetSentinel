@@ -14,6 +14,7 @@ export const modules = [
 export const settingsLinks = [
   { path: '/settings', label: '账号与权限', icon: 'users', short: '账号权限' },
   { path: settingsPath, label: '飞书通知与投递记录', icon: 'bell', short: '飞书通知' },
+  { path: '/settings/logs', label: '日志数据管理', icon: 'database', short: '日志数据' },
 ] as const
 
 const details = [

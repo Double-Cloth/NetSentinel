@@ -46,7 +46,9 @@ it('无效视图不能改变当前数据范围', () => {
 })
 
 it('日志源主机独立于系统设置，旧链接仍保留分页及执行记录', () => {
-  expect(settingsLinks.map(item => item.path)).toEqual(['/settings', '/settings/notifications'])
+  expect(settingsLinks.map(item => item.path)).toEqual(['/settings', '/settings/notifications', '/settings/logs'])
+  expect(matchRoute('/settings/logs')).toMatchObject({ page: { path: '/settings' }, title: '日志数据管理', valid: true })
+  expect(matchRoute('/settings/logs?source=ssh').valid).toBe(false)
   for (const path of ['/sources', '/settings/sources']) {
     const list = path + '?offset=25'
     expect(matchRoute(list)).toMatchObject({ kind: '/sources', page: { path: '/sources' }, tab: undefined, valid: true })

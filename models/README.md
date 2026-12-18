@@ -7,7 +7,7 @@
 | 视图 | 图源与渲染 | 阅读重点 |
 | --- | --- | --- |
 | 系统架构 | [PlantUML](architecture-v1.puml) · [SVG](architecture-v1.svg) | 单实例 Go 进程、独立引擎、网络与存储边界 |
-| 账号与审计 | [PlantUML](er-identity.puml) · [SVG](er-identity.svg) | 会话、注册设置及迁移记录 |
+| 账号与审计 | [PlantUML](er-identity.puml) · [SVG](er-identity.svg) | 会话、注册设置、全量清除命令及迁移记录 |
 | 采集与数据集 | [PlantUML](er-collection.puml) · [SVG](er-collection.svg) | 来源、尝试、断点、行与事件 |
 | 规则与分析 | [PlantUML](er-analysis.puml) · [SVG](er-analysis.svg) | 发布版本、任务、意图、暂存和沙箱 |
 | 告警与通知 | [PlantUML](er-alerts.puml) · [SVG](er-alerts.svg) | 证据、处置、投递和尝试 |

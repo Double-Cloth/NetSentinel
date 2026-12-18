@@ -57,6 +57,62 @@ func setupSFTPCollection(t *testing.T, dir, logfile, generation string) (*Servic
 	return service, analyses, config
 }
 
+func TestPurgeKeepsSFTPCursorAndRemoteFile(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	logfile := filepath.Join(dir, "ssh.log")
+	s, _, config := setupSFTPCollection(t, dir, logfile, filepath.Join(dir, "generation"))
+	// 两条无法解析的合成行无需启动分析 Worker，仍完整走采集发布与断点校验。
+	raw := []byte("old\n")
+	writeTestFile(t, logfile, raw)
+	src, err := s.Create(ctx, config.Ref, Input{Name: "server-node-01", Format: "ssh_rfc3339", Interval: 30, Enabled: true}, "admin", "create", "create-test-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() Attempt {
+		t.Helper()
+		if _, err := s.Submit(ctx, src.ID, "retry", src.Version, "admin", "retry", "retry-test-1"); err != nil {
+			t.Fatal(err)
+		}
+		j, err := s.claim(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.datasets.PreviewPurge(ctx, "admin"); !errors.Is(err, dataset.ErrPurgeBusy) {
+			t.Fatal(err)
+		}
+		s.execute(ctx, j, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		a, err := s.Attempt(ctx, src.ID, j.Attempt.ID, false)
+		if err != nil || a.BatchID == nil || a.Consumed != 4 {
+			t.Fatal(a, err)
+		}
+		return a
+	}
+	first := run()
+	scope, err := s.datasets.PreviewPurge(ctx, "admin")
+	if err != nil || scope.Attempts != 1 || scope.Lines != 1 {
+		t.Fatal(scope, err)
+	}
+	if _, err := s.datasets.Purge(ctx, scope.Revision, "admin", "purge"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(logfile); err != nil || !bytes.Equal(got, raw) {
+		t.Fatal("源文件有变化", err)
+	}
+	current, err := s.Get(ctx, src.ID)
+	if err != nil || !current.Enabled || current.NextOffset != 4 || current.NextLine != 2 || current.Generation != "synthetic-1" {
+		t.Fatal(current, err)
+	}
+	if _, err := s.Attempt(ctx, src.ID, first.ID, false); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	writeTestFile(t, logfile, append(raw, []byte("new\n")...))
+	next := run()
+	if line, err := s.datasets.RawLine(ctx, *next.BatchID, 2); err != nil || line.Text != "new\n" {
+		t.Fatal(line, err)
+	}
+}
+
 func TestDeleteSourcePreservesHistoryAndReleasesBinding(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()

@@ -16,17 +16,18 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	collection := r.URL.Path == "/api/v1/datasets"
 	upload := collection && r.Method == http.MethodPost
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/datasets"), "/")
-	detail := len(parts) == 2 && parts[1] != ""
+	purge := r.URL.Path == "/api/v1/datasets/purge"
+	detail := !purge && len(parts) == 2 && parts[1] != ""
 	remove := detail && r.Method == http.MethodDelete
-	write := upload || remove
-	session, status := businessSession(r, deps, result, write, write)
+	write := upload || remove || (purge && r.Method == http.MethodPost)
+	session, status := businessSession(r, deps, result, purge || write, write)
 	if status != 0 {
 		return status
 	}
 	var err error
 	if !write && r.Method != http.MethodGet {
 		allow := "GET"
-		if collection {
+		if collection || purge {
 			allow = "GET, POST"
 		} else if detail {
 			allow = "GET, DELETE"
@@ -37,7 +38,27 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return businessError(result, 503, "DATASETS_UNAVAILABLE", "数据集服务暂不可用")
 	}
 	status = http.StatusOK
-	if remove {
+	if purge {
+		if r.URL.RawQuery != "" {
+			err = dataset.ErrFilter
+		} else if r.Method == http.MethodGet {
+			result.Data, err = deps.Datasets.PreviewPurge(r.Context(), session.User.ID)
+		} else {
+			var input struct {
+				Revision     string `json:"revision"`
+				Confirmation string `json:"confirmation"`
+			}
+			if readJSON(w, r, &input) != nil || len(input.Revision) != 64 || input.Confirmation != "清除全部日志" {
+				return businessError(result, 422, "INPUT_INVALID", "请核对清除范围并输入“清除全部日志”")
+			}
+			var cleared dataset.PurgeResult
+			cleared, err = deps.Datasets.Purge(r.Context(), input.Revision, session.User.ID, result.RequestID)
+			if err == nil && cleared.CleanupPending {
+				deps.Logger.Warn("日志数据已清除，部分原文清理待核验", "request_id", result.RequestID)
+			}
+			result.Data = cleared
+		}
+	} else if remove {
 		if r.URL.RawQuery != "" || r.ContentLength != 0 {
 			err = dataset.ErrFilter
 		} else {
@@ -101,6 +122,10 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return businessError(result, 422, "INPUT_INVALID", err.Error())
 	case errors.Is(err, dataset.ErrDeleted):
 		return businessError(result, 409, "DATASET_DELETED", err.Error())
+	case errors.Is(err, dataset.ErrPurgeBusy):
+		return businessError(result, 409, "PURGE_BUSY", err.Error())
+	case errors.Is(err, dataset.ErrPurgeChanged):
+		return businessError(result, 409, "PURGE_CHANGED", err.Error())
 	case errors.Is(err, dataset.ErrIntegrity):
 		return businessError(result, 409, "RAW_INTEGRITY_FAILED", err.Error())
 	case errors.Is(err, dataset.ErrBusy):
