@@ -15,6 +15,17 @@ export const sessionExpired = 'netsentinel:session-expired'
 export const sessionCheck = 'netsentinel:session-check'
 
 export type JSONDecoder = (source: string) => unknown
+export const exactJSON = JSON as JSON & { rawJSON?: (source: string) => object; isRawJSON?: (value: unknown) => boolean }
+
+export function decodeExactJSON(source: string): unknown {
+  // 事件时间、规则谓词和 Finding 去重值均支持 int64，显示和重新编码时保留原始字面量。
+  return JSON.parse(source, (_key, value: unknown, context?: { source?: string }) => {
+    if (typeof value !== 'number' || !Number.isInteger(value) || Number.isSafeInteger(value)) return value
+    if (!context?.source || !exactJSON.rawJSON) throw new ApiError('当前浏览器无法精确读取结果中的大整数，请使用新版浏览器。', 200)
+    return exactJSON.rawJSON(context.source)
+  })
+}
+
 const requestTimeoutMS = 30_000
 
 // 只保存限流截止时间，不存请求正文、凭据或响应。不同方法、资源之间互不阻塞。

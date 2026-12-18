@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { Pagination, QueryState } from './QueryState'
 import { FilterSelect } from './FilterSelect'
 import { JSONDetails } from './JSONDetails'
+import { pageURL } from './navigation'
 import { FilterPanel, TimeRange } from './FilterPanel'
 
 it('单页结果省略分页，越过末页仍能回退', () => {
@@ -37,4 +38,11 @@ it('选择器将 URL 初值保留在表单字段，提交接口值而非中文�
   expect(html).toContain('role="combobox"')
   expect(html).toContain('失败')
   expect(html).toMatch(/<input type="hidden" name="status" value="failed"/)
+})
+
+it('跳页不修改生效条件，回到第一页移除偏移且不留下问号', () => {
+  const params = new URLSearchParams('status=failed&limit=10')
+  expect(pageURL('/tasks', params, 10)).toBe('/tasks?status=failed&limit=10&offset=10')
+  expect(params.has('offset')).toBe(false)
+  expect(pageURL('/tasks', new URLSearchParams('offset=25'), 0)).toBe('/tasks')
 })

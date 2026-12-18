@@ -12,8 +12,10 @@ export async function requestAPI<T>(path: string, options: RequestInit = {}, csr
   return data
 }
 
-export function jsonRequest(method: string, data: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }
+export function jsonRequest(method: string, data: unknown, key?: string): RequestInit {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (key) headers['Idempotency-Key'] = key
+  return { method, headers, body: JSON.stringify(data) }
 }
 
 export function errorMessage(error: unknown): string {
@@ -60,6 +62,7 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
       setState({ path, revision })
       return
     }
+    setState(previous => previous.path === path ? previous : { path, revision })
     const controller = new AbortController()
     const request = load ? load(controller.signal) : requestAPI<T>(path, { signal: controller.signal }, undefined, decode)
     request.then(

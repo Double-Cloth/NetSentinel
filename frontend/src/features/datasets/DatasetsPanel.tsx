@@ -8,13 +8,12 @@ import { useAPI, requestAPI, errorMessage, formatTime, type Page } from '../../s
 import type { Session } from '../../shared/api/session'
 import { QueryState, PageControls } from '../../shared/ui/QueryState'
 import { formats, type Dataset } from './types'
-
-import type { Navigation } from '../../shared/ui/navigation'
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 
 export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Dataset>>(`/datasets?${params}`)
+  const query = useAPI<Page<Dataset>>(`/datasets?${params}`, { retainOnRefresh: true })
   return <>
     <p className="page-description">查看定时采集批次、补录快照、事件和原文。</p>
     {params.has('log_source_id') && <p>当前仅显示选定日志源的采集批次。 <a href="/datasets" onClick={event => onNavigate(event, '/datasets')}>查看全部数据集</a></p>}
@@ -41,7 +40,7 @@ export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & 
               { ...column('操作'),
                 render: (_, dataset) => <a href={`/datasets/${dataset.id}`} onClick={event => onNavigate(event, `/datasets/${dataset.id}`)}>查看详情</a> },
             ]} /></div>}
-        <PageControls page={query.data} onPage={value => { params.set('offset', String(value)); go(`/datasets?${params}`) }} />
+        <PageControls page={query.data} onPage={value => go(pageURL('/datasets', params, value))} />
       </>}
     </section>
     {session.permissions.includes('datasets.import') ? <UploadForm session={session} onImported={query.reload} onNavigate={onNavigate} /> : <p className="muted">当前为只读访问，只有管理员可以补录日志。</p>}
@@ -71,7 +70,7 @@ function UploadForm({ session, onImported, onNavigate }: { session: Session; onI
     setPending(true)
     try { setResult(await requestAPI('/datasets', { method: 'POST', body }, session.csrf_token)); onImported() }
     catch (failure) {
-      const fields: Record<string, string> = { '/source_host': 'upload-host', '/year': 'upload-year', '/timezone': 'upload-timezone', '/input': 'upload-file' }
+      const fields: Record<string, string> = { '/source_host': 'upload-host', '/year': 'upload-year', '/timezone': 'upload-timezone', '/file': 'upload-file', '/input': 'upload-file' }
       const key = failure instanceof ApiError ? failure.details?.[0]?.path : undefined
       const field = fields[key ?? ''] ?? ''
       setInvalid(field); setError(errorMessage(failure))

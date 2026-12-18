@@ -33,7 +33,7 @@ const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 const levels = ['critical', 'high', 'medium', 'low']
 
 export function Overview({ session, search, go, onNavigate }: Navigation & { session: Session; search: string }) {
-  const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''))
+  const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''), { retainOnRefresh: true })
   const summary = query.data
   const params = new URLSearchParams(search)
   const from = datetimeValue(params.get('from_us'))
@@ -84,6 +84,7 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
         <div><dt><Icon name="pulse" size={23} />吞吐（事件/秒）</dt><dd>{summary.events_per_second === null ? '—' : number.format(summary.events_per_second)}</dd></div>
       </dl>}
     </div>
+    {summary && summary.datasets === 0 && <p className="range-note">当前统计范围没有日志输入，请同时核对采集计划和最近成功时间。</p>}
     <div className="overview-pair">
       <RecentAlerts search={search} onNavigate={onNavigate} />
       <RecentSources session={session} onNavigate={onNavigate} />

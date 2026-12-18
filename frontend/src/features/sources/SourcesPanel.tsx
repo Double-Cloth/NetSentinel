@@ -92,9 +92,9 @@ export function RecentSources({ session, onNavigate }: Pick<Navigation, 'onNavig
   </section>
 }
 
-function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<typeof useAPI<Page<Source>>> & Pick<Navigation, 'onNavigate'>) {
+function SourcesTable({ data, error, loading, reload, retryAt, onNavigate }: ReturnType<typeof useAPI<Page<Source>>> & Pick<Navigation, 'onNavigate'>) {
   return <>
-    <QueryState loading={loading && !data} error={error} retry={reload} />
+    <QueryState loading={loading} data={data} error={error} retryAt={retryAt} retry={reload} />
     {data && (data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已配置的日志源。" /> : <div className="table-scroll" role="region" aria-label="日志源状态表" tabIndex={0}>
       <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={data.items}
         columns={[
@@ -164,10 +164,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
     const key = request.current?.signature === signature ? request.current.key : crypto.randomUUID()
     request.current = { signature, key }
     try {
-      const response = await requestAPI<{ attempt_id: string }>(apiPath + '/' + action, {
-        ...jsonRequest('POST', { row_version: source.row_version }),
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-      }, session.csrf_token)
+      const response = await requestAPI<{ attempt_id: string }>(apiPath + '/' + action, jsonRequest('POST', { row_version: source.row_version }, key), session.csrf_token)
       request.current = null
       go(url + '?attempt=' + encodeURIComponent(response.attempt_id))
       window.requestAnimationFrame(() => document.getElementById('attempt-heading')?.focus())
@@ -274,10 +271,7 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
     request.current = { signature, key }
     setPending(true); setError(''); setNotice(''); setInvalid(''); setConflict(false)
     try {
-      const updated = await requestAPI<Source>('/log-sources' + (source ? '/' + source.id : ''), {
-        ...jsonRequest(source ? 'PATCH' : 'POST', payload),
-        headers: { 'Content-Type': 'application/json', ...(!source && { 'Idempotency-Key': key }) },
-      }, session.csrf_token)
+      const updated = await requestAPI<Source>('/log-sources' + (source ? '/' + source.id : ''), jsonRequest(source ? 'PATCH' : 'POST', payload, source ? undefined : key), session.csrf_token)
       request.current = null
       setDirty(false); setVersion(updated.row_version)
       setNotice(updated.health === 'pending' ? '主机已保存。请绑定部署授权条目。' : updated.enabled ? '采集计划已保存，请在采集记录中核对结果。' : '已保存。建议测试连接后启用采集。')

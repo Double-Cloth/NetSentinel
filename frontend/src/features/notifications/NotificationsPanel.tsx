@@ -6,7 +6,7 @@ import { useState, type FormEvent } from 'react'
 import { errorMessage, formatTime, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { PageControls, QueryState } from '../../shared/ui/QueryState'
-import type { Navigation } from '../../shared/ui/navigation'
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { ConfigPanel } from './ConfigPanel'
 import { DeliveryStatus } from './DeliverySummary'
 import { deliveryCommand, deliveryPath, isActive, settingsPath, statusNames, type Config, type Delivery } from './delivery'
@@ -132,10 +132,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
                 : <p>请先确认密钥可用并启用飞书通知，再重投。</p>)}
             </li>
           })}</ul>}
-        <PageControls page={page} onPage={offset => {
-          params.set('offset', String(offset))
-          go(`${settingsPath}?${params}`)
-        }} />
+        <PageControls page={page} onPage={offset => go(pageURL(settingsPath, params, offset))} />
       </>}
     </section>
   </>

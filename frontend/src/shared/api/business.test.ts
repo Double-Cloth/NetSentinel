@@ -105,3 +105,8 @@ it('权限、版本、解析和未实现错误均不能复用旧快照', () => {
   expect(errorMessage(new ApiError('拒绝', 409, 'test', [], 'RAW_INTEGRITY_FAILED'))).toContain('行摘要')
   expect(datetimeValue('253402300799999999')).toBe('9999-12-31T23:59:59')
 })
+
+it('创建和重跑复核任务共享 JSON 请求头，不为普通写入附加幂等键', () => {
+  expect(new Headers(jsonRequest('POST', {}, 'synthetic').headers).get('Idempotency-Key')).toBe('synthetic')
+  expect(new Headers(jsonRequest('PATCH', {}).headers).has('Idempotency-Key')).toBe(false)
+})

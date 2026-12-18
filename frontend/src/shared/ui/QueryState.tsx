@@ -4,16 +4,20 @@ import type { Page } from '../api/business'
 import { Icon } from './Icon'
 
 export function QueryState({ loading, error, retry, data, retryAt }: { retryAt?: number; loading: boolean; data?: unknown; error?: string; retry: () => void }) {
-  const [now, setNow] = useState(Date.now)
+  const [waiting, setWaiting] = useState(false)
   useEffect(() => {
-    if (!retryAt || retryAt <= Date.now()) return
-    setNow(Date.now())
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(2147483647, retryAt - Date.now() + 1))
+    let timer: number | undefined
+    function update() {
+      const remaining = (retryAt ?? 0) - Date.now()
+      setWaiting(remaining > 0)
+      if (remaining > 0) timer = window.setTimeout(update, Math.min(2147483647, remaining))
+    }
+    update()
     return () => window.clearTimeout(timer)
   }, [retryAt])
   if (loading && data === undefined) return <p className="loading" role="status"><Spin size="small" />正在加载…</p>
   if (error) return <Alert className="query-error" type="error" showIcon title={error}
-    action={<Button disabled={!!retryAt && retryAt > now && retryAt > Date.now()} onClick={retry} icon={<Icon name="refresh" size={16} />}>重新加载</Button>} />
+    action={<Button disabled={waiting} onClick={retry} icon={<Icon name="refresh" size={16} />}>重新加载</Button>} />
   if (loading) return <span className="refreshing" aria-label="正在刷新"><Spin size="small" /></span>
   return null
 }

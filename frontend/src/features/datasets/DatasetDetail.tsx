@@ -1,14 +1,14 @@
-import { decodeRuleJSON } from '../analysis/ruleSpec'
 import { Alert, Button, Empty, Input, Table } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { FilterForm, TimeRange } from '../../shared/ui/FilterPanel'
 import { useEffect, useRef, useState } from 'react'
+import { decodeExactJSON } from '../../shared/api/client'
 import { useAPI, requestAPI, errorMessage, formatTime, type Page } from '../../shared/api/business'
 import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { formats, classifications, type Dataset, type LogEvent, type RawLine } from './types'
 import type { Session } from '../../shared/api/session'
-import type { Navigation } from '../../shared/ui/navigation'
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 
 export function DatasetDetail({ id, session, search, onNavigate, go }: Navigation & { session: Session; id: string; search: string }) {
   const confirm = useConfirm()
@@ -35,7 +35,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
   const queryParams = new URLSearchParams(params)
   queryParams.delete('view'); queryParams.delete('line')
   if (!queryParams.has('limit')) queryParams.set('limit', '25')
-  const query = useAPI<Page<LogEvent> | Page<RawLine>>(`/datasets/${encodeURIComponent(id)}/${view}?${queryParams}`, { decode: decodeRuleJSON, enabled: !!dataset.data })
+  const query = useAPI<Page<LogEvent> | Page<RawLine>>(`/datasets/${encodeURIComponent(id)}/${view}?${queryParams}`, { decode: decodeExactJSON, enabled: !!dataset.data })
   function update(next: URLSearchParams) { go(`/datasets/${id}?${next}`) }
   const trigger = useRef<HTMLElement | null>(null)
   function openLine(line: number) {
@@ -114,7 +114,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
               { title: '原文', key: '原文',
                 render: (_, line) => <Button onClick={() => openLine(line.line_no)}>查看第 {line.line_no} 行</Button> },
             ]} />}</div>}
-        <PageControls page={query.data} onPage={value => { const next = new URLSearchParams(params); next.set('offset', String(value)); update(next) }} />
+        <PageControls page={query.data} onPage={value => go(pageURL('/datasets/' + id, params, value))} />
       </>}
     </section>
   </>

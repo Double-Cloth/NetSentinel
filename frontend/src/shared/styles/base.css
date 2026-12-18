@@ -81,6 +81,7 @@ search > .filter-toggle, .narrow-evidence { display: none; }
 .stage-note { background: var(--accent-soft); color: var(--accent); }
 .error-message, .attention { color: var(--danger); }
 p.error-message:not(:empty) { background: var(--danger-soft); margin-block: 14px; }
+.content { position: relative; }
 .refreshing { position: absolute; inset: 4px 6px auto auto; pointer-events: none; }
 .loading { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 [data-tone="success"] { color: var(--success); }

@@ -1,40 +1,39 @@
+import { decodeExactJSON } from '../../shared/api/client'
 import { column } from '../../shared/ui/column'
 import { Button, Empty, Input, Table } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
-import { FilterPanel, TimeRange } from '../../shared/ui/FilterPanel'
+import { FilterForm, TimeRange } from '../../shared/ui/FilterPanel'
 import { Icon } from '../../shared/ui/Icon'
-import type { FormEvent } from 'react'
 import { AlertDelivery } from '../notifications/DeliverySummary'
 import { DispositionPanel } from './DispositionPanel'
 import type { Session } from '../../shared/api/session'
 import { AlertExplanation } from './AlertExplanation'
 import { EvidenceTimeline } from './EvidenceTimeline'
 import { FindingSummary, Severity } from './FindingSummary'
-import { decodeRuleJSON } from './ruleSpec'
-import { useAPI, filterParams, formatTime, type Page } from '../../shared/api/business'
+import { useAPI, formatTime, type Page } from '../../shared/api/business'
 import { PageControls, QueryState } from '../../shared/ui/QueryState'
-import type { Navigation } from '../../shared/ui/navigation'
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { alertStatus, severityNames, type Alert, type AlertSummary, type Evidence } from './types'
+
+function formatGroup(values: unknown[]) {
+  return values.map(value => typeof value === 'string' ? value : JSON.stringify(value)).join(' / ')
+}
 
 export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
   params.delete('view')
   const mine = params.get('assignee_id') === session.user.id
-  function filter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const next = filterParams(event.currentTarget)
-    const button = (event.nativeEvent as SubmitEvent).submitter
-    if (button instanceof HTMLButtonElement && button.value === 'mine') {
-      if (mine) next.delete('assignee_id')
-      else next.set('assignee_id', session.user.id)
-    }
-    go('/alerts' + (next.size ? '?' + next : ''))
-  }
-  const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', decode: decodeRuleJSON })
+  const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', retainOnRefresh: true, decode: decodeExactJSON })
   return <>
     <p className="page-description">查看命中证据、处置历史与飞书通知。没有告警不代表没有风险。</p>
-    <FilterPanel params={params}><form key={search} className="filter-form" method="get" action="/alerts" aria-label="筛选告警" onSubmit={filter}>
+    <FilterForm path="/alerts" params={params} go={go} label="筛选告警"
+      extra={<Button htmlType="submit" type={mine ? 'primary' : 'default'} value="mine" aria-pressed={mine}>只看我负责的</Button>}
+      adjust={(next, action) => {
+        if (action !== 'mine') return
+        if (mine) next.delete('assignee_id')
+        else next.set('assignee_id', session.user.id)
+      }}>
       <input type="hidden" name="dataset_id" value={params.get('dataset_id') ?? ''} />
       <input type="hidden" name="assignee_id" value={params.get('assignee_id') ?? ''} />
       <div className="filter-fields">
@@ -47,10 +46,7 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
         <div className="field"><label htmlFor="alert-task">任务 ID</label><Input id="alert-task" name="task_id" defaultValue={params.get('task_id') ?? ''} /></div>
       </div>
       <TimeRange prefix="alert" params={params} />
-      <Button htmlType="submit" type="primary">筛选告警</Button>
-      <Button htmlType="submit" type={mine ? 'primary' : 'default'} value="mine" aria-pressed={mine}>只看我负责的</Button>
-      <Button htmlType="reset" onClick={() => go('/alerts')}>清除筛选</Button>
-    </form></FilterPanel>
+    </FilterForm>
     <section className="panel" aria-labelledby="alerts-heading"><div className="section-heading"><h2 id="alerts-heading">站内告警</h2><Button loading={query.loading} onClick={query.reload}>刷新告警</Button></div><QueryState {...query} retry={query.reload} />
       {query.data && <>
         <p role="status">{mine ? '我负责的告警' : '符合条件的告警'}共 {query.data.total} 条
@@ -60,7 +56,7 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
           ? <p>当前页为空，请返回第一页。</p>
           : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的告警。请同时核对输入、任务状态及解析诊断。" />
           : <AlertTable alerts={query.data.items} onNavigate={onNavigate} returnTo={'/alerts' + (search ? '?' + search : '')} />}
-        <PageControls page={query.data} onPage={offset => { params.set('offset', String(offset)); go(`/alerts?${params}`) }} />
+        <PageControls page={query.data} onPage={offset => go(pageURL('/alerts', params, offset))} />
       </>}
     </section>
   </>
@@ -82,7 +78,7 @@ function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Aler
         { ...column('状态 / 负责人'), render: (_, alert) => <>
           <strong>{alertStatus[alert.status] ?? alert.status}</strong><br /><span className="muted">{alert.assignee_username || '未认领'}</span>
         </> },
-        { ...column('分组'), render: (_, alert) => alert.finding.group_values.map(value => typeof value === 'string' ? value : JSON.stringify(value)).join(' / ') },
+        { ...column('分组'), render: (_, alert) => formatGroup(alert.finding.group_values) },
         { ...column('触发时间'), render: (_, alert) => formatTime(alert.finding.trigger_time_us) },
         { title: '证据', key: 'evidence', className: 'wide-evidence', render: (_, alert) => evidenceLink(alert) },
       ]} />
@@ -90,12 +86,12 @@ function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Aler
 }
 
 export function AlertDetail({ id, session, search, onNavigate, go }: Navigation & { id: string; session: Session; search: string }) {
-  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeRuleJSON, retainOnRefresh: true })
+  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeExactJSON, retainOnRefresh: true })
   const current = query.data
   const params = new URLSearchParams(search)
   const evidenceParams = new URLSearchParams(params)
   evidenceParams.delete('back')
-  const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`, { decode: decodeRuleJSON, enabled: !!current })
+  const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`, { decode: decodeExactJSON, enabled: !!current })
   const finding = current?.finding
   return <>
     <QueryState {...query} retry={query.reload} />
@@ -110,7 +106,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
           <AlertDelivery id={current.id} onNavigate={onNavigate} />
         </section>}
         <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} retry={evidence.reload} />
-          {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, isTrigger: item.event.event_id === finding?.trigger_event_id, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><PageControls page={evidence.data} onPage={offset => { const next = new URLSearchParams(params); next.set('limit', String(evidence.data!.limit)); next.set('offset', String(offset)); go(`/alerts/${id}?${next}`) }} /></>}
+          {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, isTrigger: item.event.event_id === finding?.trigger_event_id, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><PageControls page={evidence.data} onPage={offset => go(pageURL('/alerts/' + id, params, offset))} /></>}
         </section>
       </div>
       {current && <DispositionPanel alert={current} session={session} loading={query.loading || !!query.error} onRefresh={query.reload} />}
@@ -120,7 +116,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
 
 export function RecentAlerts({ onNavigate, search }: Pick<Navigation, 'onNavigate'> & { search: string }) {
   const path = '/alerts?status=active'
-  const query = useAPI<Page<AlertSummary>>(path + '&limit=3', { view: 'summary', pollWhen: () => true, decode: decodeRuleJSON })
+  const query = useAPI<Page<AlertSummary>>(path + '&limit=3', { view: 'summary', pollWhen: () => true, decode: decodeExactJSON })
   return <section className="panel alerts-preview" aria-labelledby="recent-alerts-heading">
     <div className="section-heading"><h2 id="recent-alerts-heading">待处置告警</h2><a href={path} onClick={event => onNavigate(event, path)}>查看全部<Icon name="arrow" size={16} /></a></div>
     <QueryState {...query} retry={query.reload} />
@@ -134,7 +130,7 @@ export function RecentAlerts({ onNavigate, search }: Pick<Navigation, 'onNavigat
           <div className="alert-meta">
             <div className="alert-line">
               <strong>{rule_id} <small>v{rule_version}</small></strong>
-              <span>{group_values.map(String).join(' / ')}</span>
+              <span>{formatGroup(group_values)}</span>
               <span>{alert.assignee_username || '未认领'}</span>
             </div>
             <span className="timestamp">触发于 {formatTime(trigger_time_us)}</span>

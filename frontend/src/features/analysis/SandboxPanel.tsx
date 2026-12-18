@@ -1,7 +1,7 @@
 import { Alert, Button, Empty, Select } from 'antd'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useRef, useState, type FormEvent } from 'react'
-import { ApiError } from '../../shared/api/client'
+import { ApiError, decodeExactJSON } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { Pagination, PageControls, QueryState } from '../../shared/ui/QueryState'
@@ -9,7 +9,6 @@ import type { Navigation } from '../../shared/ui/navigation'
 import type { Dataset } from '../datasets/types'
 import { FindingSummary } from './FindingSummary'
 import { EvidenceTimeline } from './EvidenceTimeline'
-import { decodeRuleJSON } from './ruleSpec'
 import { taskStatus, type SandboxTask } from './types'
 
 const active = (task: SandboxTask) => task.status === 'queued' || task.status === 'running'
@@ -28,7 +27,7 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
   const [error, setError] = useState('')
   const [id, setID] = useState('')
   const attempt = useRef<{ body: string; key: string } | undefined>(undefined)
-  const result = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: !!id, decode: decodeRuleJSON })
+  const result = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: !!id, decode: decodeExactJSON })
   const busy = pending || result.loading || !!(result.data && active(result.data) && !result.error)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -41,7 +40,7 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
     try {
       const task = await requestAPI<SandboxTask>('/rules/sandbox', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attempt.current.key }, body,
-      }, session.csrf_token, decodeRuleJSON)
+      }, session.csrf_token, decodeExactJSON)
       setID(task.id); attempt.current = undefined
     } catch (failure) {
       const path = failure instanceof ApiError ? failure.details?.[0]?.path : undefined
@@ -80,7 +79,7 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
 
 export function SandboxDetail({ id, session, onNavigate }: { id: string; session: Session } & Pick<Navigation, 'onNavigate'>) {
   const allowed = session.permissions.includes('rules.sandbox')
-  const query = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: allowed, decode: decodeRuleJSON })
+  const query = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: allowed, decode: decodeExactJSON })
   return <>
     {!allowed ? <p>当前角色不能查看沙箱结果。</p> : <section className="panel" aria-labelledby="sandbox-detail-heading">
       <h2 id="sandbox-detail-heading">规则沙箱结果</h2><QueryState {...query} retry={query.reload} />

@@ -1,3 +1,4 @@
+import { decodeExactJSON } from '../../shared/api/client'
 import { FilterForm } from '../../shared/ui/FilterPanel'
 import { column } from '../../shared/ui/column'
 import { Button, Empty, Input, Progress, Table } from 'antd'
@@ -8,9 +9,8 @@ import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } 
 import type { Session } from '../../shared/api/session'
 import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import type { Dataset } from '../datasets/types'
-import type { Navigation } from '../../shared/ui/navigation'
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { isActive, phases, taskStatus, type Task } from './types'
-import { decodeRuleJSON } from './ruleSpec'
 import { CreateTask } from './CreateTask'
 
 function taskOrigin(task: Task) {
@@ -34,7 +34,7 @@ const pollTasks = (page: Page<Task>) => page.items.some(isActive)
 export function TasksPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeRuleJSON })
+  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeExactJSON })
   return <>
     <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
     <FilterForm path="/tasks" params={params} go={go} label="筛选任务">
@@ -80,21 +80,24 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
                 render: (_, task) => formatTime(task.created_at_us) },
             ]} />
         </div>
-      )}<PageControls page={query.data} onPage={offset => { params.set('offset', String(offset)); go(`/tasks?${params}`) }} /></>}
+      )}<PageControls page={query.data} onPage={offset => go(pageURL('/tasks', params, offset))} /></>}
     </section>
     {session.permissions.includes('tasks.create') ? <CreateTask key={params.get('dataset_id') ?? ''} session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
   </>
 }
 
 export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: string; session: Session }) {
-  const query = useAPI<Task>(`/tasks/${id}`, { pollWhen: isActive, decode: decodeRuleJSON })
+  const query = useAPI<Task>(`/tasks/${id}`, { pollWhen: isActive, decode: decodeExactJSON })
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [key] = useState(() => crypto.randomUUID())
   async function rerun() {
-    if (pending) return; setPending(true); setError('')
-    try { const options = jsonRequest('POST', {}); options.headers = { ...options.headers, 'Idempotency-Key': key }; const task = await requestAPI<Task>(`/tasks/${id}/rerun`, options, session.csrf_token); go(`/tasks/${task.id}`) }
-    catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
+    if (pending) return
+    setPending(true); setError('')
+    try {
+      const task = await requestAPI<Task>('/tasks/' + id + '/rerun', jsonRequest('POST', {}, key), session.csrf_token)
+      go('/tasks/' + task.id)
+    } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
   const task = query.data
   const snapshots = task?.snapshot.rules ?? (task?.snapshot.rule ? [task.snapshot.rule] : [])
@@ -110,7 +113,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
       <p>日志时段（UTC）　{eventRange(task)}</p>
       <p className="muted">任务创建时间　{formatTime(task.created_at_us)}</p>
       <p className="muted">任务 ID　<code>{task.id}</code></p>
-      <p role="status">{taskStatus[task.status]} · {phases[task.phase] ?? task.phase} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
+      <p role="status">{taskStatus[task.status] ?? task.status}{isActive(task) && ' · ' + (phases[task.phase] ?? task.phase)} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
       {isActive(task) && task.total_events > 0 && <Progress aria-label="读取进度" percent={Math.floor(task.processed_events * 100 / task.total_events)} />}
       <p>规则快照：{snapshots.map(snapshot => snapshot.spec.rule_id + ' v' + snapshot.version).join('、')}</p>
       <QueryState {...sourceInput} retry={sourceInput.reload} />

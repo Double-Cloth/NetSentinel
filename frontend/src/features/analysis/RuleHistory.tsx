@@ -1,8 +1,9 @@
+import { decodeExactJSON } from '../../shared/api/client'
 import { Button, Input, Table } from 'antd'
 import { formatTime, useAPI, type Page } from '../../shared/api/business'
 import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { pageURL, withSearch, type Navigation } from '../../shared/ui/navigation'
-import { decodeRuleJSON, ruleDifferences } from './ruleSpec'
+import { ruleDifferences } from './ruleSpec'
 import type { PublishedRule } from './types'
 
 type HistoryProps = { id: string; version: string; search: string } & Navigation
@@ -11,10 +12,10 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
   const params = new URLSearchParams(search)
   const offset = Number(params.get('offset') ?? 0)
   const path = '/rules/' + id + '/versions'
-  const current = useAPI<PublishedRule>(path + '/' + version, { decode: decodeRuleJSON })
+  const current = useAPI<PublishedRule>(path + '/' + version, { decode: decodeExactJSON })
   const history = useAPI<Page<PublishedRule>>(path + '?offset=' + offset)
   const compare = params.get('compare') ?? (Number(version) > 1 ? String(Number(version) - 1) : '')
-  const previous = useAPI<PublishedRule>(path + '/' + encodeURIComponent(compare), { enabled: !!compare && compare !== version, decode: decodeRuleJSON })
+  const previous = useAPI<PublishedRule>(path + '/' + encodeURIComponent(compare), { enabled: !!compare && compare !== version, decode: decodeExactJSON })
   const changes = previous.data && current.data && ruleDifferences(previous.data.snapshot.spec, current.data.snapshot.spec)
   return <>
     <section className="panel" aria-labelledby="version-heading">

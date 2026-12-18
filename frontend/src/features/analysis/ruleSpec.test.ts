@@ -1,5 +1,6 @@
+import { decodeExactJSON } from '../../shared/api/client'
 import { describe, expect, it } from 'vitest'
-import { decodeRuleJSON, draftTemplate, ruleDifferences } from './ruleSpec'
+import { draftTemplate, ruleDifferences } from './ruleSpec'
 
 describe('规则版本对比', () => {
   it('显示分组、谓词、窗口、阈值、严重性的独立变化', () => {
@@ -20,8 +21,8 @@ describe('规则版本对比', () => {
   })
   it('版本重载和差异保留 int64 谓词边界的每一位', () => {
     const base = draftTemplate('count')
-    const previous = decodeRuleJSON('{"field":"http.bytes_sent","op":"in","value":[-9223372036854775808,9223372036854775806]}')
-    const current = decodeRuleJSON('{"field":"http.bytes_sent","op":"in","value":[-9223372036854775808,9223372036854775807]}')
+    const previous = decodeExactJSON('{"field":"http.bytes_sent","op":"in","value":[-9223372036854775808,9223372036854775806]}')
+    const current = decodeExactJSON('{"field":"http.bytes_sent","op":"in","value":[-9223372036854775808,9223372036854775807]}')
     expect(JSON.stringify(previous)).toContain('-9223372036854775808,9223372036854775806')
     const diff = ruleDifferences({ ...base, where: previous }, { ...base, where: current })
     expect(diff).toHaveLength(1)

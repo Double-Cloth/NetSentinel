@@ -36,19 +36,29 @@ export function FilterPanel({ params, children }: { params: URLSearchParams; chi
 
 type FilterFormProps = Pick<Navigation, 'go'> & {
   path: string; params: URLSearchParams; label: string; children: ReactNode; view?: string; button?: string
+  extra?: ReactNode
+  adjust?: (params: URLSearchParams, action: string) => void
 }
 
-export function FilterForm({ path, params, label, children, view, button, go }: FilterFormProps) {
+export function FilterForm({ path, params, label, children, view, button, extra, adjust, go }: FilterFormProps) {
+  const [reset, setReset] = useState(0)
   function apply(next: URLSearchParams) {
     if (view) next.set('view', view)
     go(withSearch(path, next))
   }
   return <FilterPanel params={params}>
-    <form key={params.toString()} className="filter-form" method="get" action={path} aria-label={label}
-      onSubmit={event => { event.preventDefault(); apply(filterParams(event.currentTarget)) }}>
+    <form key={params.toString() + ':' + reset} className="filter-form" method="get" action={path} aria-label={label}
+      onSubmit={event => {
+        event.preventDefault()
+        const next = filterParams(event.currentTarget)
+        const trigger = (event.nativeEvent as SubmitEvent).submitter
+        adjust?.(next, trigger instanceof HTMLButtonElement ? trigger.value : '')
+        apply(next)
+      }}>
       {children}
       <Button htmlType="submit" type="primary">{button ?? label}</Button>
-      <Button htmlType="reset" onClick={() => apply(new URLSearchParams())}>清除筛选</Button>
+      {extra}
+      <Button htmlType="reset" onClick={() => { setReset(value => value + 1); apply(new URLSearchParams()) }}>清除筛选</Button>
     </form>
   </FilterPanel>
 }

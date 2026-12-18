@@ -2,12 +2,12 @@ import { Alert, Button, Input, Select } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { SandboxPanel } from './SandboxPanel'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ApiError } from '../../shared/api/client'
+import { ApiError, decodeExactJSON } from '../../shared/api/client'
 import { errorMessage, jsonRequest, requestAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { QueryState } from '../../shared/ui/QueryState'
 import type { Navigation } from '../../shared/ui/navigation'
-import { decodeRuleJSON, draftTemplate } from './ruleSpec'
+import { draftTemplate } from './ruleSpec'
 import { ruleKinds, type Draft, type PublishedRule, type RuleKind } from './types'
 
 type EditorProps = { session: Session; id?: string } & Navigation
@@ -17,12 +17,12 @@ type EditableDraft = Draft & { published?: PublishedRule }
 async function loadDraft(id: string, signal?: AbortSignal): Promise<EditableDraft> {
   // drafts 是旧版草稿列表路径，同时也是允许使用的规则 ID。
   if (id === 'drafts') {
-    const draft = await requestAPI<Draft>('/rules/drafts/draft', { signal }, undefined, decodeRuleJSON)
+    const draft = await requestAPI<Draft>('/rules/drafts/draft', { signal }, undefined, decodeExactJSON)
     if (!draft.row_version) return draft
-    const history = await requestAPI<Page<PublishedRule>>('/rules/drafts/versions?limit=1', { signal }, undefined, decodeRuleJSON)
+    const history = await requestAPI<Page<PublishedRule>>('/rules/drafts/versions?limit=1', { signal }, undefined, decodeExactJSON)
     return { ...draft, published: history.items[0] }
   }
-  const detail = await requestAPI<(PublishedRule & { draft?: Draft }) | { draft: Draft }>('/rules/' + id, { signal }, undefined, decodeRuleJSON)
+  const detail = await requestAPI<(PublishedRule & { draft?: Draft }) | { draft: Draft }>('/rules/' + id, { signal }, undefined, decodeExactJSON)
   if ('snapshot' in detail) {
     const draft = detail.draft ?? { rule_id: id, row_version: detail.row_version, draft_revision: 0, spec: detail.snapshot.spec }
     return { ...draft, published: detail }
@@ -39,7 +39,7 @@ export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
     if (!id || !allowed) return
     const controller = new AbortController()
     void (session.permissions.includes('rules.draft') ? loadDraft(id, controller.signal) :
-      requestAPI<Page<PublishedRule>>('/rules/' + id + '/versions?limit=1', { signal: controller.signal }, undefined, decodeRuleJSON).then(page => {
+      requestAPI<Page<PublishedRule>>('/rules/' + id + '/versions?limit=1', { signal: controller.signal }, undefined, decodeExactJSON).then(page => {
         const rule = page.items[0]
         if (!rule) throw new ApiError('规则没有已发布版本。', 404)
         return { rule_id: id, draft_revision: 0, row_version: rule.row_version, spec: rule.snapshot.spec } as EditableDraft
@@ -90,7 +90,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
         if (!canPublish || !saved?.draft_revision || dirty || conflictID || publishedRevision) return
         if (!await confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？', '发布修订', false)) return
         const result = await requestAPI<PublishedRule>('/rules/' + id + '/publish',
-          jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeRuleJSON)
+          jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeExactJSON)
         setSaved({ ...saved, row_version: result.row_version }); setPublished(result)
         setMessage(id + ' 的修订 ' + saved.draft_revision + ' 已发布为 v' + result.snapshot.version + '。')
         return
@@ -110,7 +110,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       const result = await requestAPI<Draft>('/rules/' + id + '/draft', {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: '{"draft_revision":' + revision + ',"spec":' + raw + '}',
-      }, session.csrf_token, decodeRuleJSON)
+      }, session.csrf_token, decodeExactJSON)
       if (!initial) { go('/rules/' + id + '/edit'); return }
       setSaved(result); setRaw(prettyJSON(result.spec)); setConflictID('')
       setMessage(id + ' 草稿修订 ' + result.draft_revision + ' 已保存。')

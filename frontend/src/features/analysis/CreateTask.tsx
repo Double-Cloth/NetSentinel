@@ -1,19 +1,26 @@
+import { decodeExactJSON } from '../../shared/api/client'
 import { Alert, AutoComplete, Button, Empty, Radio, Select, Table } from 'antd'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { column } from '../../shared/ui/column'
 import type { Dataset } from '../datasets/types'
 import type { Navigation } from '../../shared/ui/navigation'
-import { decodeRuleJSON } from './ruleSpec'
 import { buildTaskRequest, type RuleSelection, type RuleSelectionMode } from './taskRequest'
 import type { PublishedRule, Task } from './types'
 
 export function CreateTask({ session, datasetID, go }: { session: Session; datasetID: string; go: Navigation['go'] }) {
   const datasets = useAPI<Page<Dataset>>('/datasets?limit=100')
   const [value, setValue] = useState(datasetID)
-  const input = useAPI<Dataset>('/datasets/' + encodeURIComponent(value.trim()), { enabled: !!value.trim() })
+  const [lookup, setLookup] = useState(datasetID.trim())
+  const selected = value.trim()
+  useEffect(() => {
+    if (selected === lookup) return
+    const timer = window.setTimeout(() => setLookup(selected), 250)
+    return () => window.clearTimeout(timer)
+  }, [selected, lookup])
+  const input = useAPI<Dataset>('/datasets/' + encodeURIComponent(lookup), { enabled: !!lookup && selected === lookup })
   const [mode, setMode] = useState<RuleSelectionMode>('default')
   const [selection, setSelection] = useState<RuleSelection[]>([])
   const [pending, setPending] = useState(false)
@@ -39,9 +46,7 @@ export function CreateTask({ session, datasetID, go }: { session: Session; datas
     if (key.current?.body !== body) key.current = { body, key: crypto.randomUUID() }
     setPending(true); setError('')
     try {
-      const options = jsonRequest('POST', payload)
-      options.headers = { ...options.headers, 'Idempotency-Key': key.current!.key }
-      const task = await requestAPI<Task>('/tasks', options, session.csrf_token)
+      const task = await requestAPI<Task>('/tasks', jsonRequest('POST', payload, key.current.key), session.csrf_token)
       key.current = null; go(`/tasks/${task.id}`)
     } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
@@ -49,7 +54,7 @@ export function CreateTask({ session, datasetID, go }: { session: Session; datas
   return <section className="panel" aria-labelledby="create-task-heading">
     <h2 id="create-task-heading" tabIndex={-1}>手动复核</h2>
     <p>选择就绪数据集，使用当前启用规则，或指定已发布的历史版本。创建后规则快照固定。</p>
-    <form className="business-form" method="post" aria-labelledby="create-task-heading" onSubmit={submit}>
+    <form data-unsaved={!!selection.length} className="business-form" method="post" aria-labelledby="create-task-heading" onSubmit={submit}>
       <div className="field">
         <label htmlFor="analysis-dataset">待分析数据集 ID（必填）</label>
         <AutoComplete id="analysis-dataset" value={value} onChange={changeDataset} disabled={pending}
@@ -90,7 +95,7 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
   const [offset, setOffset] = useState(0)
   const [version, setVersion] = useState<number>()
   const versions = useAPI<Page<PublishedRule>>('/rules/' + encodeURIComponent(ruleID) + '/versions?limit=25&offset=' + offset,
-    { enabled: !!ruleID, decode: decodeRuleJSON })
+    { enabled: !!ruleID, decode: decodeExactJSON })
   const compatible = versions.data?.items.filter(entry => entry.source === source) ?? []
   const chosen = compatible.find(entry => entry.snapshot.version === version)
   const replacing = selection.some(entry => entry.rule_id === ruleID)
