@@ -255,6 +255,8 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 
 ## 文档导航
 
+手动复核现可使用默认启用规则，或选择已发布的历史版本并组合多条规则，操作与验证见[手动复核规则版本选择](Documentation/Implementation/WP-08_手动复核规则版本选择.md)。
+
 [完整文档目录](Documentation/README.md) · [个人反思](Documentation/Reflections/README.md) · [团队迭代回顾](Documentation/Iterations/)
 
 | 主题 | 入口 |

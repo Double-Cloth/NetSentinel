@@ -1,8 +1,8 @@
 import { column } from '../../shared/ui/column'
-import { Alert, AutoComplete, Button, Empty, Input, Progress, Table } from 'antd'
+import { Button, Empty, Input, Progress, Table } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
-import { useRef, useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { errorMessage, filterParams, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
@@ -10,6 +10,7 @@ import type { Dataset } from '../datasets/types'
 import type { DatasetNavigation } from '../datasets/DatasetsPanel'
 import { isActive, phases, taskStatus, type Task } from './types'
 import { decodeRuleJSON } from './ruleSpec'
+import { CreateTask } from './CreateTask'
 
 function taskOrigin(task: Task) {
   return task.origin === 'automatic' ? '自动分析' : task.origin === 'rerun' ? '原快照重跑' : '手动复核'
@@ -90,43 +91,6 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
     </section>
     {session.permissions.includes('tasks.create') ? <CreateTask key={params.get('dataset_id') ?? ''} session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
   </>
-}
-
-function CreateTask({ session, datasetID, go }: { session: Session; datasetID: string; go: DatasetNavigation['go'] }) {
-  const datasets = useAPI<Page<Dataset>>('/datasets?limit=100')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState('')
-  const key = useRef<{ value: string; key: string } | null>(null)
-  const [value, setValue] = useState(datasetID)
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (pending) return
-    if (!value) return
-    if (key.current?.value !== value) key.current = { value, key: crypto.randomUUID() }
-    setPending(true); setError('')
-    try {
-      const options = jsonRequest('POST', { dataset_id: value })
-      options.headers = { ...options.headers, 'Idempotency-Key': key.current!.key }
-      const task = await requestAPI<Task>('/tasks', options, session.csrf_token)
-      key.current = null; go(`/tasks/${task.id}`)
-    } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
-  }
-  return <section className="panel" aria-labelledby="create-task-heading"><h2 id="create-task-heading" tabIndex={-1}>手动复核</h2><p>选择就绪数据集，使用当前启用且来源匹配的最新发布版本分析该批次。</p>
-    <form className="business-form" method="post" aria-labelledby="create-task-heading" onSubmit={submit}>
-      <div className="field">
-        <label htmlFor="analysis-dataset">待分析数据集 ID（必填）</label>
-        <AutoComplete id="analysis-dataset" value={value} onChange={setValue} disabled={pending}
-          placeholder="输入数据集 ID，或选择就绪数据集"
-          showSearch={{ filterOption: (text, option) => String(option?.label).toLowerCase().includes(text.toLowerCase()) }}
-          options={datasets.data?.items.filter(dataset => dataset.status === 'ready').map(dataset => ({
-            value: dataset.id, label: dataset.source_host + ' · ' + formatTime(dataset.created_at_us) + ' · ' + dataset.id,
-          }))} />
-      </div>
-      <QueryState {...datasets} retry={datasets.reload} />
-      <Button htmlType="submit" type="primary" loading={pending} disabled={!value}>{pending ? '正在排队…' : '创建复核任务'}</Button>
-      {error && <Alert type="error" showIcon title={error} />}
-    </form>
-
-  </section>
 }
 
 export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & { id: string; session: Session }) {
