@@ -1,6 +1,7 @@
-import { Empty, Input, Table } from 'antd'
+import { ResourceTable } from '../../shared/ui/ResourceTable'
+import { Empty } from 'antd'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
-import { FilterForm, TimeRange } from '../../shared/ui/FilterPanel'
+import { FilterForm } from '../../shared/ui/FilterPanel'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { useAPI, formatTime, type Page } from '../../shared/api/business'
 import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
@@ -16,19 +17,13 @@ export function AuditPanel({ search, go }: { search: string } & Pick<Navigation,
       <div className="section-heading"><h2 id="audit-heading">审计记录</h2>
         <RefreshButton loading={query.loading} onClick={query.reload}>刷新审计</RefreshButton>
       </div>
-      <FilterForm path="/audit" params={params} go={go} label="筛选审计">
-        <div className="filter-fields">
-          <div className="field"><label htmlFor="audit-actor">操作者 ID</label><Input id="audit-actor" name="actor_id" defaultValue={params.get('actor_id') ?? ''} /></div>
-          <div className="field"><label htmlFor="audit-action">动作</label><Input id="audit-action" name="action" defaultValue={params.get('action') ?? ''} placeholder="例如 users.create" /></div>
-          <div className="field"><label htmlFor="audit-object">对象 ID</label><Input id="audit-object" name="object_id" defaultValue={params.get('object_id') ?? ''} /></div>
-          <div className="field"><label htmlFor="audit-object-type">对象类型</label><Input id="audit-object-type" name="object_type" defaultValue={params.get('object_type') ?? ''} /></div>
-        </div>
-        <TimeRange prefix="audit" params={params} />
-      </FilterForm>
+      <FilterForm path="/audit" params={params} go={go} label="筛选审计" time fields={[
+        { name: 'actor_id', label: '操作者 ID' }, { name: 'action', label: '动作', placeholder: '例如 users.create' },
+        { name: 'object_id', label: '对象 ID' }, { name: 'object_type', label: '对象类型' },
+      ]} />
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
-        {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的审计记录。" /> : <div className="table-scroll" role="region" aria-label="审计记录表" tabIndex={0}>
-          <Table className="data-table" pagination={false} rowKey="id" dataSource={query.data.items}
+        {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的审计记录。" /> : <ResourceTable key={search} label="审计记录表" responsive={false} items={query.data.items} identify={entry => entry.id}
             columns={[
               { title: '时间', key: '时间',
                 render: (_, entry) => formatTime(entry.created_at_us) },
@@ -38,7 +33,7 @@ export function AuditPanel({ search, go }: { search: string } & Pick<Navigation,
                 render: (_, entry) => <>{entry.object_type}<br /><code>{entry.object_id}</code></> },
               { title: '结果与变更', key: '结果与变更',
                 render: (_, entry) => <><span className="state" data-tone={entry.result === 'success' ? 'success' : 'danger'}>{entry.result === 'success' ? '成功' : entry.result === 'denied' ? '拒绝' : '失败'}</span><JSONDetails title="变更与请求标识" value={entry.change}><code>{entry.request_id}</code></JSONDetails></> },
-            ]} /></div>}
+            ]} />}
         <PageControls page={query.data} onPage={value => go(pageURL('/audit', params, value))} />
       </>}
     </section>

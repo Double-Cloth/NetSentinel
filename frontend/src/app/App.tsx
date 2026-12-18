@@ -2,6 +2,7 @@ import { lazy, Suspense, useRef } from 'react'
 import { Alert, Avatar, Button, Menu } from 'antd'
 import { useMedia } from './DesignProvider'
 import { useNavigation } from './useNavigation'
+import { CreateButton } from '../shared/ui/QueryState'
 import { Brand, Icon } from '../shared/ui/Icon'
 import { modules, settingsLinks } from './modules'
 import type { Session } from '../shared/api/session'
@@ -129,14 +130,14 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
           </a>}
           {(path !== '/' || !route.valid) && <div className="page-heading">
             <h1 id="page-heading" tabIndex={-1}>{title}</h1>
-            {route.valid && shortcut && <Button type="primary" onClick={() => {
+            {route.valid && shortcut && <CreateButton icon={<Icon name={path === '/datasets' ? 'upload' : 'task'} />} onClick={() => {
               const heading = document.getElementById(shortcut[0])
               heading?.focus({ preventScroll: true })
               heading?.scrollIntoView({ block: 'start' })
-            }}><Icon name={path === '/datasets' ? 'upload' : 'task'} />{shortcut[1]}</Button>}
-            {route.valid && path === '/rules' && can('rules.validate') && <Button type="primary" href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
-              <Icon name="plus" />{can('rules.draft') ? '新建草稿' : '校验并试跑'}
-            </Button>}
+            }}>{shortcut[1]}</CreateButton>}
+            {route.valid && path === '/rules' && can('rules.validate') && <CreateButton href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
+              {can('rules.draft') ? '新建草稿' : '校验并试跑'}
+            </CreateButton>}
           </div>}
           {page?.path === '/settings' && <nav className="view-links settings-nav" aria-label="设置分类">
             {settingsLinks.filter(item => item.path !== '/settings/logs' || canPurge).map(item => <a key={item.path} href={item.path} aria-label={item.label}

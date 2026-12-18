@@ -30,9 +30,12 @@ export interface RuleSpec {
   distinct_field?: string
   stages?: { stage_id: string; where: unknown; min_count: number }[]
 }
-export interface DraftSummary { rule_id: string; draft_revision: number }
-export interface Draft extends DraftSummary { spec: RuleSpec; row_version: number }
+export interface DraftSummary { rule_id: string; draft_revision: number; updated_at_us: number }
+export interface Draft extends Omit<DraftSummary, 'updated_at_us'> { spec: RuleSpec; row_version: number }
 export interface Task {
+  display_name?: string
+  row_version?: number
+  deleted?: boolean
   source_host: string
   first_event_us: number
   last_event_us: number

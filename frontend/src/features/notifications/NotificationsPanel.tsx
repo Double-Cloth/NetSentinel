@@ -1,7 +1,8 @@
+import { ResourceTable } from '../../shared/ui/ResourceTable'
+import { column } from '../../shared/ui/column'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { FilterForm } from '../../shared/ui/FilterPanel'
-import { Alert, Button, Empty, Input, Select } from 'antd'
-import { FilterSelect } from '../../shared/ui/FilterSelect'
+import { Alert, Button, Empty, Select } from 'antd'
 import { useState, type FormEvent } from 'react'
 import { errorMessage, formatTime, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -104,34 +105,28 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
         <h2 id="deliveries-heading">投递记录</h2>
         <RefreshButton loading={query.loading} onClick={refresh}>刷新记录</RefreshButton>
       </div>
-      <FilterForm path={settingsPath} params={params} go={go} label="筛选投递记录" button="筛选记录">
-        <div className="field">
-          <label htmlFor="delivery-status">投递状态</label>
-          <FilterSelect id="delivery-status" name="status" defaultValue={params.get('status') ?? ''}
-            options={[{ value: '', label: '全部状态' }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
-        </div>
-        <div className="field">
-          <label htmlFor="delivery-alert">告警 ID</label>
-          <Input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
-        </div>
-      </FilterForm>
+      <FilterForm path={settingsPath} params={params} go={go} label="筛选投递记录" button="筛选记录" fields={[
+        { name: 'status', label: '投递状态', options: statusNames }, { name: 'alert_id', label: '告警 ID' },
+      ]} />
       <QueryState {...query} retry={query.reload} />
       {page && <>
         {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的投递记录。请核对筛选条件及通知启用时间。</>} />
-          : <ul className="delivery-list">{page.items.map(item => {
-            const target = `/alerts/${item.alert_id}?back=${encodeURIComponent(settingsPath + (search ? '?' + search : ''))}`
-            return <li key={item.id}>
-              <div className="overview-row">
-                {item.alert_id ? <a href={target} onClick={event => onNavigate(event, target)}>告警 {item.alert_id}</a> : <strong>测试消息</strong>}
-                <DeliveryStatus item={item} />
-              </div>
-              <div className="muted">投递 {item.id} · 配置 v{item.config_revision} · 本轮 {item.cycle_attempts} 次 · 更新于 {formatTime(item.updated_at_us)}</div>
-              <History item={item} />
-              {manager && item.status === 'dead' && (config.data?.key_available && config.data.enabled
-                ? <Retry key={item.row_version} item={item} csrf={session.csrf_token} onQueued={queued} />
-                : <p>请先确认密钥可用并启用飞书通知，再重投。</p>)}
-            </li>
-          })}</ul>}
+          : <ResourceTable key={search} label="投递记录" items={page.items} identify={item => item.id}
+              columns={[
+                { ...column('消息'), rowScope: 'row', render: (_, item) => {
+                  const target = `/alerts/` + item.alert_id + '?back=' + encodeURIComponent(settingsPath + (search ? '?' + search : ''))
+                  return item.alert_id ? <a href={target} onClick={event => onNavigate(event, target)}>告警 {item.alert_id}</a> : '测试消息'
+                } },
+                { ...column('投递状态'), render: (_, item) => <DeliveryStatus item={item} /> },
+                { ...column('投递 / 配置'), render: (_, item) => <>{item.id}<br />配置 v{item.config_revision} · 本轮 {item.cycle_attempts} 次</> },
+                { ...column('更新时间'), render: (_, item) => formatTime(item.updated_at_us) },
+              ]}
+              actions={item => <>
+                <History item={item} />
+                {manager && item.status === 'dead' && (config.data?.key_available && config.data.enabled
+                  ? <Retry key={item.row_version} item={item} csrf={session.csrf_token} onQueued={queued} />
+                  : <p>请先确认密钥可用并启用飞书通知，再重投。</p>)}
+              </>} />}
         <PageControls page={page} onPage={offset => go(pageURL(settingsPath, params, offset))} />
       </>}
     </section>

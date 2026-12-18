@@ -1,0 +1,175 @@
+import { Alert, App, Button, Checkbox, Input, Modal, Table, type TableColumnsType } from 'antd'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ApiError } from '../api/client'
+import { errorMessage, jsonRequest, requestAPI } from '../api/business'
+import { column } from './column'
+import { useConfirm } from './useConfirm'
+
+export interface RowCommand<T> {
+  label: string
+  impact: string
+  danger?: boolean
+  removes?: boolean
+  group?: string
+  available?: (item: T) => boolean
+  run: (item: T, key: string) => Promise<unknown>
+}
+
+interface Props<T extends object> {
+  label: string
+  items: T[]
+  columns: TableColumnsType<T>
+  identify: (item: T) => string
+  describe?: (item: T) => string
+  actions?: (item: T) => ReactNode
+  commands?: RowCommand<T>[]
+  disabled?: boolean
+  responsive?: boolean
+  reload?: () => void
+  onPageEmptied?: () => void
+}
+
+// 选择仅属于当前页，调用方以查询字符串为 key。轮询换页时不把选择转给新行。
+export function ResourceTable<T extends object>({ label, items, identify, describe = identify, columns, actions,
+  commands = [], disabled, responsive = true, reload, onPageEmptied }: Props<T>) {
+  const [selection, setSelection] = useState<string[]>([])
+  const [pending, setPending] = useState('')
+  const [failures, setFailures] = useState<string[]>([])
+  const keys = useRef(new Map<string, string>())
+  const confirm = useConfirm()
+  const { message } = App.useApp()
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const ids = new Set(selection)
+  const selected = items.filter(item => ids.has(identify(item)))
+  const all = selected.length === items.length && items.length > 0
+  const busy = !!pending || disabled
+
+  async function execute(command: RowCommand<T>, rows: T[]) {
+    if (busy || !rows.length) return
+    const names = rows.slice(0, 3).map(describe).join('、')
+    const subject = rows.length === 1 ? names : names + (rows.length > 3 ? '…' : '') + '（共 ' + rows.length + ' 项）'
+    if (!await confirm('确定' + command.label + '「' + subject + '」吗？' + command.impact, command.label, !!command.danger)) return
+    if (!mounted.current) return
+    setPending(command.label)
+    setFailures([])
+    const errors: string[] = []
+    const completed = new Set<string>()
+    // 串行提交，复用结果未知的幂等键。会话失效或页面离开后不再发起后续写入。
+    for (const item of rows) {
+      if (!mounted.current) break
+      const id = identify(item)
+      const signature = JSON.stringify([command.label, id, 'row_version' in item ? item.row_version : null])
+      const key = keys.current.get(signature) ?? crypto.randomUUID()
+      keys.current.set(signature, key)
+      try {
+        await command.run(item, key)
+        keys.current.delete(signature)
+        completed.add(id)
+      } catch (error) {
+        errors.push(describe(item) + ' · ' + errorMessage(error))
+        if (error instanceof ApiError && [0, 401, 403, 429].includes(error.status)) break
+      }
+    }
+    if (!mounted.current) return
+    setPending('')
+    setSelection(current => current.filter(id => !completed.has(id)))
+    const summary = command.label + '成功 ' + completed.size + ' 项'
+    if (errors.length) {
+      const skipped = rows.length - completed.size - errors.length
+      setFailures([summary + '，失败 ' + errors.length + ' 项，未执行 ' + skipped + ' 项。', ...errors])
+    } else if (completed.size) void message.success(summary)
+    if (command.removes && completed.size === items.length && onPageEmptied) onPageEmptied()
+    else reload?.()
+  }
+
+  function buttons(rows: T[], batch: boolean) {
+    return commands.map(command => {
+      const eligible = rows.filter(item => !command.available || command.available(item))
+      if (!eligible.length) return null
+      const text = batch ? '批量' + command.label + '（' + eligible.length + '）' : command.label
+      const button = <Button key={command.label} type={batch ? 'default' : 'link'} danger={command.danger}
+        aria-label={batch ? text : text + ' ' + describe(rows[0])} disabled={busy}
+        onClick={() => void execute(command, eligible)}>{text}</Button>
+      return command.group ? <details className="dataset-management" key={command.label}>
+        <summary>{command.group}</summary>{button}
+      </details> : button
+    })
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(selected.map(identify).join('\n'))
+      void message.success('已复制 ' + selected.length + ' 个标识')
+    } catch { void message.error('复制失败，请检查浏览器剪贴板权限。') }
+  }
+
+  const selectionColumn = {
+    ...column('选择'), width: 60,
+    render: (_: unknown, item: T) => {
+      const id = identify(item)
+      return <Checkbox aria-label={'选择 ' + describe(item)} checked={ids.has(id)} disabled={!!pending}
+        onChange={event => setSelection(event.target.checked ? [...selected.map(identify), id] : selection.filter(value => value !== id))} />
+    },
+  }
+  const actionColumn = {
+    ...column('操作'),
+    render: (_: unknown, item: T) => <div className="row-actions" role="group" aria-label={describe(item) + ' 操作'} inert={!!pending}>
+      {actions?.(item)}{buttons([item], false)}
+    </div>,
+  }
+  return <>
+    <div className="selection-bar actions" role="group" aria-label={label + '批量操作'}>
+      <Checkbox indeterminate={!all && !!selected.length} checked={all} disabled={!!pending}
+        onChange={() => setSelection(all ? [] : items.map(identify))}>全选本页</Checkbox>
+      <span className="muted" role="status">{pending ? '正在' + pending + '…' : '已选 ' + selected.length + ' 项'}</span>
+      {!!selected.length && <>
+        <Button type="text" disabled={!!pending} onClick={() => setSelection([])}>取消选择</Button>
+        <Button onClick={copy}>复制标识</Button>
+        {buttons(selected, true)}
+      </>}
+    </div>
+    {!!failures.length && <Alert type="error" showIcon closable onClose={() => setFailures([])} title={failures[0]}
+      description={<ul>{failures.slice(1).map((error, index) => <li key={index}>{error}</li>)}</ul>} />}
+    <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
+      <Table<T> className={'data-table' + (responsive ? ' responsive-table' : '')} pagination={false}
+        rowKey={identify} dataSource={items} rowClassName={item => ids.has(identify(item)) ? 'ant-table-row-selected' : ''}
+        columns={[selectionColumn, ...columns, ...((actions || commands.length) ? [actionColumn] : [])]} />
+    </div>
+  </>
+}
+
+export function EditName({ path, item, csrf, reload }: {
+  path: string; item: { id: string; display_name?: string; row_version?: number }; csrf: string; reload: () => void
+}) {
+  const [draft, setDraft] = useState<{ name: string; version: number }>()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const { message } = App.useApp()
+  async function save() {
+    if (!draft || pending) return
+    setPending(true)
+    try {
+      await requestAPI(path + '/' + item.id, jsonRequest('PATCH', { display_name: draft.name, row_version: draft.version }), csrf)
+      setDraft(undefined)
+      void message.success('显示名称已保存')
+      reload()
+    } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
+  }
+  return <>
+    <Button type="link" aria-label={'编辑名称 ' + item.id} onClick={() => {
+      setError('')
+      setDraft({ name: item.display_name ?? '', version: item.row_version ?? 0 })
+    }}>编辑名称</Button>
+    <Modal title="编辑显示名称" open={!!draft} okText="保存" confirmLoading={pending} onOk={save}
+      onCancel={() => { if (!pending) setDraft(undefined) }}>
+      <p>只影响名称，保留原始输入和快照。留空恢复默认显示。</p>
+      <Input aria-label="显示名称" maxLength={80} value={draft?.name ?? ''} disabled={pending} onPressEnter={save}
+        onChange={event => draft && setDraft({ ...draft, name: event.target.value })} />
+      {error && <p role="alert" className="error-message">{error}</p>}
+    </Modal>
+  </>
+}

@@ -17,10 +17,16 @@ type EditableDraft = Draft & { published?: PublishedRule }
 async function loadDraft(id: string, signal?: AbortSignal): Promise<EditableDraft> {
   // drafts 是旧版草稿列表路径，同时也是允许使用的规则 ID。
   if (id === 'drafts') {
-    const draft = await requestAPI<Draft>('/rules/drafts/draft', { signal }, undefined, decodeExactJSON)
-    if (!draft.row_version) return draft
+    const draft = await requestAPI<Draft>('/rules/drafts/draft', { signal }, undefined, decodeExactJSON).catch(error => {
+      if (!(error instanceof ApiError) || error.status !== 404) throw error
+      return undefined
+    })
+    if (draft && !draft.row_version) return draft
     const history = await requestAPI<Page<PublishedRule>>('/rules/drafts/versions?limit=1', { signal }, undefined, decodeExactJSON)
-    return { ...draft, published: history.items[0] }
+    const published = history.items[0]
+    return draft ? { ...draft, published } : {
+      published, rule_id: id, row_version: published.row_version, draft_revision: 0, spec: published.snapshot.spec,
+    }
   }
   const detail = await requestAPI<(PublishedRule & { draft?: Draft }) | { draft: Draft }>('/rules/' + id, { signal }, undefined, decodeExactJSON)
   if ('snapshot' in detail) {

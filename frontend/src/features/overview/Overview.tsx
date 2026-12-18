@@ -1,7 +1,7 @@
 import { Button, Space } from 'antd'
-import { TimeRange } from '../../shared/ui/FilterPanel'
+import { FilterForm } from '../../shared/ui/FilterPanel'
 import { useRef, useState } from 'react'
-import { datetimeValue, filterParams, formatTime, useAPI } from '../../shared/api/business'
+import { datetimeValue, formatTime, useAPI } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { Icon } from '../../shared/ui/Icon'
 import { RecentAlerts } from '../analysis/AlertsPanel'
@@ -44,7 +44,7 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
   function applyRange(range: string) {
     setExpanded(false)
     toggle.current?.focus()
-    go(range ? '/?' + range : '/')
+    go(range)
   }
 
   return <div className="overview">
@@ -65,16 +65,8 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
     <div onKeyDown={event => {
       if (event.key === 'Escape') { setExpanded(false); toggle.current?.focus() }
     }} id="metrics-range" hidden={!expanded} className="panel">
-      <form className="filter-form" key={search} method="get" action="/" aria-label="按创建时间筛选统计" onSubmit={event => {
-        event.preventDefault()
-        applyRange(filterParams(event.currentTarget, params).toString())
-      }}>
-        <TimeRange prefix="metrics" params={params} />
-        <div className="filter-actions">
-          <Button htmlType="reset" type="text" onClick={() => applyRange('')}>全部时间</Button>
-          <Button htmlType="submit" color="primary" variant="outlined">应用范围</Button>
-        </div>
-      </form>
+      <FilterForm path="/" params={params} label="按创建时间筛选统计" button="应用范围" inline time
+        go={target => applyRange(target)} />
       <small>按记录创建时间筛选，仅影响统计数字和分析概览。</small>
     </div>
     {(from || to) && <p className="range-note">统计与分析概览 · {from.replace('T', ' ') || '不限起点'} 至 {to.replace('T', ' ') || '不限终点'} UTC</p>}

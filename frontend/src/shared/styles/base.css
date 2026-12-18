@@ -287,3 +287,19 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 @media (prefers-reduced-motion: reduce) {
   .refreshing { display: none; }
 }
+
+.selection-bar {
+  min-height: 42px;
+  margin-top: 14px;
+  padding-block: 8px;
+  border-block: 1px solid var(--border);
+}
+.selection-bar + .table-scroll { margin-top: 8px; }
+.data-table .row-actions { gap: 4px 12px; min-width: 100px; }
+.row-actions .ant-btn-link { font-weight: 600; padding-inline: 0; }
+.row-actions a, .row-actions .ant-btn-link { display: inline-flex; align-items: center; white-space: nowrap; }
+@media (max-width: 760px) {
+  .row-actions a, .row-actions .ant-btn-link, .selection-bar .ant-checkbox-wrapper,
+  .responsive-table .ant-checkbox-wrapper { min-height: 44px; align-items: center; }
+  .selection-bar .muted { margin-right: auto; }
+}

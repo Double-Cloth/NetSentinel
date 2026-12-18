@@ -1,88 +1,109 @@
-import { FilterForm } from '../../shared/ui/FilterPanel'
+import { Empty } from 'antd'
+import { FilterForm, sourceField } from '../../shared/ui/FilterPanel'
+import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { column } from '../../shared/ui/column'
-import { App, Button, Empty, Table } from 'antd'
-import { FilterSelect } from '../../shared/ui/FilterSelect'
-import { useConfirm } from '../../shared/ui/useConfirm'
-import { useState } from 'react'
-import { errorMessage, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
+import { formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import { QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
 import type { Session } from '../../shared/api/session'
 import { pageURL, withSearch, type Navigation } from '../../shared/ui/navigation'
-import { ruleKinds, type DraftSummary, type PublishedRule } from './types'
+import { ruleKinds, severityNames, type DraftSummary, type PublishedRule } from './types'
 
 export function RulesPanel({ session, search, onNavigate, go }: { session: Session; search: string } & Navigation) {
-  const confirm = useConfirm()
   const params = new URLSearchParams(search)
-  const offset = Number(params.get('draft_offset') ?? 0)
-  params.delete('draft_offset')
-  const query = useAPI<PublishedRule[]>(withSearch('/rules', params))
+  const draftParams = new URLSearchParams()
+  for (const key of ['offset', 'q']) {
+    const value = params.get('draft_' + key)
+    if (value) draftParams.set(key, value)
+    params.delete('draft_' + key)
+  }
+  function navigateRules(published: URLSearchParams, draft: URLSearchParams) {
+    const next = new URLSearchParams(published)
+    draft.forEach((value, name) => next.set('draft_' + name, value))
+    go(withSearch('/rules', next))
+  }
+  const query = useAPI<PublishedRule[]>(withSearch('/rules', params), { retainOnRefresh: true })
   const canDraft = session.permissions.includes('rules.draft')
-  const drafts = useAPI<Page<DraftSummary>>('/rules/drafts?offset=' + offset, { enabled: canDraft })
-  const [pendingID, setPendingID] = useState('')
-  const { message } = App.useApp()
-  const [error, setError] = useState('')
-
-  async function toggle(rule: PublishedRule) {
-    if (pendingID || (rule.enabled && !await confirm('停用 ' + rule.rule_id + ' 后，新任务将不再使用此规则。已排队的快照不受影响。', '停用规则'))) return
-    setPendingID(rule.rule_id); setError('')
-    try {
-      const state = await requestAPI<PublishedRule>('/rules/' + rule.rule_id + '/enabled',
-        jsonRequest('PATCH', { enabled: !rule.enabled, row_version: rule.row_version }), session.csrf_token)
-      void message.success(state.rule_id + (state.enabled ? ' 已启用。' : ' 已停用。'))
-      query.reload()
-    } catch (failure) {
-      setError(errorMessage(failure))
-    } finally { setPendingID('') }
+  const drafts = useAPI<Page<DraftSummary>>(withSearch('/rules/drafts', draftParams), { enabled: canDraft, retainOnRefresh: true })
+  const deleted = params.get('deleted') === 'true'
+  const commands: RowCommand<PublishedRule>[] = []
+  if (session.permissions.includes('rules.enable')) {
+    for (const enabled of [true, false]) commands.push({
+      label: enabled ? (deleted ? '恢复并启用' : '启用') : '停用', danger: !enabled,
+      impact: enabled ? '后续任务可使用该版本。' : '停止自动匹配，已排队的快照不受影响。',
+      available: rule => rule.enabled !== enabled,
+      run: rule => requestAPI('/rules/' + rule.rule_id + '/enabled',
+        jsonRequest('PATCH', { enabled, row_version: rule.row_version }), session.csrf_token),
+    })
+    if (!deleted) commands.push({
+      label: '删除规则', danger: true, removes: true,
+      impact: '停用并移出当前列表。保留草稿、历史版本及指定版本复核，可从已删除列表恢复。',
+      run: rule => requestAPI('/rules/' + rule.rule_id + '/published',
+        jsonRequest('DELETE', { row_version: rule.row_version }), session.csrf_token),
+    })
+  }
+  function editor(id: string, label: string) {
+    const edit = '/rules/' + id + '/edit'
+    return <a href={edit} aria-label={label + ' ' + id} onClick={event => onNavigate(event, edit)}>{label}</a>
   }
 
   return <>
     <p className="page-description">新任务使用已启用且来源匹配的发布版本，已排队任务保留原快照。</p>
     <section className="panel" aria-labelledby="published-heading">
       <div className="section-heading"><h2 id="published-heading">已发布规则</h2>
-        <RefreshButton loading={query.loading} disabled={!!pendingID} onClick={() => { setError(''); query.reload() }}>刷新规则</RefreshButton>
+        <RefreshButton loading={query.loading} onClick={query.reload}>刷新规则</RefreshButton>
       </div>
-      <FilterForm path="/rules" params={params} go={go} label="筛选已发布规则" button="筛选规则">
-      <div className="field"><label htmlFor="rule-type-filter">类型</label><FilterSelect id="rule-type-filter" name="type" defaultValue={params.get('type') ?? ''}
-          options={[{ value: '', label: '全部类型' }, ...Object.entries(ruleKinds).map(([value, label]) => ({ value, label }))]} /></div>
-        <div className="field"><label htmlFor="rule-source-filter">日志来源</label><FilterSelect id="rule-source-filter" name="source" defaultValue={params.get('source') ?? ''}
-          options={[{ value: '', label: '全部来源' }, { value: 'ssh', label: 'SSH' }, { value: 'nginx', label: 'Nginx' }]} /></div>
-        <div className="field"><label htmlFor="rule-enabled-filter">启用状态</label><FilterSelect id="rule-enabled-filter" name="enabled" defaultValue={params.get('enabled') ?? ''}
-          options={[{ value: '', label: '全部状态' }, { value: 'true', label: '已启用' }, { value: 'false', label: '已停用' }]} /></div>
-    </FilterForm>
+      <FilterForm path="/rules" params={params} go={target => navigateRules(new URLSearchParams(target.split('?')[1]), draftParams)}
+        label="筛选规则" fields={[
+          { name: 'q', label: '规则名称或 ID' }, { name: 'type', label: '类型', options: ruleKinds }, sourceField,
+          { name: 'severity', label: '严重性', options: severityNames },
+          { name: 'enabled', label: '启用状态', options: { true: '已启用', false: '已停用' } },
+          { name: 'deleted', label: '范围', placeholder: '当前规则', options: { true: '已删除' } },
+        ]} />
       <QueryState {...query} retry={query.reload} />
-      {query.data && (query.data.length ? <div className="table-scroll" role="region" aria-labelledby="published-heading" tabIndex={0}>
-        <Table className="data-table responsive-table" pagination={false} rowKey="rule_id" dataSource={query.data}
+      {query.data && (query.data.length ? <ResourceTable key={params.toString()} label="已发布规则" items={query.data}
+          identify={rule => rule.rule_id} commands={commands} disabled={!!query.error || query.loading} reload={query.reload}
+          actions={rule => {
+            const history = '/rules/' + rule.rule_id + '/versions/' + rule.snapshot.version
+            return <>
+              <a href={history} aria-label={rule.rule_id + ' 版本历史'} onClick={event => onNavigate(event, history)}>版本历史</a>
+              {!deleted && (canDraft ? editor(rule.rule_id, '编辑草稿') : session.permissions.includes('rules.sandbox') && editor(rule.rule_id, '试跑'))}
+            </>
+          }}
           columns={[
             { ...column('规则'), rowScope: 'row',
               render: (_, rule) => <>{rule.name}<br /><code>{rule.rule_id}</code></> },
             { ...column('类型 / 来源'),
               render: (_, rule) => <>{ruleKinds[rule.type]} / {rule.source.toUpperCase()}</> },
-            { ...column('最新版本'),
-              render: (_, rule) => {
-                const history = '/rules/' + rule.rule_id + '/versions/' + rule.snapshot.version
-                return <a href={history} aria-label={rule.rule_id + ' v' + rule.snapshot.version + ' 版本历史'} onClick={event => onNavigate(event, history)}>v{rule.snapshot.version} · 版本历史</a>
-              } },
-            { ...column('状态'),
-              render: (_, rule) => <span className="state" data-tone={rule.enabled ? 'success' : undefined}>{rule.enabled ? '已启用' : '已停用'}</span> },
-            { ...column('操作'),
-              render: (_, rule) => {
-                const edit = '/rules/' + rule.rule_id + '/edit'
-                return <><div className="row-actions">{canDraft && <a href={edit} onClick={event => onNavigate(event, edit)}>编辑草稿</a>}
-                  {session.permissions.includes('rules.enable') && <Button type="link" danger={rule.enabled} loading={pendingID === rule.rule_id} disabled={!!pendingID} onClick={() => void toggle(rule)}
-                    aria-label={(rule.enabled ? '停用 ' : '启用 ') + rule.rule_id}>{rule.enabled ? '停用' : '启用'}</Button>}
-                  {!canDraft && (session.permissions.includes('rules.sandbox') ? <a href={edit} onClick={event => onNavigate(event, edit)}>试跑候选规则</a> : '只读')}</div></>
-              } },
-          ]} /></div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={params.size ? '没有符合筛选条件的规则。' : '暂无已发布规则。'} />)}
-      {error && <p className="error-message" role="alert">{error}</p>}
+            { ...column('最新版本'), render: (_, rule) => 'v' + rule.snapshot.version },
+            { ...column('状态'), render: (_, rule) => <span className="state" data-tone={rule.enabled ? 'success' : undefined}>
+              {deleted ? '已删除' : rule.enabled ? '已启用' : '已停用'}</span> },
+          ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={params.size ? '没有符合筛选条件的规则。' : '暂无已发布规则。'} />)}
     </section>
     {session.permissions.includes('rules.validate') && <section className="panel" aria-labelledby="drafts-heading">
-      <div className="section-heading"><h2 id="drafts-heading">{canDraft ? '规则草稿' : '规则校验与试跑'}</h2></div>
+      <div className="section-heading"><h2 id="drafts-heading">{canDraft ? '规则草稿' : '规则校验与试跑'}</h2>
+        {canDraft && <RefreshButton loading={drafts.loading} onClick={drafts.reload}>刷新草稿</RefreshButton>}
+      </div>
       {!canDraft && <p>可选择已发布规则试跑，或使用页面顶部的「校验并试跑」输入候选规则。草稿保存与发布仅向管理员开放。</p>}
-      {canDraft && <><QueryState {...drafts} retry={drafts.reload} />
-        {drafts.data && (drafts.data.items.length || offset ? <><ul className="recent-list">{drafts.data.items.map(draft => {
-          const edit = '/rules/' + draft.rule_id + '/edit'
-          return <li key={draft.rule_id}><a href={edit} onClick={event => onNavigate(event, edit)}>{draft.rule_id} · 草稿修订 {draft.draft_revision}</a></li>
-        })}</ul><PageControls page={drafts.data} onPage={value => go(pageURL('/rules', params, value, 'draft_offset'))} /></> : <p>暂无已保存的草稿。</p>)}
+      {canDraft && <>
+        <FilterForm path="/rules" params={draftParams} go={target => navigateRules(params, new URLSearchParams(target.split('?')[1]))}
+          label="筛选草稿" fields={[{ name: 'q', label: '规则 ID' }]} />
+        <QueryState {...drafts} retry={drafts.reload} />
+        {drafts.data && <>
+          {drafts.data.items.length ? <ResourceTable key={draftParams.toString()} label="规则草稿" items={drafts.data.items}
+            identify={draft => draft.rule_id} reload={drafts.reload} disabled={!!drafts.error || drafts.loading}
+            actions={draft => editor(draft.rule_id, '编辑草稿')}
+            commands={[{
+              label: '删除草稿', danger: true, removes: true, impact: '丢弃当前草稿，已发布版本不变。',
+              run: draft => requestAPI('/rules/' + draft.rule_id + '/draft',
+                jsonRequest('DELETE', { draft_revision: draft.draft_revision }), session.csrf_token),
+            }]}
+            columns={[
+              { ...column('规则 ID'), rowScope: 'row', render: (_, draft) => draft.rule_id },
+              { ...column('草稿修订'), render: (_, draft) => draft.draft_revision },
+              { ...column('更新时间'), render: (_, draft) => formatTime(draft.updated_at_us) },
+            ]} /> : <p>暂无符合条件的草稿。</p>}
+          <PageControls page={drafts.data} onPage={value => go(pageURL('/rules', new URLSearchParams(search), value, 'draft_offset'))} />
+        </>}
       </>}
     </section>}
   </>
