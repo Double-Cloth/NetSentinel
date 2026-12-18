@@ -94,7 +94,7 @@ function countdown() {
   byId('countdown').textContent = seconds
     ? digits(Math.floor(seconds / 60)) + ':' + digits(seconds % 60)
     : '等待同步'
-  if (seconds) tick = setTimeout(countdown, remaining - (seconds - 1) * 1000)
+  if (seconds && !document.hidden) tick = setTimeout(countdown, remaining - (seconds - 1) * 1000)
 }
 
 function renderPlan(data, status) {
@@ -122,6 +122,7 @@ function render(data) {
   const list = byId('records')
   if (list.dataset.latest !== data.records[0]?.timestamp || !list.children.length) {
     const opened = new Set([...list.querySelectorAll('details[open]')].map(el => el.dataset.time))
+    const focused = list.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.time
     list.replaceChildren()
     list.dataset.latest = data.records[0]?.timestamp || ''
     if (!data.records.length) list.textContent = '暂无写入记录'
@@ -135,6 +136,7 @@ function render(data) {
       pre.textContent = lines.join('\n')
       row.append(summary, pre)
       list.append(row)
+      if (focused === timestamp) summary.focus({ preventScroll: true })
     }
   }
 }
@@ -185,7 +187,7 @@ async function sync(action) {
     byId('error').textContent = state.error
     byId('retry').hidden = true
     if (message) byId('feedback').textContent = message
-    timer = setTimeout(() => sync(), 2000)
+    if (!document.hidden) timer = setTimeout(() => sync(), 2000)
   } catch {
     if (controller.signal.aborted) return
     state = null
@@ -199,7 +201,7 @@ async function sync(action) {
       if (denied === 401) return showLogin(signingIn ? '密码错误，请核对模拟台密码后重试。' : '密码已失效，请重新登录。')
       return showLogin('无法连接模拟台，请检查 stream 服务后重试。')
     }
-    byId('error').textContent = '无法确认当前状态，请重试连接并核对记录。' + (lastRead ? '上次读取 UTC ' + lastRead : '')
+    byId('error').textContent = (message || (action ? '操作结果未知。' : '')) + '无法确认当前状态，请重试连接并核对记录。' + (lastRead ? '上次读取 UTC ' + lastRead : '')
     byId('retry').hidden = false
   } finally {
     if (!controller.signal.aborted) {
@@ -209,6 +211,12 @@ async function sync(action) {
     }
   }
 }
+
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(timer)
+  clearTimeout(tick)
+  if (!document.hidden && state && !writing) sync()
+})
 
 byId('retry').onclick = () => sync()
 byId('once').onclick = () => sync('once')

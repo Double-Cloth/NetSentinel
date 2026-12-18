@@ -4,7 +4,7 @@ import { Alert, Button, Checkbox, Input, Radio, Table } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { requestAPI, jsonRequest, errorMessage, useAPI, formatTime, sessionCheck, type Page } from '../../shared/api/business'
-import { roleNames, type Session } from '../../shared/api/session'
+import { roleNames, validPassword, type Session } from '../../shared/api/session'
 import { QueryState, PageControls } from '../../shared/ui/QueryState'
 
 type Role = Session['user']['role']
@@ -26,7 +26,7 @@ function UserAdministration({ session, search, go }: UsersProps) {
   const params = new URLSearchParams(search)
   const offset = Number(params.get('offset') ?? 0)
   const query = useAPI<Page<ManagedUser>>(`/users?limit=25&offset=${offset}`)
-  const dirty = useRef(false)
+  const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [created, setCreated] = useState(0)
   const [editing, setEditing] = useState<ManagedUser | null>(null)
@@ -34,8 +34,8 @@ function UserAdministration({ session, search, go }: UsersProps) {
   async function selectUser(next: ManagedUser | null) {
     if (saving) return
     if (next?.id !== editing?.id || next?.row_version !== editing?.row_version) {
-      if (dirty.current && !await confirm('放弃当前尚未保存的用户信息？')) return
-      dirty.current = false
+      if (dirty && !await confirm('放弃当前尚未保存的用户信息？', '放弃修改')) return
+      setDirty(false)
       setEditing(next)
     }
     setNotice('')
@@ -68,14 +68,15 @@ function UserAdministration({ session, search, go }: UsersProps) {
       </>}
     </section>
     <UserForm key={editing ? editing.id + ':' + editing.row_version : 'new-' + created} session={session} user={editing}
-      pending={saving} setPending={setSaving} onDirty={() => { dirty.current = true }}
-      onCancel={() => {
-        dirty.current = false
+      pending={saving} setPending={setSaving} dirty={dirty} onDirty={() => setDirty(true)}
+      onCancel={async () => {
+        if (dirty && !await confirm('将丢弃当前用户信息的修改。', '放弃修改')) return
+        setDirty(false)
         setEditing(null)
         window.requestAnimationFrame(() => document.getElementById('users-heading')?.focus())
       }} onSave={user => {
         setCreated(value => value + 1)
-        dirty.current = false
+        setDirty(false)
         window.requestAnimationFrame(() => document.getElementById('user-notice')?.focus())
         setNotice(`${user.username} 已${editing ? '更新' : '创建'}。`)
         setEditing(null)
@@ -95,7 +96,7 @@ function RegistrationSettingsPanel({ session }: { session: Session }) {
     event.preventDefault()
     if (pending || !query.data) return
     const requireApproval = (event.currentTarget.elements.namedItem('require_approval') as HTMLInputElement).checked
-    if (!requireApproval && query.data.require_approval && !await confirm('关闭审核后，新注册用户可直接登录。确定继续？')) return
+    if (!requireApproval && query.data.require_approval && !await confirm('关闭审核后，新注册用户可直接登录。确定继续？', '关闭审核')) return
     setPending(true); setError(''); setNotice('')
     try {
       await requestAPI<RegistrationSettings>('/registration-settings', jsonRequest('PATCH', { require_approval: requireApproval, row_version: query.data.row_version }), session.csrf_token)
@@ -122,27 +123,36 @@ interface UserFormProps {
   user: ManagedUser | null
   pending: boolean
   setPending: (value: boolean) => void
+  dirty: boolean
   onDirty: () => void
   onCancel: () => void
   onSave: (user: ManagedUser) => void
 }
 
-function UserForm({ session, user, onCancel, onSave, pending, setPending, onDirty }: UserFormProps) {
+function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty, onDirty }: UserFormProps) {
   const confirm = useConfirm()
   const [error, setError] = useState('')
   const summary = useRef<HTMLParagraphElement>(null)
+  const [secret, setSecret] = useState('')
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending) return
     const form = event.currentTarget
     const values = new FormData(form)
     const password = String(values.get('password') ?? '')
-    if ((!user || password) && ([...password].length < 12 || new TextEncoder().encode(password).length > 72)) {
+    if ((!user || password) && !validPassword(password)) {
       setError('密码至少 12 个字符且最多 72 个 UTF-8 字节。')
-      window.requestAnimationFrame(() => summary.current?.focus())
+      document.getElementById('user-password')?.focus()
       return
     }
-    if (user?.enabled && !values.has('enabled') && !await confirm('停用 ' + user.username + ' 将撤销其会话，确定继续？')) return
+    if (user) {
+      const changes = [
+        user.enabled !== values.has('enabled') && (user.enabled ? '停用账号' : '允许登录'),
+        values.get('role') !== user.role && '修改角色',
+        password && '重置密码',
+      ].filter(Boolean)
+      if (changes.length && !await confirm(user.username + ' 将' + changes.join('、') + '。已有会话将失效。', '保存用户', user.enabled)) return
+    }
     const data = user ? { role: values.get('role'), enabled: values.get('enabled') === 'on', row_version: user.row_version, ...(password ? { password } : {}) }
       : { username: values.get('username'), role: values.get('role'), password }
     setPending(true); setError('')
@@ -151,19 +161,19 @@ function UserForm({ session, user, onCancel, onSave, pending, setPending, onDirt
       form.reset()
       onSave(saved)
     } catch (failure) { setError(errorMessage(failure)); window.requestAnimationFrame(() => summary.current?.focus()) }
-    finally { setPending(false) }
+    finally { setSecret(''); setPending(false) }
   }
   return <section className="panel" aria-labelledby="user-form-heading">
     <h2 id="user-form-heading" tabIndex={-1}>{user ? `编辑 ${user.username}（版本 ${user.row_version}）` : '创建用户'}</h2>
     {user && <p>{user.registration_pending ? `这是访客申请的${roleNames[user.role]}账号。核对申请后勾选允许登录并保存；待审核期间不可调整角色。` : '并发修改冲突时保留当前输入。可先刷新用户列表核对最新状态，再点击对应“编辑”载入最新版本。提交前请核对角色和启用状态。'}</p>}
-    <form className="business-form split" onChange={onDirty} inert={pending} aria-busy={pending} method="post" action="/api/v1/users" aria-labelledby="user-form-heading" onSubmit={submit}>
+    <form data-unsaved={dirty} className="business-form split" onChange={onDirty} inert={pending} aria-busy={pending} method="post" action="/api/v1/users" aria-labelledby="user-form-heading" onSubmit={submit}>
       {!user && <div className="field"><label htmlFor="new-username">用户名（必填）</label><Input id="new-username" name="username" required pattern="[a-z0-9_]{3,32}" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="username-help" /><small id="username-help">3—32 位小写字母、数字或下划线。</small></div>}
       <fieldset><legend>角色（必填）</legend><Radio.Group name="role" defaultValue={user?.role ?? 'analyst'}
         options={Object.entries(roleNames).map(([role, label]) => ({
           value: role, label: label + '（' + role + '）', disabled: user?.registration_pending && role !== user.role,
         }))} /></fieldset>
       {user && <Checkbox id="user-enabled" name="enabled" defaultChecked={user.enabled}>允许该账号登录</Checkbox>}
-      <div className="field"><label htmlFor="user-password">{user ? '重置密码（留空保留原密码）' : '初始密码（必填）'}</label><Input.Password id="user-password" name="password" autoComplete="new-password" required={!user} aria-describedby="password-help" /><small id="password-help">至少 12 个字符，最多 72 个 UTF-8 字节。请通过安全渠道告知成员。</small></div>
+      <div className="field"><label htmlFor="user-password">{user ? '重置密码（留空保留原密码）' : '初始密码（必填）'}</label><Input.Password value={secret} onChange={event => setSecret(event.target.value)} id="user-password" name="password" autoComplete="new-password" required={!user} aria-describedby="password-help" /><small id="password-help">至少 12 个字符，最多 72 个 UTF-8 字节。请通过安全渠道告知成员。</small></div>
       <p className="error-message" role="alert" ref={summary} tabIndex={-1}>{error}</p>
       <div className="actions"><Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在保存…' : user ? '保存用户' : '创建用户'}</Button>{user && <Button disabled={pending} onClick={onCancel}>取消编辑</Button>}</div>
     </form>

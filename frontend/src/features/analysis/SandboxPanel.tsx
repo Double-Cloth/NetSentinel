@@ -17,10 +17,11 @@ const active = (task: SandboxTask) => task.status === 'queued' || task.status ==
 export function SandboxPanel({ raw, session, onNavigate }: { raw: string; session: Session } & Pick<Navigation, 'onNavigate'>) {
   let source = ''
   try { const value = JSON.parse(raw) as { source?: string }; if (value.source === 'ssh' || value.source === 'nginx') source = value.source } catch { /* 编辑中的 JSON 由后端统一校验。 */ }
-  const [pagination, setPagination] = useState({ source, offset: 0 })
-  if (pagination.source !== source) setPagination({ source, offset: 0 })
-  const offset = pagination.source === source ? pagination.offset : 0
-  const setOffset = (offset: number) => setPagination({ source, offset })
+  return <Trial key={source} source={source} raw={raw} session={session} onNavigate={onNavigate} />
+}
+
+function Trial({ source, raw, session, onNavigate }: { source: string; raw: string; session: Session } & Pick<Navigation, 'onNavigate'>) {
+  const [offset, setOffset] = useState(0)
   const datasets = useAPI<Page<Dataset>>(`/datasets?limit=25&offset=${offset}&source=${source}`, { enabled: !!source })
   const [selected, setSelected] = useState<Dataset>()
   const [pending, setPending] = useState(false)
@@ -32,8 +33,8 @@ export function SandboxPanel({ raw, session, onNavigate }: { raw: string; sessio
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!selected || busy) return
-    setPending(true); setError('')
+    if (!selected || busy || selected.format.split('_')[0] !== source) return
+    setPending(true); setID(''); setError('')
     // 保留规则中的 int64 字面量，网络重试复用同一输入的幂等键。
     const body = '{"dataset_id":' + JSON.stringify(selected.id) + ',"spec":' + raw + '}'
     if (attempt.current?.body !== body) attempt.current = { body, key: crypto.randomUUID() }
@@ -67,8 +68,7 @@ export function SandboxPanel({ raw, session, onNavigate }: { raw: string; sessio
             ]} />
         </div>
         {datasets.data && !datasets.data.items.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无该来源的数据集，请先补录或等待采集。</>} />}
-        {selected && selected.format.split('_')[0] !== source && <p role="alert">规则来源已变化，请重新选择匹配的数据集。</p>}
-        <Button htmlType="submit" type="primary" disabled={busy || !selected || selected.format.split('_')[0] !== source}>{busy ? '正在试跑…' : '运行候选规则'}</Button>
+        <Button htmlType="submit" type="primary" disabled={busy || !selected}>{busy ? '正在试跑…' : '运行候选规则'}</Button>
         {error && <Alert showIcon type="error" title={error} />}
       </form>
       {datasets.data && <PageControls page={datasets.data} onPage={setOffset} />}
@@ -90,11 +90,11 @@ export function SandboxDetail({ id, session, onNavigate }: { id: string; session
 
 function SandboxResult({ task, onNavigate }: { task: SandboxTask } & Pick<Navigation, 'onNavigate'>) {
   const [page, setPage] = useState(0)
-  const matched = task.stats.rules?.[task.snapshot.rule!.spec.rule_id]?.matched_events ?? 0
+  const matched = task.stats.rules?.[task.snapshot.rule?.spec.rule_id ?? '']?.matched_events ?? 0
   const total = task.stats.input_events ?? 0
   return <div>
     <p role="status">{taskStatus[task.status]} · 到期时间：{formatTime(task.expires_at_us)}</p>
-    <p>结果对应提交时的固定候选规则和单个数据集；编辑框后续修改不改变本次结果。</p>
+    <p>固定候选规则 {task.snapshot.rule?.spec.rule_id} · 数据集 <code>{task.dataset_id}</code>。修改编辑框后请重新试跑。</p>
     {task.status === 'failed' && <p className="error-message" role="alert">试跑失败：{task.error_code}。未保留部分命中；请检查输入或缩小数据集后重新运行。</p>}
     {task.status === 'succeeded' && <>
       <p>输入 {total} 条 · 谓词匹配 {matched} 条 · 未匹配 {total - matched} 条 · 命中 {task.findings.length} 个 · 证据引用 {task.stats.evidence_refs ?? 0} 条 · 引擎耗时 {((task.stats.engine_elapsed_ns ?? 0) / 1000000).toFixed(2)} ms</p>

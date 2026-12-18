@@ -5,7 +5,7 @@ import { formatTime } from '../../shared/api/business'
 import { severityNames, type Finding } from './types'
 
 export function Severity({ level }: { level: string }) {
-  return <Tag variant="filled" color={level === 'critical' ? '#b11a40' : level === 'high' ? 'error' : level === 'medium' ? 'orange' : 'blue'}>{level === 'critical' ? '严重' : severityNames[level] + '危'}</Tag>
+  return <Tag variant="filled" color={level === 'critical' ? 'red' : level === 'high' ? 'error' : level === 'medium' ? 'orange' : 'blue'}>{level === 'critical' ? '严重' : severityNames[level] ? severityNames[level] + '危' : level || '未知'}</Tag>
 }
 
 export function FindingSummary({ finding, children }: { finding: Finding; children?: ReactNode }) {

@@ -88,7 +88,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     try {
       if (action === 'publish') {
         if (!canPublish || !saved?.draft_revision || dirty || conflictID || publishedRevision) return
-        if (!await confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？')) return
+        if (!await confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？', '发布修订', false)) return
         const result = await requestAPI<PublishedRule>('/rules/' + id + '/publish',
           jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeRuleJSON)
         setSaved({ ...saved, row_version: result.row_version }); setPublished(result)
@@ -119,7 +119,10 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       setError((path ? path + ' · ' : '') + errorMessage(failure))
       setInvalid(failure instanceof ApiError && failure.status === 422)
       if (failure instanceof ApiError && failure.status === 409) setConflictID(id)
-      window.requestAnimationFrame(() => errorRef.current?.focus())
+      window.requestAnimationFrame(() => {
+        if (failure instanceof ApiError && failure.status === 422) document.getElementById('rule-json')?.focus()
+        else errorRef.current?.focus()
+      })
     } finally { setPending(false) }
   }
 
@@ -138,7 +141,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       {!saved && <div className="field"><label htmlFor="rule-kind">起始模板</label>
         <Select id="rule-kind" disabled={pending} value={template} onChange={async value => {
           const kind = value as RuleKind
-          if (dirty && !await confirm('使用新模板会替换当前 JSON，确定继续？')) return
+          if (dirty && !await confirm('使用新模板会替换当前 JSON，确定继续？', '替换模板')) return
           setTemplate(kind); setRaw(prettyJSON(draftTemplate(kind))); setInvalid(false); setError(''); setMessage(''); setConflictID('')
         }}
           options={Object.entries(ruleKinds).map(([value, label]) => ({ value, label }))} />
@@ -148,7 +151,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       <div className="field">
         <div className="overview-row"><label htmlFor="rule-json">规则 JSON（必填）</label>
           {dirty && <Button disabled={pending} onClick={async () => {
-            if (!await confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？')) return
+            if (!await confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？', '放弃修改')) return
             setRaw(baseline); setInvalid(false); setError(''); setMessage('')
           }}>{saved ? '恢复原稿' : '恢复模板'}</Button>}
         </div>

@@ -1,3 +1,4 @@
+import { useConfirm } from '../../shared/ui/useConfirm'
 import { FilterForm } from '../../shared/ui/FilterPanel'
 import { Alert, Button, Empty, Input, Select } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
@@ -36,13 +37,14 @@ function Attempts({ item }: { item: Delivery }) {
 }
 
 function Retry({ item, csrf, onQueued }: { item: Delivery; csrf: string; onQueued: (result: Delivery) => void }) {
+  const confirm = useConfirm()
   const [reason, setReason] = useState<string>()
   const [command] = useState(deliveryCommand)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   async function retry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!reason) return
+    if (pending || !reason || !await confirm('将按原配置重投，远端可能收到重复消息。', '确认重投')) return
     setPending(true)
     setError('')
     try {

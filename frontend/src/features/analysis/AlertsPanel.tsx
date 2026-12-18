@@ -57,7 +57,7 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
           {params.has('dataset_id') && <> · 数据集 <code>{params.get('dataset_id')}</code></>}
         </p>
         {query.data.items.length === 0 ? query.data.total > 0
-          ? <Button onClick={() => { params.delete('offset'); go(`/alerts?${params}`) }}>当前页为空，返回第一页</Button>
+          ? <p>当前页为空，请返回第一页。</p>
           : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的告警。请同时核对输入、任务状态及解析诊断。" />
           : <AlertTable alerts={query.data.items} onNavigate={onNavigate} returnTo={'/alerts' + (search ? '?' + search : '')} />}
         <PageControls page={query.data} onPage={offset => { params.set('offset', String(offset)); go(`/alerts?${params}`) }} />
@@ -80,9 +80,9 @@ function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Aler
           <div className="narrow-evidence">{evidenceLink(alert)}</div>
         </> },
         { ...column('状态 / 负责人'), render: (_, alert) => <>
-          <strong>{alertStatus[alert.status]}</strong><br /><span className="muted">{alert.assignee_username || '未认领'}</span>
+          <strong>{alertStatus[alert.status] ?? alert.status}</strong><br /><span className="muted">{alert.assignee_username || '未认领'}</span>
         </> },
-        { ...column('分组'), render: (_, alert) => alert.finding.group_values.map(String).join(' / ') },
+        { ...column('分组'), render: (_, alert) => alert.finding.group_values.map(value => typeof value === 'string' ? value : JSON.stringify(value)).join(' / ') },
         { ...column('触发时间'), render: (_, alert) => formatTime(alert.finding.trigger_time_us) },
         { title: '证据', key: 'evidence', className: 'wide-evidence', render: (_, alert) => evidenceLink(alert) },
       ]} />
@@ -95,7 +95,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
   const params = new URLSearchParams(search)
   const evidenceParams = new URLSearchParams(params)
   evidenceParams.delete('back')
-  const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`)
+  const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`, { decode: decodeRuleJSON, enabled: !!current })
   const finding = current?.finding
   return <>
     <QueryState {...query} retry={query.reload} />
@@ -103,7 +103,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
       <div>
         {current && finding && <section className="panel" aria-labelledby="alert-detail-heading">
           <div className="section-heading">
-            <h2 id="alert-detail-heading">命中信息 · {alertStatus[current.status]}</h2>
+            <h2 id="alert-detail-heading">命中信息 · {alertStatus[current.status] ?? current.status}</h2>
             <a className="disposition-link" href="#disposition-heading">告警处置与历史</a>
           </div>
           <FindingSummary finding={finding}><AlertExplanation finding={finding} onNavigate={onNavigate} /></FindingSummary>

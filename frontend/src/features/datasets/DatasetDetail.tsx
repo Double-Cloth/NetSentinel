@@ -1,3 +1,4 @@
+import { decodeRuleJSON } from '../analysis/ruleSpec'
 import { Alert, Button, Empty, Input, Table } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useConfirm } from '../../shared/ui/useConfirm'
@@ -16,7 +17,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
   const [deleteError, setDeleteError] = useState('')
   async function deleteDataset() {
     if (deleting || !dataset.data || dataset.data.deleted) return
-    if (!await confirm(`确定删除「${dataset.data.source_host}」于 ${formatTime(dataset.data.created_at_us)} 创建的数据集吗？删除后将从列表和统计中移除，不能用于新复核或沙箱。同一输入无法再次补录。历史任务、原文和证据仍保留，定时采集不受影响。`)) return
+    if (!await confirm(`确定删除「${dataset.data.source_host}」于 ${formatTime(dataset.data.created_at_us)} 创建的数据集吗？删除后将从列表和统计中移除，不能用于新复核或沙箱。同一输入无法再次补录。历史任务、原文和证据仍保留，定时采集不受影响。`, '删除数据集')) return
     setDeleting(true)
     setDeleteError('')
     try {
@@ -34,7 +35,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
   const queryParams = new URLSearchParams(params)
   queryParams.delete('view'); queryParams.delete('line')
   if (!queryParams.has('limit')) queryParams.set('limit', '25')
-  const query = useAPI<Page<LogEvent> | Page<RawLine>>(`/datasets/${encodeURIComponent(id)}/${view}?${queryParams}`)
+  const query = useAPI<Page<LogEvent> | Page<RawLine>>(`/datasets/${encodeURIComponent(id)}/${view}?${queryParams}`, { decode: decodeRuleJSON, enabled: !!dataset.data })
   function update(next: URLSearchParams) { go(`/datasets/${id}?${next}`) }
   const trigger = useRef<HTMLElement | null>(null)
   function openLine(line: number) {
@@ -54,7 +55,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
     })
   }
   return <>
-    {params.has('line') && <RawLinePanel key={params.get('line')} id={id} line={params.get('line')!} onClose={closeLine} />}
+    {dataset.data && params.has('line') && <RawLinePanel key={params.get('line')} id={id} line={params.get('line')!} onClose={closeLine} />}
     <QueryState {...dataset} retry={dataset.reload} />
     {dataset.data && <section className="panel" aria-labelledby="dataset-summary">
       <div className="section-heading">
@@ -94,7 +95,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
           <Table className="data-table" pagination={false} rowKey="event_id" dataSource={query.data.items as LogEvent[]}
             columns={[
               { title: '序号 / 时间（UTC）', key: '序号 / 时间（UTC）',
-                render: (_, event) => <>#{event.event_index}<br />{formatTime(event.event_time_us)}<details><summary>UTC 微秒</summary><code>{event.event_time_us}</code></details></> },
+                render: (_, event) => <>#{event.event_index}<br />{formatTime(event.event_time_us)}<details><summary>UTC 微秒</summary><code>{JSON.stringify(event.event_time_us)}</code></details></> },
               { title: '类型 / 来源 IP', key: '类型 / 来源 IP',
                 render: (_, event) => <>{event.kind}<br />{event.src_ip}</> },
               { title: '用户 / HTTP', key: '用户 / HTTP',

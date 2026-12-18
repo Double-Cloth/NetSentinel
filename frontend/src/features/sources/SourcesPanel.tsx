@@ -1,3 +1,4 @@
+import { useConfirm } from '../../shared/ui/useConfirm'
 import { column } from '../../shared/ui/column'
 import { Alert, Button, Checkbox, Empty, Input, Select, Table } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
@@ -116,6 +117,7 @@ function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<t
 
 export function SourcesPanel({ session, onNavigate, go, search }: Navigation & { session: Session; search: string }) {
   const [adding, setAdding] = useState(false)
+  const confirm = useConfirm()
   const params = new URLSearchParams(search)
   const offset = Number(params.get('offset') ?? 0)
   const query = useAPI<Page<Source>>('/log-sources?offset=' + offset, { pollWhen: refreshSources })
@@ -124,7 +126,8 @@ export function SourcesPanel({ session, onNavigate, go, search }: Navigation & {
     <section className="panel" aria-labelledby="sources-heading">
       <div className="section-heading"><h2 id="sources-heading">日志源主机</h2>
         <div className="actions">
-          {session.permissions.includes('sources.manage') && <Button type={adding ? 'default' : 'primary'} aria-expanded={adding} onClick={() => {
+          {session.permissions.includes('sources.manage') && <Button type={adding ? 'default' : 'primary'} aria-expanded={adding} onClick={async () => {
+            if (adding && document.querySelector('form[data-unsaved="true"]') && !await confirm('尚未保存的主机设置将丢失。', '放弃添加')) return
             setAdding(!adding)
             if (!adding) window.requestAnimationFrame(() => document.getElementById('source-name')?.focus())
           }}>{adding ? '取消添加' : '添加主机'}</Button>}
@@ -167,6 +170,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
       }, session.csrf_token)
       request.current = null
       go(url + '?attempt=' + encodeURIComponent(response.attempt_id))
+      window.requestAnimationFrame(() => document.getElementById('attempt-heading')?.focus())
       if (!offset) attempts.reload()
       query.reload()
     } catch (failure) {
@@ -179,7 +183,8 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
     <QueryState {...query} retry={query.reload} />
     {query.data && <section className="panel" aria-labelledby="source-heading">
       <div className="section-heading"><h2 id="source-heading">{query.data.name}</h2><Button onClick={() => { query.reload(); attempts.reload() }}>刷新状态</Button></div>
-      <p>{formats[query.data.format]} · {healthLabels[query.data.health]} · 每 {query.data.interval_seconds} 秒</p>
+      {query.data.health === 'pending' && managed && <p className="stage-note">请在下方采集设置中绑定部署授权条目，再测试连接。</p>}
+      <p>{formats[query.data.format]} · <SourceHealth health={query.data.health} /> · 每 {query.data.interval_seconds} 秒</p>
       <p>最近成功 {utcTime(query.data.last_success_at_us)}<br />下次采集 {utcTime(query.data.next_collection_at_us)}</p>
       {query.data.last_error && <p className="error-message">{query.data.last_error.message} <code>{query.data.last_error.code}</code></p>}
       <p>已提交断点 {query.data.next_offset} 字节 · 下次读取第 {query.data.next_line} 行{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
@@ -221,7 +226,7 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Navigat
   const query = useAPI<Attempt>(path, { pollWhen: pendingAttempt })
   const item = query.data
   return <section className="panel" aria-labelledby="attempt-heading">
-    <h2 id="attempt-heading">执行详情</h2><QueryState {...query} retry={query.reload} />
+    <h2 id="attempt-heading" tabIndex={-1}>执行详情</h2><QueryState {...query} retry={query.reload} />
     {item && <>
       <p role="status">{attemptKinds[item.kind]} · {attemptLabels[item.status]}</p>
       {item.error && <p className="error-message">{item.error.message} <code>{item.error.code}</code></p>}
@@ -230,12 +235,14 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Navigat
       {!!item.preview?.length && <details open><summary>采样诊断（最多 100 行）</summary>
         <ol>{item.preview.map(line => <li key={line.line_no}>第 {line.line_no} 行 · {classifications[line.status]} {line.code && <code>{line.code}</code>}</li>)}</ol>
       </details>}
-      {item.kind === 'test' && item.status === 'succeeded' && !item.preview?.length && <p>连接已通过，暂无可显示的完整行诊断。</p>}
+      {item.kind === 'test' && item.status === 'succeeded' && <p>连接已通过。测试不会推进断点或生成批次。请核对诊断后在采集设置中启用定时采集。</p>}
     </>}
   </section>
 }
 
 function SourceForm({ session, source, onSaved, stale }: { session: Session; stale?: boolean; source?: Source; onSaved: (source: Source) => void }) {
+  const confirm = useConfirm()
+  const [dirty, setDirty] = useState(false)
   const canBind = !source || source.health === 'pending'
   const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind })
   const [ref, setRef] = useState('')
@@ -257,6 +264,10 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
     const data = new FormData(event.currentTarget)
     const input: SourceInput = { name: String(data.get('name')).trim(), format, interval_seconds: Number(data.get('interval_seconds')),
       enabled: data.get('enabled') === 'on', ...(format === 'ssh_rfc3164' && { year: Number(data.get('year')), timezone: String(data.get('timezone')).trim() }) }
+    if (selectedRef && !await confirm('保存后此主机将固定使用所选授权条目，不能更换绑定。', '绑定授权条目', false)) return
+    if (input.enabled !== !!source?.enabled && !await confirm(input.enabled
+      ? '将按计划拉取日志，匹配的规则可能创建告警并触发通知。'
+      : '将停止后续定时采集，保留已有批次和告警。', input.enabled ? '启用采集' : '停用采集', !input.enabled)) return
     const payload = { ...input, ...(source && { row_version: version }), ...(canBind && { source_ref: selectedRef }) }
     const signature = JSON.stringify(payload)
     const key = request.current?.signature === signature ? request.current.key : crypto.randomUUID()
@@ -267,7 +278,10 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
         ...jsonRequest(source ? 'PATCH' : 'POST', payload),
         headers: { 'Content-Type': 'application/json', ...(!source && { 'Idempotency-Key': key }) },
       }, session.csrf_token)
-      request.current = null; setVersion(updated.row_version); setNotice('日志源已保存。'); onSaved(updated)
+      request.current = null
+      setDirty(false); setVersion(updated.row_version)
+      setNotice(updated.health === 'pending' ? '主机已保存。请绑定部署授权条目。' : updated.enabled ? '采集计划已保存，请在采集记录中核对结果。' : '已保存。建议测试连接后启用采集。')
+      onSaved(updated)
     } catch (failure) {
       setError(errorMessage(failure))
       if (failure instanceof ApiError) {
@@ -277,7 +291,11 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
         } else setConflict(!!source && failure.status === 409)
         if (failure.status >= 400 && failure.status < 500) request.current = null
       }
-      window.requestAnimationFrame(() => summary.current?.focus())
+      window.requestAnimationFrame(() => {
+        const field = summary.current?.closest('form')?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        const target = field ?? summary.current
+        target?.focus()
+      })
     } finally { setPending(false) }
   }
 
@@ -285,11 +303,11 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
     return invalid === path ? { 'aria-invalid': true, 'aria-describedby': title + '-error' } : {}
   }
 
-  return <form inert={pending} aria-busy={pending} className="business-form split" method="post" action="/api/v1/log-sources" aria-labelledby={title} onSubmit={submit} onInput={() => { setInvalid(''); setNotice('') }}>
+  return <form data-unsaved={dirty} onChange={() => setDirty(true)} inert={pending} aria-busy={pending} className="business-form split" method="post" action="/api/v1/log-sources" aria-labelledby={title} onSubmit={submit} onInput={() => { setInvalid(''); setNotice('') }}>
     <div className="field"><label htmlFor="source-name">来源主机名（必填）</label>
       <Input id="source-name" name="name" required maxLength={128} defaultValue={source?.name} spellCheck={false} {...field('/name')} />
       <small>SSH 须与日志中的主机名一致，Nginx 使用稳定的来源标识。</small></div>
-    <div className="field"><label htmlFor="source-format">解析格式（必填）</label><Select id="source-format" value={format} onChange={value => { setFormat(value); setInvalid(''); setNotice('') }} {...field('/format')}
+    <div className="field"><label htmlFor="source-format">解析格式（必填）</label><Select id="source-format" value={format} onChange={value => { setDirty(true); setFormat(value); setInvalid(''); setNotice('') }} {...field('/format')}
           options={Object.entries(formats).map(([value, label]) => ({ value, label }))} /></div>
     {format === 'ssh_rfc3164' && <>
       <div className="field"><label htmlFor="source-year">日志年份（必填）</label><Input id="source-year" name="year" type="number" min={1} max={9999} defaultValue={source?.year} required {...field('/year')} /></div>
@@ -300,7 +318,7 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
     {canBind && <div className="field">
       <label htmlFor="source-ref">部署授权条目</label>
       <Select id="source-ref" value={selectedRef} disabled={!options.data?.length}
-        onChange={value => { setRef(value); setInvalid(''); setNotice('') }} {...field('/source_ref')}
+        onChange={value => { setDirty(true); setRef(value); setInvalid(''); setNotice('') }} {...field('/source_ref')}
           options={[{ value: '', label: '暂不绑定' }, ...(options.data ?? []).map(option => ({ value: option.source_ref, label: option.label }))]} />
       <QueryState {...options} retry={options.reload} />
       {options.data?.length === 0 && <small>暂无可用条目。请联系部署者更新 sources.json 并重启 API 服务。</small>}

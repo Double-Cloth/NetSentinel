@@ -3,7 +3,7 @@ import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
-import type { Session } from '../../shared/api/session'
+import { roleNames, type Session } from '../../shared/api/session'
 import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { alertStatus, type Alert as AlertRecord, type AlertAction, type Assignee } from './types'
 
@@ -69,7 +69,8 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
     event.preventDefault()
     if (!canSubmit) return
     if (terminal &&
-        !await confirm('确定' + actionNames[action] + '？提交后无法重新打开此告警。')) return
+        !await confirm('确定' + actionNames[action] + '？提交后无法重新打开此告警。', actionNames[action])) return
+    if (action === 'assign' && !await confirm('转派后当前负责人可能失去处置权限。新负责人为 ' + target?.username + '。', '转派负责人')) return
     void send(action)
   }
 
@@ -79,7 +80,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
     {claimable && <Button type="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</Button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}
     {session.permissions.includes('alerts.act') && !canAct && <p>{claimable ? '请先认领，再添加备注、关闭或标记误报。' : '仅管理员或当前负责人可处置此告警。'}</p>}
-    {canAct && <form className="business-form" onSubmit={submit}>
+    {canAct && <form data-unsaved={!!reason.trim() || !!target} className="business-form" onSubmit={submit}>
       <div className="field"><label htmlFor="alert-action">处置操作</label><Select id="alert-action" value={action} disabled={pending} onChange={setAction}
           options={[
           { value: 'comment', label: '追加备注' },
@@ -109,7 +110,7 @@ function AssigneeSelector({ selected, current, disabled, onSelect }: { selected?
           options={[
       ...(selected && !users.data?.items.some(item => item.id === selected.id) ? [{ value: selected.id, label: selected.username }] : []),
       ...(users.data?.items ?? []).map(user => ({ value: user.id, disabled: user.id === current,
-        label: <>{user.username} · {user.role === 'admin' ? '管理员' : '分析员'}{user.id === current ? '（当前负责人）' : ''}</> })),
+        label: <>{user.username} · {roleNames[user.role]}{user.id === current ? '（当前负责人）' : ''}</> })),
     ]} /></div><QueryState {...users} retry={users.reload} />
     {users.data && <PageControls page={users.data} onPage={setOffset} />}
   </>

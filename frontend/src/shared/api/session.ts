@@ -20,3 +20,7 @@ export async function requestSession(action: 'login' | 'me' | 'logout', options:
 }
 
 export const roleNames: Record<Session['user']['role'], string> = { admin: '管理员', analyst: '安全分析员', auditor: '审计者' }
+
+export function validPassword(value: string) {
+  return [...value].length >= 12 && new TextEncoder().encode(value).length <= 72
+}
