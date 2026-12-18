@@ -64,7 +64,7 @@ Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.c
 | 工作台接入 `lab-ssh` | `.\start.cmd all` | `.\stop.cmd all` |
 | 授权采集工作台 | `.\start.cmd sources` | `.\stop.cmd sources` |
 
-每次启动都从当前目录的源码构建，保留数据卷。脚本不会自动拉取远端代码，更新仓库后再次运行即可。构建失败时脚本报错退出，原来运行的服务可能仍在提供旧版本。工作台默认访问 [127.0.0.1:8088](http://127.0.0.1:8088)。`test` 和 `lab` 等效，只操作独立日志主机，显示[本机模拟台](http://127.0.0.1:8090)、临时登录凭据和 Docker 内网 SFTP 地址。
+每次启动都从当前目录的源码构建，保留数据卷。脚本不会自动拉取远端代码，更新仓库后再次运行即可。构建失败时脚本报错退出，原来运行的服务可能仍在提供旧版本。工作台默认访问 [127.0.0.1:8088](http://127.0.0.1:8088)。`test` 和 `lab` 等效，只操作独立日志主机，显示[本机模拟台](http://127.0.0.1:8090)、模拟台密码和 Docker 内网 SFTP 地址。分别启动常规工作台和测试主机不会接通采集，请使用 `.\start.cmd all`。
 
 [首次启动](#首次启动) · [更新与重启](#以后每次启动) · [授权采集](#授权采集) · [独立演练](#独立演练) · [本地开发](#本地启动) · [停止服务](#停止服务)
 
@@ -125,10 +125,10 @@ docker compose -f compose.yml -f deploy/compose.sources.yml ps -a
 
 ### 独立演练
 
-**仅生成日志**时运行 `.\start.cmd test` 或以下命令。确认 Docker 内网段 `172.30.139.0/24` 可用。`lab-ssh` 在 `172.30.139.10:2222` 提供只读 SFTP，不对宿主机开放 SSH 端口。每次启动会重建模拟主机容器，保留密钥和日志，并自动开始一轮演练。
+**仅生成日志**时运行 `.\start.cmd test` 或以下命令。确认 Docker 内网段 `172.30.139.0/24` 可用。`lab-ssh` 在 `172.30.139.10:2222` 提供只读 SFTP，不对宿主机开放 SSH 端口。重复执行时复用配置和镜像未变的运行中容器。模拟台进程重新启动时会恢复默认演练计划，保留[模拟台密码](deploy/lab/README.md#模拟台)、密钥和日志。
 
 ```sh
-docker compose -p netsentinel-lab -f deploy/lab/compose.yml up --build --force-recreate -d --wait
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml up --build -d --wait
 docker compose -p netsentinel-lab -f deploy/lab/compose.yml ps -a
 ```
 

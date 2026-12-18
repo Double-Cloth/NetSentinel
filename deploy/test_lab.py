@@ -9,12 +9,27 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from lab.console import Server, Stream, Handler
+from lab.console import Server, Stream, Handler, console_password
 
 
 class LabTests(unittest.TestCase):
     def setUp(self):
         self.stream = Stream()
+
+    def test_console_password_reused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "password")
+            password = console_password(path)
+            self.assertRegex(password, r"^[A-Za-z0-9_-]{22}$")
+            self.assertEqual(console_password(path), password)
+            self.assertEqual(path.read_text().strip(), password)
+            if sys.platform != "win32":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            for invalid in ("", "broken", password + "\nextra"):
+                path.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    console_password(path)
+                self.assertEqual(path.read_text(), invalid)
 
     def test_schedule_and_stop(self):
         with patch.object(self.stream, "emit") as emit, patch("time.monotonic") as clock:
@@ -57,9 +72,25 @@ class LabTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         client = http.client.HTTPConnection(*server.server_address, timeout=3)
         self.addCleanup(client.close)
-        client.request("GET", "/state")
+        for path in ("/", "/console.css", "/console.js"):
+            client.request("GET", path)
+            with client.getresponse() as response:
+                self.assertEqual(response.status, 200)
+                self.assertIsNone(response.getheader("WWW-Authenticate"))
+                self.assertNotIn(server.auth, response.read())
+        client.request("GET", "/", headers={"Host": "example.org"})
+        self.assertEqual(client.getresponse().status, 403)
+        for method, path in (("GET", "/state"), ("POST", "/control"), ("POST", "/")):
+            client.request(method, path)
+            self.assertEqual(client.getresponse().status, 401)
+        client.request("GET", "/state", headers={"Authorization": "Basic wrong"})
         self.assertEqual(client.getresponse().status, 401)
         headers = {"Authorization": server.auth.decode(), "Content-Type": "application/json"}
+        client.request("GET", "/state", headers=headers)
+        with client.getresponse() as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+            self.assertEqual(json.load(response)["version"], 0)
         for origin, expected in [("http://example.org", 403), (f"http://127.0.0.1:{server.server_port}", 200)]:
             headers["Origin"] = origin
             client.request("POST", "/control", json.dumps(dict(version=0, action="stop")), headers)

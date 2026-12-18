@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 import random
 import re
 import secrets
@@ -12,6 +13,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SCENES = ("test", "R-001", "R-003", "R-004", "R-005", "normal")
+
+
+def console_password(path):
+    # 仅首次启动创建。文件损坏时拒绝启动，避免静默更换密码或接受空值。
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        password = path.read_text(encoding="ascii").rstrip("\n")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{22}", password):
+            raise ValueError("模拟台密码文件损坏，请按演练手册重置密码")
+        return password
+    with os.fdopen(fd, "w", encoding="ascii") as file:
+        password = secrets.token_urlsafe(16)
+        file.write(password + "\n")
+    return password
 
 
 class Stream:
@@ -105,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
         if status == 401:
             self.send_header("WWW-Authenticate", 'Basic realm="lab-ssh"')
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -116,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
         if not re.fullmatch(r"(127\.0\.0\.1|localhost)(:[0-9]+)?", host):
             self.respond(403)
             return False
+        if self.command == "GET" and self.path in ("/", "/console.js", "/console.css", "/favicon.ico"):
+            return True
         if not secrets.compare_digest(self.headers.get("Authorization", "").encode(), self.server.auth):
             self.respond(401)
             return False
@@ -131,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path in ("/", "/console.js", "/console.css"):
             name = self.path[1:] or "index.html"
             mime = {"html": "text/html", "js": "text/javascript", "css": "text/css"}
-            self.respond(200, Path(name).read_bytes(), mime[name.split(".")[-1]])
+            self.respond(200, Path(__file__).with_name(name).read_bytes(), mime[name.split(".")[-1]])
         else:
             self.respond(404)
 
@@ -158,10 +176,7 @@ class Server(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     server = Server(("0.0.0.0", 8090), Handler)
-    password = secrets.token_urlsafe(16)
-    path = Path("/run/lab-password")
-    path.touch(mode=0o600)
-    path.write_text(password + "\n")
+    password = console_password(Path("/run/lab/password"))
     server.auth = b"Basic " + base64.b64encode(("lab:" + password).encode())
     server.stream = Stream()
     server.stream.execute()

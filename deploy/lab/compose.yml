@@ -24,6 +24,7 @@ services:
         condition: service_started
     volumes:
       - logs:/srv/fixture/export
+      - console:/run/lab
     restart: unless-stopped
 
   host:
@@ -48,6 +49,7 @@ networks:
         - subnet: 172.30.139.0/24
 
 volumes:
+  console:
   keys:
   logs:
   sources:

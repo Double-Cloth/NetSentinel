@@ -5,10 +5,35 @@
 <title>SSH 告警演练 · lab-ssh</title>
 <link rel="stylesheet" href="/console.css">
 <script defer src="/console.js"></script>
-<header><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M6 12h3l2-4 2 8 2-4h3"/></svg>NetSentinel <span>独立演练</span><code>lab-ssh</code></div></header>
+<body>
+<main id="login">
+  <form id="signin" method="post">
+    <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M6 12h3l2-4 2 8 2-4h3"/></svg>NetSentinel</div>
+    <h1>登录演练模拟台</h1>
+    <p>主机 <b>lab-ssh</b> · 账号 <b>lab</b></p>
+    <label for="password">模拟台密码</label>
+    <div class="password-field">
+      <input id="password" type="password" required autofocus autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="password-hint login-error">
+      <button id="reveal" type="button" aria-label="显示密码" aria-controls="password">显示</button>
+    </div>
+    <div id="login-error" role="alert"></div>
+    <p id="password-hint">粘贴启动窗口中的密码。重启后仍可使用。</p>
+    <button id="submit" class="primary">登录模拟台</button>
+    <details>
+      <summary>在哪里查看密码？</summary>
+      <p>在项目根目录运行以下命令，复制输出的密码。</p>
+      <pre id="command">docker compose -p netsentinel-lab -f deploy/lab/compose.yml exec -T stream cat /run/lab-password</pre>
+      <button type="button" id="copy">复制命令</button>
+      <span id="copied" role="status"></span>
+    </details>
+    <noscript>请启用 JavaScript 后刷新页面。</noscript>
+  </form>
+</main>
+<div id="console" hidden>
+<header><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z M6 12h3l2-4 2 8 2-4h3"/></svg>NetSentinel <span>独立演练</span><code>lab-ssh</code><button id="logout">退出</button></div></header>
 <main>
-<h1>SSH 告警演练</h1>
-<p>模拟主机只写入合成日志。请先关闭真实外部通知，在工作台启用采集后查看实际告警。</p>
+<h1 tabindex="-1" id="heading">SSH 告警演练</h1>
+<p>请先关闭真实外部通知。运行 <b>.\start.cmd all</b> 接入工作台，再绑定 lab-ssh 并启用采集。SFTP 使用独立密钥。</p>
 <section class="schedule">
   <div>
     <h2>当前计划 <span id="status" role="status">正在读取…</span></h2>
@@ -45,4 +70,6 @@
 <div id="records"></div>
 </section>
 </main>
+</div>
+</body>
 </html>

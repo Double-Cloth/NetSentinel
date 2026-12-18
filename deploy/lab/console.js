@@ -12,6 +12,56 @@ let state, timer, lastRead
 let pendingRead
 let writing = false
 let deadline, tick
+let authorization
+const password = byId('password')
+
+function reveal(visible) {
+  password.type = visible ? 'text' : 'password'
+  byId('reveal').textContent = visible ? '隐藏' : '显示'
+  byId('reveal').setAttribute('aria-label', byId('reveal').textContent + '密码')
+}
+
+function showLogin(message) {
+  authorization = null
+  byId('console').hidden = true
+  byId('login').hidden = false
+  byId('login-error').textContent = message
+  reveal(false)
+  password.value = ''
+  password.focus()
+}
+
+byId('reveal').onclick = () => reveal(password.type === 'password')
+byId('logout').onclick = () => location.reload()
+byId('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(byId('command').textContent)
+    byId('copied').textContent = '命令已复制'
+  } catch {
+    byId('copied').textContent = '请手动复制上方命令'
+  }
+}
+
+byId('signin').onsubmit = async event => {
+  event.preventDefault()
+  const submit = byId('submit')
+  if (submit.disabled) return
+  const value = password.value.trim()
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return showLogin('请只粘贴模拟台密码。')
+  byId('login-error').textContent = ''
+  password.readOnly = submit.disabled = true
+  submit.textContent = '正在登录…'
+  // 仅在当前页面内存中保留请求头，不依赖浏览器缓存的旧凭据。
+  authorization = 'Basic ' + btoa('lab:' + value)
+  password.value = ''
+  reveal(false)
+  try {
+    await sync()
+  } finally {
+    password.readOnly = submit.disabled = false
+    submit.textContent = '登录模拟台'
+  }
+}
 
 function select(key) {
   selected = key
@@ -90,7 +140,8 @@ function render(data) {
 }
 
 async function sync(action) {
-  if (writing) return
+  if (writing || !authorization) return
+  const signingIn = !byId('login').hidden
   clearTimeout(timer)
   pendingRead?.abort()
   const controller = new AbortController()
@@ -100,29 +151,36 @@ async function sync(action) {
   if (action) byId('feedback').textContent = {once:'正在写入…', start:'正在启动…', stop:'正在停止…'}[action]
   byId('retry').disabled = true
   let message = ''
-  let denied = false
+  let denied = 0
   try {
     if (action) {
       const response = await fetch('/control', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
+        method: 'POST', credentials: 'omit', headers: {'Content-Type': 'application/json', Authorization: authorization},
         body: JSON.stringify({action, scene: selected, interval: byId('interval').valueAsNumber, version: state.version}),
         signal: AbortSignal.timeout(8000),
       })
       message = response.ok ? {once:'已写入一轮日志', start:'已写入首轮并开始持续生成', stop:'已停止自动写入'}[action]
         : response.status === 409 ? '计划已变化，请核对后重新操作。' : '操作失败，请核对当前计划。'
-      denied = [401, 403].includes(response.status)
-      if (denied) throw new Error()
+      if ([401, 403].includes(response.status)) {
+        denied = response.status
+        throw new Error()
+      }
     }
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
-    const response = await fetch('/state', {signal})
+    const response = await fetch('/state', {signal, credentials: 'omit', headers: {Authorization: authorization}})
     if (!response.ok) {
-      denied = [401, 403].includes(response.status)
+      if ([401, 403].includes(response.status)) denied = response.status
       throw new Error()
     }
     const data = await response.json()
     if (controller.signal.aborted) return
     state = data
     render(state)
+    if (signingIn) {
+      byId('login').hidden = true
+      byId('console').hidden = false
+      byId('heading').focus()
+    }
     lastRead = new Date().toISOString()
     byId('error').textContent = state.error
     byId('retry').hidden = true
@@ -132,10 +190,16 @@ async function sync(action) {
     if (controller.signal.aborted) return
     state = null
     renderPlan(null, denied ? '无访问权限' : '连接中断')
-    if (denied) byId('records').replaceChildren()
     byId('feedback').textContent = ''
-    byId('error').textContent = denied ? '请核对本次启动的登录凭据。'
-      : '无法确认当前状态，请重试连接并核对记录。' + (lastRead ? '上次读取 UTC ' + lastRead : '')
+    if (denied || signingIn) {
+      byId('records').replaceChildren()
+      byId('error').textContent = ''
+      lastRead = null
+      if (denied === 403) return showLogin('访问受限，请使用启动窗口中的本机地址。')
+      if (denied === 401) return showLogin(signingIn ? '密码错误，请核对模拟台密码后重试。' : '密码已失效，请重新登录。')
+      return showLogin('无法连接模拟台，请检查 stream 服务后重试。')
+    }
+    byId('error').textContent = '无法确认当前状态，请重试连接并核对记录。' + (lastRead ? '上次读取 UTC ' + lastRead : '')
     byId('retry').hidden = false
   } finally {
     if (!controller.signal.aborted) {
@@ -153,4 +217,3 @@ byId('schedule').onsubmit = event => {
   event.preventDefault()
   if (state) sync('start')
 }
-sync()
