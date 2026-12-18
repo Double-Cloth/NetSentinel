@@ -1,3 +1,6 @@
+import { column } from '../../shared/ui/column'
+import { Button, Empty, Input, Table } from 'antd'
+import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { FilterPanel, TimeRange } from '../../shared/ui/FilterPanel'
 import { Icon } from '../../shared/ui/Icon'
 import type { FormEvent } from 'react'
@@ -35,25 +38,27 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
       <input type="hidden" name="dataset_id" value={params.get('dataset_id') ?? ''} />
       <input type="hidden" name="assignee_id" value={params.get('assignee_id') ?? ''} />
       <div className="filter-fields">
-        <div className="field"><label htmlFor="alert-rule">规则 ID</label><input id="alert-rule" name="rule_id" defaultValue={params.get('rule_id') ?? ''} /></div>
-        <div className="field"><label htmlFor="alert-severity">严重性</label><select id="alert-severity" name="severity" defaultValue={params.get('severity') ?? ''}><option value="">全部严重性</option>{Object.entries(severityNames).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
-        <div className="field"><label htmlFor="alert-status">告警状态</label><select id="alert-status" name="status" defaultValue={params.get('status') ?? ''}><option value="">全部状态</option><option value="active">待处置（含已认领）</option>{Object.entries(alertStatus).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div>
-        <div className="field"><label htmlFor="alert-ip">证据来源 IP</label><input id="alert-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} /></div>
-        <div className="field"><label htmlFor="alert-task">任务 ID</label><input id="alert-task" name="task_id" defaultValue={params.get('task_id') ?? ''} /></div>
+        <div className="field"><label htmlFor="alert-rule">规则 ID</label><Input id="alert-rule" name="rule_id" defaultValue={params.get('rule_id') ?? ''} /></div>
+        <div className="field"><label htmlFor="alert-severity">严重性</label><FilterSelect id="alert-severity" name="severity" defaultValue={params.get('severity') ?? ''}
+          options={[{ value: '', label: '全部严重性' }, ...Object.entries(severityNames).map(([value, label]) => ({ value, label }))]} /></div>
+        <div className="field"><label htmlFor="alert-status">告警状态</label><FilterSelect id="alert-status" name="status" defaultValue={params.get('status') ?? ''}
+          options={[{ value: '', label: '全部状态' }, { value: 'active', label: '待处置（含已认领）' }, ...Object.entries(alertStatus).map(([value, label]) => ({ value, label }))]} /></div>
+        <div className="field"><label htmlFor="alert-ip">证据来源 IP</label><Input id="alert-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} /></div>
+        <div className="field"><label htmlFor="alert-task">任务 ID</label><Input id="alert-task" name="task_id" defaultValue={params.get('task_id') ?? ''} /></div>
       </div>
       <TimeRange prefix="alert" params={params} />
-      <button type="submit">筛选告警</button>
-      <button type="submit" className="secondary" value="mine" aria-pressed={mine}>只看我负责的</button>
-      <button type="reset" onClick={() => go('/alerts')}>清除筛选</button>
+      <Button htmlType="submit" type="primary">筛选告警</Button>
+      <Button htmlType="submit" type={mine ? 'primary' : 'default'} value="mine" aria-pressed={mine}>只看我负责的</Button>
+      <Button htmlType="reset" onClick={() => go('/alerts')}>清除筛选</Button>
     </form></FilterPanel>
-    <section className="panel" aria-labelledby="alerts-heading"><div className="section-heading"><h2 id="alerts-heading">站内告警</h2><button type="button" disabled={query.loading} onClick={query.reload}>刷新告警</button></div><QueryState {...query} retry={query.reload} />
+    <section className="panel" aria-labelledby="alerts-heading"><div className="section-heading"><h2 id="alerts-heading">站内告警</h2><Button loading={query.loading} onClick={query.reload}>刷新告警</Button></div><QueryState {...query} retry={query.reload} />
       {query.data && <>
         <p role="status">{mine ? '我负责的告警' : '符合条件的告警'}共 {query.data.total} 条
           {params.has('dataset_id') && <> · 数据集 <code>{params.get('dataset_id')}</code></>}
         </p>
         {query.data.items.length === 0 ? query.data.total > 0
-          ? <button type="button" onClick={() => { params.delete('offset'); go(`/alerts?${params}`) }}>当前页为空，返回第一页</button>
-          : <p>没有符合条件的告警。请同时核对输入、任务状态及解析诊断。</p>
+          ? <Button onClick={() => { params.delete('offset'); go(`/alerts?${params}`) }}>当前页为空，返回第一页</Button>
+          : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的告警。请同时核对输入、任务状态及解析诊断。" />
           : <AlertTable alerts={query.data.items} onNavigate={onNavigate} returnTo={'/alerts' + (search ? '?' + search : '')} />}
         <Pagination offset={query.data.offset} pageSize={query.data.limit} count={query.data.items.length} hasMore={query.data.has_more} onPage={offset => { params.set('offset', String(offset)); go(`/alerts?${params}`) }} />
       </>}
@@ -62,24 +67,25 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
 }
 
 function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: AlertSummary[]; onNavigate: DatasetNavigation['onNavigate']; returnTo?: string }) {
+  function evidenceLink(alert: AlertSummary) {
+    const url = `/alerts/${alert.id}?back=${encodeURIComponent(returnTo)}`
+    return <a href={url} onClick={event => onNavigate(event, url)}>查看告警证据</a>
+  }
+
   return <div className="table-scroll" role="region" aria-label="告警列表" tabIndex={0}>
-    <table className="data-table responsive-table">
-      <thead><tr><th scope="col">规则 / 严重性</th><th scope="col">状态 / 负责人</th><th scope="col">分组</th><th scope="col">触发时间</th><th scope="col" className="wide-evidence">证据</th></tr></thead>
-      <tbody>{alerts.map(alert => {
-        const url = `/alerts/${alert.id}?back=${encodeURIComponent(returnTo)}`
-        const link = <a href={url} onClick={event => onNavigate(event, url)}>查看告警证据</a>
-        return <tr key={alert.id}>
-          <th scope="row" data-label="规则 / 严重性">
-            <div className="actions"><Severity level={alert.finding.severity} />{alert.finding.rule_id} v{alert.finding.rule_version}</div>
-            <div className="narrow-evidence">{link}</div>
-          </th>
-          <td data-label="状态 / 负责人"><strong>{alertStatus[alert.status]}</strong><br /><span className="muted">{alert.assignee_username || '未认领'}</span></td>
-          <td data-label="分组">{alert.finding.group_values.map(String).join(' / ')}</td>
-          <td data-label="触发时间">{formatTime(alert.finding.trigger_time_us)}</td>
-          <td data-label="证据" className="wide-evidence">{link}</td>
-        </tr>
-      })}</tbody>
-    </table>
+    <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={alerts}
+      columns={[
+        { ...column('规则 / 严重性'), rowScope: 'row', render: (_, alert) => <>
+          <div className="actions"><Severity level={alert.finding.severity} />{alert.finding.rule_id} v{alert.finding.rule_version}</div>
+          <div className="narrow-evidence">{evidenceLink(alert)}</div>
+        </> },
+        { ...column('状态 / 负责人'), render: (_, alert) => <>
+          <strong>{alertStatus[alert.status]}</strong><br /><span className="muted">{alert.assignee_username || '未认领'}</span>
+        </> },
+        { ...column('分组'), render: (_, alert) => alert.finding.group_values.map(String).join(' / ') },
+        { ...column('触发时间'), render: (_, alert) => formatTime(alert.finding.trigger_time_us) },
+        { title: '证据', key: 'evidence', className: 'wide-evidence', render: (_, alert) => evidenceLink(alert) },
+      ]} />
   </div>
 }
 

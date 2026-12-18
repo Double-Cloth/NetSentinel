@@ -1,3 +1,4 @@
+import { Button, Input } from 'antd'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { datetimeValue } from '../api/business'
 import { Icon } from './Icon'
@@ -18,9 +19,9 @@ export function FilterPanel({ params, children }: { params: URLSearchParams; chi
     event.stopPropagation()
     collapse()
   }}>
-    <button ref={toggle} type="button" className="filter-toggle" aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+    <Button ref={toggle} className="filter-toggle" aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
       筛选条件{count > 0 && ` · 已应用 ${count} 项`}<Icon name="down" />
-    </button>
+    </Button>
     <div id={id}>{children}</div>
   </search>
 }
@@ -37,12 +38,12 @@ export function TimeRange({ prefix, params }: { prefix: string; params: URLSearc
   return <>
     <div className="field field-time">
       <label htmlFor={prefix + '-from'}>起始时间（UTC）</label>
-      <input id={prefix + '-from'} name="from_us" type="datetime-local" step="1" defaultValue={from}
+      <Input id={prefix + '-from'} name="from_us" type="datetime-local" step="1" defaultValue={from}
         onInput={event => checkOrder(event.currentTarget)} />
     </div>
     <div className="field field-time">
       <label htmlFor={prefix + '-to'}>结束时间（UTC）</label>
-      <input id={prefix + '-to'} name="to_us" type="datetime-local" step="1" defaultValue={to} min={from}
+      <Input id={prefix + '-to'} name="to_us" type="datetime-local" step="1" defaultValue={to} min={from}
         onInput={event => checkOrder(event.currentTarget)} />
     </div>
   </>

@@ -1,13 +1,16 @@
+import { Alert, Button, Input, Select } from 'antd'
+import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
-import { alertStatus, type Alert, type AlertAction, type Assignee } from './types'
+import { alertStatus, type Alert as AlertRecord, type AlertAction, type Assignee } from './types'
 
 const actionNames: Record<string, string> = { claim: '认领', assign: '转派', comment: '追加备注', close: '关闭告警', false_positive: '标记误报' }
 
-export function DispositionPanel({ alert, session, loading, onRefresh }: { alert: Alert; session: Session; loading: boolean; onRefresh: () => void }) {
+export function DispositionPanel({ alert, session, loading, onRefresh }: { alert: AlertRecord; session: Session; loading: boolean; onRefresh: () => void }) {
+  const confirm = useConfirm()
   const [action, setAction] = useState('comment')
   const [reason, setReason] = useState('')
   const [target, setTarget] = useState<Assignee>()
@@ -62,36 +65,39 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
     } finally { locked.current = false; setPending(false) }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canSubmit) return
     if (terminal &&
-        !window.confirm('确定' + actionNames[action] + '？提交后无法重新打开此告警。')) return
+        !await confirm('确定' + actionNames[action] + '？提交后无法重新打开此告警。')) return
     void send(action)
   }
 
   return <section className="panel" aria-labelledby="disposition-heading">
-    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><button type="button" disabled={pending || loading} onClick={refresh}>刷新状态并保留输入</button></div>
+    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><Button disabled={pending || loading} onClick={refresh}>刷新状态并保留输入</Button></div>
     <p>状态：{alertStatus[alert.status]} · 负责人：{alert.assignee_username || '未认领'}</p>
-    {claimable && <button type="button" className="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</button>}
+    {claimable && <Button type="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</Button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}
     {session.permissions.includes('alerts.act') && !canAct && <p>{claimable ? '请先认领，再添加备注、关闭或标记误报。' : '仅管理员或当前负责人可处置此告警。'}</p>}
     {canAct && <form className="business-form" onSubmit={submit}>
-      <div className="field"><label htmlFor="alert-action">处置操作</label><select id="alert-action" value={action} disabled={pending} onChange={event => setAction(event.target.value)}>
-        <option value="comment">追加备注</option><option value="close" disabled={!active}>关闭告警</option><option value="false_positive" disabled={!active}>标记误报</option>
-        {admin && <option value="assign" disabled={!active}>转派负责人</option>}
-      </select></div>
+      <div className="field"><label htmlFor="alert-action">处置操作</label><Select id="alert-action" value={action} disabled={pending} onChange={setAction}
+          options={[
+          { value: 'comment', label: '追加备注' },
+          { value: 'close', label: '关闭告警', disabled: !active },
+          { value: 'false_positive', label: '标记误报', disabled: !active },
+          ...(admin ? [{ value: 'assign', label: '转派负责人', disabled: !active }] : []),
+        ]} /></div>
       {action === 'assign' && admin && <AssigneeSelector selected={target} current={alert.assignee_id} disabled={pending} onSelect={setTarget} />}
       <div className="field"><label htmlFor="alert-reason">{action === 'comment' ? '备注内容' : '处置理由'}（必填，最多 2000 字符）</label>
-        <textarea id="alert-reason" rows={4} required maxLength={2000} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
+        <Input.TextArea id="alert-reason" rows={4} required maxLength={2000} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
       </div>
       {!active && <p className="muted">{alert.status === 'open' ? '认领后可关闭、标记误报或转派。' : '该告警已进入终态，管理员或原负责人仍可追加备注。'}</p>}
-      <button type="submit" className={terminal ? 'danger' : undefined} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</button>
+      <Button htmlType="submit" type="primary" danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button>
     </form>}
     {error && <p ref={errorRef} className="error-message" role="alert" tabIndex={-1}>{error}</p>}
     {recovery === 'permission' && <p>请点击“刷新状态并保留输入”，核对当前负责人和处置权限。只有管理员或当前负责人可以继续处置。</p>}
     {recovery === 'conflict' && <p>请先点击“刷新状态并保留输入”，核对最新状态后再决定操作。</p>}
-    {message && <p role="status">{message}</p>}
+    {message && <Alert showIcon type="info" title={message} />}
     <ActionHistory key={`${alert.id}:${alert.row_version}`} id={alert.id} />
   </section>
 }
@@ -99,11 +105,12 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
 function AssigneeSelector({ selected, current, disabled, onSelect }: { selected?: Assignee; current: string; disabled: boolean; onSelect: (user?: Assignee) => void }) {
   const [offset, setOffset] = useState(0)
   const users = useAPI<Page<Assignee>>('/alerts/assignees?limit=25&offset=' + offset)
-  return <><div className="field"><label htmlFor="alert-assignee">新负责人（必选）</label><select id="alert-assignee" required disabled={disabled} value={selected?.id ?? ''} onChange={event => onSelect(users.data?.items.find(item => item.id === event.target.value))}>
-    <option value="">请选择启用的管理员或分析员</option>
-    {selected && !users.data?.items.some(item => item.id === selected.id) && <option value={selected.id}>{selected.username}</option>}
-    {users.data?.items.map(user => <option key={user.id} value={user.id} disabled={user.id === current}>{user.username} · {user.role === 'admin' ? '管理员' : '分析员'}{user.id === current ? '（当前负责人）' : ''}</option>)}
-  </select></div><QueryState {...users} retry={users.reload} />
+  return <><div className="field"><label htmlFor="alert-assignee">新负责人（必选）</label><Select id="alert-assignee" disabled={disabled} value={selected?.id} onChange={value => onSelect(users.data?.items.find(item => item.id === value))} placeholder="请选择启用的管理员或分析员"
+          options={[
+      ...(selected && !users.data?.items.some(item => item.id === selected.id) ? [{ value: selected.id, label: selected.username }] : []),
+      ...(users.data?.items ?? []).map(user => ({ value: user.id, disabled: user.id === current,
+        label: <>{user.username} · {user.role === 'admin' ? '管理员' : '分析员'}{user.id === current ? '（当前负责人）' : ''}</> })),
+    ]} /></div><QueryState {...users} retry={users.reload} />
     {users.data && <Pagination offset={offset} count={users.data.items.length} hasMore={users.data.has_more} pageSize={users.data.limit} onPage={setOffset} />}
   </>
 }

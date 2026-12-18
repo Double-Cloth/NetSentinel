@@ -1,3 +1,5 @@
+import { Alert, Button, Empty, Input, Select } from 'antd'
+import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useState, type FormEvent } from 'react'
 import { errorMessage, filterParams, formatTime, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -21,7 +23,7 @@ function Attempts({ item }: { item: Delivery }) {
   return <>
     <QueryState {...query} retry={query.reload} />
     {page && <>
-      {page.items.length === 0 ? <p>尚未开始投递。</p> : <ol className="action-history">
+      {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>尚未开始投递。</>} /> : <ol className="action-history">
         {page.items.map(attempt => <li key={attempt.attempt_no}>
           第 {attempt.attempt_no} 次 · {formatTime(attempt.started_at_us)} · {attempt.finished_at_us === null
             ? '发送中' : <>{attempt.error_code || '已发送'} · 结束于 {formatTime(attempt.finished_at_us)}</>}
@@ -33,12 +35,13 @@ function Attempts({ item }: { item: Delivery }) {
 }
 
 function Retry({ item, csrf, onQueued }: { item: Delivery; csrf: string; onQueued: (result: Delivery) => void }) {
+  const [reason, setReason] = useState<string>()
   const [command] = useState(deliveryCommand)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   async function retry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const reason = String(new FormData(event.currentTarget).get('reason'))
+    if (!reason) return
     setPending(true)
     setError('')
     try {
@@ -51,15 +54,14 @@ function Retry({ item, csrf, onQueued }: { item: Delivery; csrf: string; onQueue
   return <form className="filter-form" method="post" onSubmit={retry}>
     <div className="field">
       <label htmlFor={`reason-${item.id}`}>重投原因</label>
-      <select name="reason" id={`reason-${item.id}`} required disabled={pending}>
-        <option value="">请选择核对结果</option>
-        <option value="remote_recovered">远端恢复</option>
-        <option value="configuration_verified">配置已核对</option>
-        <option value="operator_recheck">人工复核</option>
-      </select>
+      <Select id={`reason-${item.id}`} value={reason} onChange={setReason} disabled={pending} placeholder="请选择核对结果" options={[
+        { value: 'remote_recovered', label: '远端恢复' },
+        { value: 'configuration_verified', label: '配置已核对' },
+        { value: 'operator_recheck', label: '人工复核' },
+      ]} />
       <small>将使用原配置 v{item.config_revision} 重新发送，远端可能收到重复消息。</small>
     </div>
-    <button type="submit" disabled={pending}>{pending ? '正在提交…' : '确认重投'}</button>
+    <Button htmlType="submit" type="primary" disabled={pending || !reason}>{pending ? '正在提交…' : '确认重投'}</Button>
     {error && <p role="alert" className="error-message">{error} 可刷新记录核对状态。</p>}
   </form>
 }
@@ -93,33 +95,31 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
     {manager ? <QueryState {...config} retry={config.reload} /> : <p>当前为只读访问。请联系管理员核对配置或重投。</p>}
     {manager && config.data && <ConfigPanel key={config.data.revision} config={config.data} csrf={session.csrf_token} reload={config.reload}
       onSaved={saved => { setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
-    {notice && <p className="stage-note" role="status">{notice}</p>}
+    {notice && <Alert showIcon type="info" title={notice} />}
     <search><form key={search} className="filter-form" action={settingsPath} method="get" aria-label="筛选投递记录" onSubmit={event => {
       event.preventDefault()
       go(`${settingsPath}?${filterParams(event.currentTarget)}`)
     }}>
       <div className="field">
         <label htmlFor="delivery-status">投递状态</label>
-        <select id="delivery-status" name="status" defaultValue={params.get('status') ?? ''}>
-          <option value="">全部状态</option>
-          {Object.entries(statusNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        <FilterSelect id="delivery-status" name="status" defaultValue={params.get('status') ?? ''}
+          options={[{ value: '', label: '全部状态' }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
       </div>
       <div className="field">
         <label htmlFor="delivery-alert">告警 ID</label>
-        <input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
+        <Input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
       </div>
-      <button type="submit">筛选记录</button>
-      <button type="reset" onClick={() => go(settingsPath)}>清除筛选</button>
+      <Button htmlType="submit" type="primary">筛选记录</Button>
+      <Button htmlType="reset" onClick={() => go(settingsPath)}>清除筛选</Button>
     </form></search>
     <section className="panel notification-panel" aria-labelledby="deliveries-heading">
       <div className="section-heading">
         <h2 id="deliveries-heading">投递记录</h2>
-        <button type="button" disabled={query.loading} onClick={refresh}>刷新记录</button>
+        <Button disabled={query.loading} onClick={refresh}>刷新记录</Button>
       </div>
       <QueryState loading={query.loading && !page} error={query.error} retry={query.reload} />
       {page && <>
-        {page.items.length === 0 ? <p>暂无符合条件的投递记录。请核对筛选条件及通知启用时间。</p>
+        {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的投递记录。请核对筛选条件及通知启用时间。</>} />
           : <ul className="delivery-list">{page.items.map(item => {
             const target = `/alerts/${item.alert_id}?back=${encodeURIComponent(settingsPath + (search ? '?' + search : ''))}`
             return <li key={item.id}>

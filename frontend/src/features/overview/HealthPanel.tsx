@@ -1,3 +1,4 @@
+import { Alert, Button } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
 import { useEffect, useState } from 'react'
 import { fetchHealth, type Health } from '../../shared/api/client'
@@ -38,10 +39,10 @@ export function HealthPanel() {
     <section className="health-panel" aria-labelledby="health-heading" aria-busy={loading}>
       <div className="section-heading">
         <h2 id="health-heading">服务状态</h2>
-        <button type="button" onClick={refresh} disabled={loading}>{loading ? '检查中…' : '重新检查'}<Icon name="refresh" size={15} /></button>
+        <Button onClick={refresh} disabled={loading}>{loading ? '检查中…' : '重新检查'}<Icon name="refresh" size={15} /></Button>
       </div>
       <div aria-live="polite">
-        {error ? <p className="error-message" role="alert">{error}</p> : null}
+        {error ? <Alert showIcon type="error" title={error} /> : null}
         <dl className="health-list">
           {checks.map(([key, label, icon]) => {
             let status = '等待检查'

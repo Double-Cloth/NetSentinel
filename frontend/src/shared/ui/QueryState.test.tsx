@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import { Pagination, QueryState } from './QueryState'
+import { FilterSelect } from './FilterSelect'
 import { JSONDetails } from './JSONDetails'
 import { FilterPanel, TimeRange } from './FilterPanel'
 
@@ -28,4 +29,12 @@ it('筛选数量不含分页，回填 UTC 时间并约束结束时间', () => {
   const html = renderToStaticMarkup(<FilterPanel params={params}><TimeRange prefix="alert" params={params} /></FilterPanel>)
   expect(html).toContain('已应用 2 项')
   expect(html).toContain('min="1970-01-01T00:00:01"')
+})
+
+it('选择器将 URL 初值保留在表单字段，提交接口值而非中文标签', () => {
+  const html = renderToStaticMarkup(<FilterSelect id="task-status" name="status" defaultValue="failed"
+    options={[{ value: '', label: '全部状态' }, { value: 'failed', label: '失败' }]} />)
+  expect(html).toContain('role="combobox"')
+  expect(html).toContain('失败')
+  expect(html).toMatch(/<input type="hidden" name="status" value="failed"/)
 })

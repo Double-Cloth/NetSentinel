@@ -1,3 +1,5 @@
+import { Alert, Button, Checkbox, Input } from 'antd'
+import { useConfirm } from '../../shared/ui/useConfirm'
 import { useState, type FormEvent } from 'react'
 import { errorMessage, jsonRequest, requestAPI } from '../../shared/api/business'
 import { ApiError } from '../../shared/api/client'
@@ -12,6 +14,7 @@ interface Props {
 }
 
 export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) {
+  const confirm = useConfirm()
   const [test] = useState(deliveryCommand)
   const [pending, setPending] = useState<'save' | 'test'>()
   const [error, setError] = useState('')
@@ -23,8 +26,8 @@ export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending || conflict || !dirty) return
-    if (clear && !window.confirm('确认删除已保存的签名密钥？需要重新填写才能恢复。')) return
     const fields = new FormData(event.currentTarget)
+    if (clear && !await confirm('确认删除已保存的签名密钥？需要重新填写才能恢复。')) return
     setPending('save')
     setError('')
     try {
@@ -53,23 +56,23 @@ export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) 
       <form aria-labelledby="config-heading" className="business-form" autoComplete="off" method="post" onSubmit={submit} onChange={() => setDirty(true)}>
         <div className="field">
           <label htmlFor="notify-webhook">Webhook 地址（{config.configured ? '已配置，留空保留' : '启用时必填'}）</label>
-          <input id="notify-webhook" name="webhook" type="password" autoComplete="new-password" disabled={!!pending} required={enabled && !config.configured} />
+          <Input.Password id="notify-webhook" name="webhook" autoComplete="new-password" disabled={!!pending} required={enabled && !config.configured} />
           <small>仅接受飞书官方 HTTPS 机器人地址。保存后不回显凭据。</small>
         </div>
         <div className="field">
           <label htmlFor="notify-secret">签名密钥（{config.secret_configured ? '已配置，留空保留' : '可选'}）</label>
-          <input id="notify-secret" name="secret" type="password" autoComplete="new-password" disabled={clear || !!pending} />
+          <Input.Password id="notify-secret" name="secret" autoComplete="new-password" disabled={clear || !!pending} />
         </div>
-        {config.secret_configured && <label className="choice"><input type="checkbox" checked={clear} disabled={!!pending} onChange={event => setClear(event.target.checked)} />保存时删除原签名密钥</label>}
-        <label className="choice"><input type="checkbox" checked={enabled} disabled={!!pending} onChange={event => setEnabled(event.target.checked)} />启用高危和严重告警的自动通知</label>
+        {config.secret_configured && <Checkbox checked={clear} disabled={!!pending} onChange={event => setClear(event.target.checked)}>保存时删除原签名密钥</Checkbox>}
+        <Checkbox checked={enabled} disabled={!!pending} onChange={event => setEnabled(event.target.checked)}>启用高危和严重告警的自动通知</Checkbox>
         <div className="actions">
-          <button type="submit" disabled={!!pending || conflict || !dirty}>{pending === 'save' ? '正在保存…' : '保存通知配置'}</button>
-          {config.enabled && <button type="button" disabled={!!pending || conflict || dirty} onClick={sendTest}>{pending === 'test' ? '正在提交…' : '发送测试消息'}</button>}
+          <Button htmlType="submit" type="primary" disabled={!!pending || conflict || !dirty}>{pending === 'save' ? '正在保存…' : '保存通知配置'}</Button>
+          {config.enabled && <Button disabled={!!pending || conflict || dirty} onClick={sendTest}>{pending === 'test' ? '正在提交…' : '发送测试消息'}</Button>}
         </div>
         {config.enabled && <small>测试会向已保存的机器人发送消息。修改后请先保存。停用后暂停投递，正在发送的消息仍可能送达。</small>}
       </form>
     </>}
-    {error && <p role="alert" className="error-message">{error}</p>}
-    {(conflict || error || dirty || !config.key_available) && <button type="button" disabled={!!pending} onClick={() => { if (!dirty || window.confirm('放弃未保存的通知配置并重新读取？')) reload() }}>{dirty ? '放弃输入并重新读取配置' : '重新读取配置'}</button>}
+    {error && <Alert showIcon type="error" title={error} />}
+    {(conflict || error || dirty || !config.key_available) && <Button disabled={!!pending} onClick={async () => { if (!dirty || await confirm('放弃未保存的通知配置并重新读取？')) reload() }}>{dirty ? '放弃输入并重新读取配置' : '重新读取配置'}</Button>}
   </section>
 }

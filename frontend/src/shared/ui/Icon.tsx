@@ -1,7 +1,5 @@
 const paths = {
   plus: 'M12 4v16M4 12h16',
-  eye: 'M2 12Q12 -4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-  hidden: 'M3 3l18 18M10 5Q17 4 22 12l-3 4M6 6l-4 6q6 10 15 6M10 10a3 3 0 0 0 4 4',
   users: 'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM2 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2m0-17q6 4 0 8m2 3q3 2 2 6',
   folder: 'M3 5h7l2 3h9v12H3Z',
   server: 'M3 4h18v6H3ZM3 14h18v6H3ZM7 7h1m-1 10h1',
