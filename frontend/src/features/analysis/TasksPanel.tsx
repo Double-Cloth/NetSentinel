@@ -82,7 +82,7 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
         </div>
       )}<PageControls page={query.data} onPage={offset => go(pageURL('/tasks', params, offset))} /></>}
     </section>
-    {session.permissions.includes('tasks.create') ? <CreateTask key={params.get('dataset_id') ?? ''} session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
+    {session.permissions.includes('tasks.create') ? <CreateTask session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
   </>
 }
 

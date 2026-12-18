@@ -123,12 +123,19 @@ export function datetimeValue(us: string | null) {
   return /^\d{4}-/.test(time) ? time.slice(0, 19).replace(' ', 'T') : ''
 }
 
-export function filterParams(form: HTMLFormElement) {
+export function timeFilterValue(text: string, original: string | null) {
+  // datetime-local 在秒为零时会省略秒。未改动的回填值沿用链接中的微秒边界。
+  const value = text.length === 16 ? text + ':00' : text
+  if (original && value === datetimeValue(original)) return original
+  return String(BigInt(Date.parse(text + 'Z')) * 1000n)
+}
+
+export function filterParams(form: HTMLFormElement, applied: URLSearchParams) {
   const params = new URLSearchParams()
   new FormData(form).forEach((value, key) => {
     const text = String(value).trim()
     if (!text) return
-    params.set(key, key.endsWith('_us') ? String(new Date(text + 'Z').getTime() * 1000) : text)
+    params.set(key, key.endsWith('_us') ? timeFilterValue(text, applied.get(key)) : text)
   })
   return params
 }

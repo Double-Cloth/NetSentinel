@@ -12,6 +12,8 @@ import type { PublishedRule, Task } from './types'
 
 export function CreateTask({ session, datasetID, go }: { session: Session; datasetID: string; go: Navigation['go'] }) {
   const datasets = useAPI<Page<Dataset>>('/datasets?limit=100')
+  // 只在进入页面时使用深链接预填。之后筛选任务列表不能覆盖正在编辑的复核表单。
+  const initialDataset = useRef(datasetID)
   const [value, setValue] = useState(datasetID)
   const [lookup, setLookup] = useState(datasetID.trim())
   const selected = value.trim()
@@ -54,7 +56,7 @@ export function CreateTask({ session, datasetID, go }: { session: Session; datas
   return <section className="panel" aria-labelledby="create-task-heading">
     <h2 id="create-task-heading" tabIndex={-1}>手动复核</h2>
     <p>选择就绪数据集，使用当前启用规则，或指定已发布的历史版本。创建后规则快照固定。</p>
-    <form data-unsaved={!!selection.length} className="business-form" method="post" aria-labelledby="create-task-heading" onSubmit={submit}>
+    <form data-unsaved={value !== initialDataset.current || mode !== 'default' || !!selection.length} className="business-form" method="post" aria-labelledby="create-task-heading" onSubmit={submit}>
       <div className="field">
         <label htmlFor="analysis-dataset">待分析数据集 ID（必填）</label>
         <AutoComplete id="analysis-dataset" value={value} onChange={changeDataset} disabled={pending}

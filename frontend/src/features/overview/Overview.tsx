@@ -66,7 +66,7 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
     }} id="metrics-range" hidden={!expanded} className="panel">
       <form className="filter-form" key={search} method="get" action="/" aria-label="按创建时间筛选统计" onSubmit={event => {
         event.preventDefault()
-        applyRange(filterParams(event.currentTarget).toString())
+        applyRange(filterParams(event.currentTarget, params).toString())
       }}>
         <TimeRange prefix="metrics" params={params} />
         <Button htmlType="submit" type="primary">应用范围</Button>

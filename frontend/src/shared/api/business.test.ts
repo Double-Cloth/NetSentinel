@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './client'
-import { transientFailure, errorMessage, requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
+import { timeFilterValue, transientFailure, errorMessage, requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -109,4 +109,12 @@ it('权限、版本、解析和未实现错误均不能复用旧快照', () => {
 it('创建和重跑复核任务共享 JSON 请求头，不为普通写入附加幂等键', () => {
   expect(new Headers(jsonRequest('POST', {}, 'synthetic').headers).get('Idempotency-Key')).toBe('synthetic')
   expect(new Headers(jsonRequest('PATCH', {}).headers).has('Idempotency-Key')).toBe(false)
+})
+
+it('重提筛选保留原微秒边界，编辑时间后按 UTC 精确换算', () => {
+  expect(timeFilterValue('1970-01-01T00:00', '1')).toBe('1')
+  expect(timeFilterValue('1969-12-31T23:59:59', '-1')).toBe('-1')
+  expect(timeFilterValue('2026-11-30T10:00', '1796032800123456')).toBe('1796032800123456')
+  expect(timeFilterValue('2026-11-30T10:00:01', '1796032800123456')).toBe('1796032801000000')
+  expect(timeFilterValue('9999-12-31T23:59:59', null)).toBe('253402300799000000')
 })

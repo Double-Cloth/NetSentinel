@@ -48,9 +48,16 @@ export function FilterForm({ path, params, label, children, view, button, extra,
   }
   return <FilterPanel params={params}>
     <form key={params.toString() + ':' + reset} className="filter-form" method="get" action={path} aria-label={label}
+      onReset={event => {
+        event.preventDefault()
+        setReset(value => value + 1)
+        apply(new URLSearchParams())
+      }}
       onSubmit={event => {
         event.preventDefault()
-        const next = filterParams(event.currentTarget)
+        const next = filterParams(event.currentTarget, params)
+        const limit = params.get('limit')
+        if (limit) next.set('limit', limit)
         const trigger = (event.nativeEvent as SubmitEvent).submitter
         adjust?.(next, trigger instanceof HTMLButtonElement ? trigger.value : '')
         apply(next)
@@ -58,7 +65,7 @@ export function FilterForm({ path, params, label, children, view, button, extra,
       {children}
       <Button htmlType="submit" type="primary">{button ?? label}</Button>
       {extra}
-      <Button htmlType="reset" onClick={() => { setReset(value => value + 1); apply(new URLSearchParams()) }}>清除筛选</Button>
+      <Button htmlType="reset">清除筛选</Button>
     </form>
   </FilterPanel>
 }
