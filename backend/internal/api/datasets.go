@@ -31,8 +31,7 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		} else if detail {
 			allow = "GET, DELETE"
 		}
-		w.Header().Set("Allow", allow)
-		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+		return methodNotAllowed(w, result, allow)
 	}
 	if deps.Datasets == nil {
 		return businessError(result, 503, "DATASETS_UNAVAILABLE", "数据集服务暂不可用")
@@ -117,7 +116,9 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	case errors.As(err, &maxError):
 		return businessError(result, 413, "INPUT_LIMIT_EXCEEDED", "文件超过 4 MiB 或请求过大")
 	case errors.As(err, &parseError):
-		return businessError(result, 422, parseError.Code, "文件或解析配置无效："+parseError.Pointer)
+		status := businessError(result, 422, parseError.Code, "文件或解析配置无效："+parseError.Pointer)
+		result.Error.Details = []FieldError{{Path: parseError.Pointer, Message: result.Error.Message}}
+		return status
 	default:
 		deps.Logger.Error("数据集操作失败", "request_id", result.RequestID, "error", err)
 		return businessError(result, 500, "DATASETS_UNAVAILABLE", "数据集请求失败，请稍后重试")

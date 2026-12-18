@@ -39,17 +39,13 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 		return collectionError(result, collection.ErrNotFound)
 	}
 	if !strings.Contains(", "+expected+", ", ", "+r.Method+", ") {
-		w.Header().Set("Allow", expected)
-		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+		return methodNotAllowed(w, result, expected)
 	}
 	svc := deps.Collection
 	if svc == nil {
 		return businessError(result, 503, "COLLECTION_UNAVAILABLE", "日志采集服务暂不可用")
 	}
-	key := r.Header.Get("Idempotency-Key")
-	if len(r.Header.Values("Idempotency-Key")) != 1 {
-		key = ""
-	}
+	key := idempotencyKey(r)
 	ctx := r.Context()
 	var err error
 	status = http.StatusOK

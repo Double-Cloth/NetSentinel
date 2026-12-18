@@ -81,14 +81,10 @@ func (s *Service) Users(ctx context.Context, actorID string, limit, offset int) 
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		var user ManagedUser
 		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Enabled, &user.RegistrationPending, &user.RowVersion, &user.CreatedAt); err != nil {
 			return page, err
-		}
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
 		}
 		page.Items = append(page.Items, user)
 	}

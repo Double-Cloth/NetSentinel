@@ -25,7 +25,7 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return status
 	}
 	if path == "metrics/summary" && r.Method != http.MethodGet {
-		return ruleMethod(w, result, "GET")
+		return methodNotAllowed(w, result, "GET")
 	}
 	if write && session.User.Role == auth.Auditor {
 		return businessError(result, 403, "PERMISSION_DENIED", "审计者仅可查看分析与告警")
@@ -39,7 +39,8 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		if r.Method != http.MethodPost || parts[0] != "tasks" {
 			return businessError(result, 501, "NOT_IMPLEMENTED", "此操作尚未实现。可创建分析任务或重跑已结束的任务")
 		}
-		if len(r.Header.Values("Idempotency-Key")) != 1 {
+		key := idempotencyKey(r)
+		if key == "" {
 			return businessError(result, 422, "IDEMPOTENCY_KEY_REQUIRED", "请提供唯一 Idempotency-Key")
 		}
 		switch {
@@ -50,12 +51,12 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 			}
 			err = readJSON(w, r, &input)
 			if err == nil {
-				result.Data, err = deps.Analysis.Create(r.Context(), session.User.ID, result.RequestID, r.Header.Get("Idempotency-Key"), input.DatasetID, "", input.Rules...)
+				result.Data, err = deps.Analysis.Create(r.Context(), session.User.ID, result.RequestID, key, input.DatasetID, "", input.Rules...)
 			}
 		case len(parts) == 3 && parts[2] == "rerun":
 			err = readJSON(w, r, &struct{}{})
 			if err == nil {
-				result.Data, err = deps.Analysis.Create(r.Context(), session.User.ID, result.RequestID, r.Header.Get("Idempotency-Key"), "", parts[1])
+				result.Data, err = deps.Analysis.Create(r.Context(), session.User.ID, result.RequestID, key, "", parts[1])
 			}
 		default:
 			err = analysis.ErrNotFound

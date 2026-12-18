@@ -45,8 +45,7 @@ func handleUsers(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		if collection {
 			allow = "GET, POST"
 		}
-		w.Header().Set("Allow", allow)
-		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+		return methodNotAllowed(w, result, allow)
 	}
 	if err != nil {
 		return identityError(w, deps, result, err)
@@ -60,8 +59,7 @@ func handleAudit(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		return status
 	}
 	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
-		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+		return methodNotAllowed(w, result, "GET")
 	}
 	q, err := parseList(r, 25, "actor_id", "action", "object_type", "object_id", "from_us", "to_us")
 	f := auth.AuditFilter{Limit: q.limit, Offset: q.offset, FromUS: q.from, ToUS: q.to, ActorID: q.Get("actor_id"), Action: q.Get("action"), ObjectType: q.Get("object_type"), ObjectID: q.Get("object_id")}

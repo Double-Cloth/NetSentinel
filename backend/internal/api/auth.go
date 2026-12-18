@@ -24,8 +24,7 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 		method = http.MethodGet
 	}
 	if r.Method != method {
-		w.Header().Set("Allow", method)
-		return fail(http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+		return methodNotAllowed(w, result, method)
 	}
 	if deps.Auth == nil {
 		return fail(http.StatusServiceUnavailable, "AUTH_UNAVAILABLE", "认证服务暂不可用")

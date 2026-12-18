@@ -2,7 +2,6 @@ package api
 
 import (
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +38,7 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		}
 	case len(parts) == 3 && parts[1] != "" && parts[2] == "versions":
 		if write {
-			return ruleMethod(w, result, http.MethodGet)
+			return methodNotAllowed(w, result, http.MethodGet)
 		}
 		var limit, offset int
 		limit, offset, err = pageQuery(r)
@@ -56,7 +55,7 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		}
 	case len(parts) == 4 && parts[1] != "" && parts[2] == "versions":
 		if write {
-			return ruleMethod(w, result, http.MethodGet)
+			return methodNotAllowed(w, result, http.MethodGet)
 		}
 		v, e := strconv.Atoi(parts[3])
 		if e != nil || v < 1 {
@@ -66,7 +65,7 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		}
 	case len(parts) == 3 && parts[1] != "" && parts[2] == "publish":
 		if r.Method != http.MethodPost {
-			return ruleMethod(w, result, http.MethodPost)
+			return methodNotAllowed(w, result, http.MethodPost)
 		}
 		var input struct {
 			Revision   *int64 `json:"draft_revision"`
@@ -84,7 +83,7 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		}
 	case len(parts) == 3 && parts[1] != "" && parts[2] == "enabled":
 		if r.Method != http.MethodPatch {
-			return ruleMethod(w, result, http.MethodPatch)
+			return methodNotAllowed(w, result, http.MethodPatch)
 		}
 		var input struct {
 			Enabled    *bool  `json:"enabled"`
@@ -103,21 +102,13 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 	return ruleResult(deps, result, err)
 }
 
-func ruleMethod(w http.ResponseWriter, result *response, allow string) int {
-	w.Header().Set("Allow", allow)
-	return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
-}
-
 func ruleFilter(rawQuery string) (analysis.RuleFilter, error) {
 	var f analysis.RuleFilter
-	q, err := url.ParseQuery(rawQuery)
+	q, err := uniqueQuery(rawQuery)
 	if err != nil {
 		return f, auth.ErrInput
 	}
 	for name, values := range q {
-		if len(values) != 1 {
-			return f, auth.ErrInput
-		}
 		value := values[0]
 		switch name {
 		case "source":

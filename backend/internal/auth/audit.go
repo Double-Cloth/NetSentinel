@@ -61,15 +61,11 @@ func (s *Service) AuditLogs(ctx context.Context, actorID string, f AuditFilter) 
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		var entry AuditEntry
 		var raw string
 		if err := rows.Scan(&entry.ID, &entry.ActorID, &entry.ActorUsername, &entry.Action, &entry.ObjectType, &entry.ObjectID, &entry.RequestID, &raw, &entry.Result, &entry.CreatedAt); err != nil {
 			return page, err
-		}
-		if len(page.Items) == f.Limit {
-			page.HasMore = true
-			break
 		}
 		entry.Change = json.RawMessage(raw)
 		page.Items = append(page.Items, entry)

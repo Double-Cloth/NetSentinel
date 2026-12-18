@@ -25,10 +25,7 @@ func handleNotifications(w http.ResponseWriter, r *http.Request, deps Dependenci
 		return businessError(result, 503, "NOTIFICATION_UNAVAILABLE", "通知服务暂不可用")
 	}
 	ctx := r.Context()
-	key := r.Header.Get("Idempotency-Key")
-	if len(r.Header.Values("Idempotency-Key")) != 1 {
-		key = ""
-	}
+	key := idempotencyKey(r)
 	var err error
 	status = 200
 	switch {
@@ -42,11 +39,11 @@ func handleNotifications(w http.ResponseWriter, r *http.Request, deps Dependenci
 				result.Data, err = svc.UpdateConfig(ctx, session.User.ID, result.RequestID, input)
 			}
 		default:
-			return ruleMethod(w, result, "GET, PUT")
+			return methodNotAllowed(w, result, "GET, PUT")
 		}
 	case path == "test":
 		if r.Method != http.MethodPost {
-			return ruleMethod(w, result, http.MethodPost)
+			return methodNotAllowed(w, result, http.MethodPost)
 		}
 		var input struct {
 			Revision int64 `json:"revision"`
@@ -57,7 +54,7 @@ func handleNotifications(w http.ResponseWriter, r *http.Request, deps Dependenci
 		}
 	case path == "deliveries":
 		if r.Method != http.MethodGet {
-			return ruleMethod(w, result, http.MethodGet)
+			return methodNotAllowed(w, result, http.MethodGet)
 		}
 		var q listQuery
 		if q, err = parseList(r, 25, "status", "alert_id"); err == nil {
@@ -65,7 +62,7 @@ func handleNotifications(w http.ResponseWriter, r *http.Request, deps Dependenci
 		}
 	case len(parts) == 3 && parts[0] == "deliveries" && parts[1] != "" && parts[2] == "attempts":
 		if r.Method != http.MethodGet {
-			return ruleMethod(w, result, http.MethodGet)
+			return methodNotAllowed(w, result, http.MethodGet)
 		}
 		var limit, offset int
 		if limit, offset, err = pageQuery(r); err == nil {
@@ -73,7 +70,7 @@ func handleNotifications(w http.ResponseWriter, r *http.Request, deps Dependenci
 		}
 	case len(parts) == 3 && parts[0] == "deliveries" && parts[1] != "" && parts[2] == "retry":
 		if r.Method != http.MethodPost {
-			return ruleMethod(w, result, http.MethodPost)
+			return methodNotAllowed(w, result, http.MethodPost)
 		}
 		var input notify.RetryInput
 		if err = readJSON(w, r, &input); err == nil {

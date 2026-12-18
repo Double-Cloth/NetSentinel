@@ -80,11 +80,7 @@ func (s *Service) Deliveries(ctx context.Context, status State, alertID string, 
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
-		}
+	for page.Next(rows) {
 		d, err := scanDelivery(rows)
 		if err != nil {
 			return page, err
@@ -112,11 +108,7 @@ func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (p
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
-		}
+	for page.Next(rows) {
 		var a Attempt
 		if err := rows.Scan(&a.Number, &a.StartedAt, &a.FinishedAt, &a.ErrorCode); err != nil {
 			return page, err

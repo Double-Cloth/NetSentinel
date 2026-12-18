@@ -8,8 +8,7 @@ import (
 
 func handleRegistrationSettings(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
 	if r.Method != http.MethodGet && r.Method != http.MethodPatch {
-		w.Header().Set("Allow", "GET, PATCH")
-		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+		return methodNotAllowed(w, result, "GET, PATCH")
 	}
 	session, status := businessSession(r, deps, result, true, r.Method == http.MethodPatch)
 	if status != 0 {

@@ -246,11 +246,7 @@ func (s *Service) List(ctx context.Context, limit, offset int, attentionFirst bo
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
-		}
+	for page.Next(rows) {
 		source, err := scanSource(rows, now)
 		if err != nil {
 			return page, err

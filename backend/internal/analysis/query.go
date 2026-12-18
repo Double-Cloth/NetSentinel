@@ -52,14 +52,10 @@ func (s *Service) Tasks(ctx context.Context, f Filter) (pagination.Page[Task], e
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		task, err := scanTask(rows)
 		if err != nil {
 			return page, err
-		}
-		if len(page.Items) == f.Limit {
-			page.HasMore = true
-			break
 		}
 		page.Items = append(page.Items, task)
 	}
@@ -219,15 +215,11 @@ func (s *Service) Evidence(ctx context.Context, id string, f Filter) (pagination
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		var evidence Evidence
 		var raw string
 		if err := rows.Scan(&evidence.Ordinal, &evidence.StageID, &raw); err != nil {
 			return page, err
-		}
-		if len(page.Items) == f.Limit {
-			page.HasMore = true
-			break
 		}
 		if err := json.Unmarshal([]byte(raw), &evidence.Event); err != nil {
 			return page, err

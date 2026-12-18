@@ -201,14 +201,10 @@ func (s *Service) AlertActions(ctx context.Context, id string, limit, offset int
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		a, err := scanAction(rows)
 		if err != nil {
 			return page, err
-		}
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
 		}
 		page.Items = append(page.Items, a)
 	}
@@ -242,14 +238,10 @@ func (s *Service) AlertAssignees(ctx context.Context, actor string, limit, offse
 		return page, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	for page.Next(rows) {
 		var u Assignee
 		if err := rows.Scan(&u.ID, &u.Username, &u.Role); err != nil {
 			return page, err
-		}
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
 		}
 		page.Items = append(page.Items, u)
 	}

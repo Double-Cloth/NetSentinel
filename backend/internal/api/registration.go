@@ -19,8 +19,7 @@ func handleRegistration(w http.ResponseWriter, r *http.Request, deps Dependencie
 		method = http.MethodGet
 	}
 	if r.Method != method {
-		w.Header().Set("Allow", method)
-		return businessError(result, 405, "METHOD_NOT_ALLOWED", "请求方法不受支持")
+		return methodNotAllowed(w, result, method)
 	}
 	if deps.Auth == nil {
 		return businessError(result, 503, "AUTH_UNAVAILABLE", "认证服务暂不可用")

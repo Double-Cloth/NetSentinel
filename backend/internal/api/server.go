@@ -85,9 +85,7 @@ func New(deps Dependencies) http.Handler {
 			status = handleAnalysis(w, r, deps, &result)
 		case "/api/v1/health/live", "/api/v1/health/ready":
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
-				status = http.StatusMethodNotAllowed
-				w.Header().Set("Allow", "GET, HEAD")
-				result.Error = &APIError{Code: "METHOD_NOT_ALLOWED", Message: "请求方法不受支持"}
+				status = methodNotAllowed(w, &result, "GET, HEAD")
 				break
 			}
 			health := Health{Status: "ok"}
@@ -110,17 +108,18 @@ func New(deps Dependencies) http.Handler {
 			}
 			result.Data = health
 		default:
-			if r.URL.Path == "/api/v1/tasks" || strings.HasPrefix(r.URL.Path, "/api/v1/tasks/") || r.URL.Path == "/api/v1/alerts" || strings.HasPrefix(r.URL.Path, "/api/v1/alerts/") || r.URL.Path == "/api/v1/rules" || strings.HasPrefix(r.URL.Path, "/api/v1/rules/") {
+			switch {
+			case resourcePath(r.URL.Path, "/api/v1/tasks"), resourcePath(r.URL.Path, "/api/v1/alerts"), resourcePath(r.URL.Path, "/api/v1/rules"):
 				status = handleAnalysis(w, r, deps, &result)
-			} else if r.URL.Path == sourcesPath || strings.HasPrefix(r.URL.Path, sourcesPath+"/") {
+			case resourcePath(r.URL.Path, sourcesPath):
 				status = handleCollection(w, r, deps, &result)
-			} else if strings.HasPrefix(r.URL.Path, notificationsPath+"/") {
+			case strings.HasPrefix(r.URL.Path, notificationsPath+"/"):
 				status = handleNotifications(w, r, deps, &result)
-			} else if r.URL.Path == "/api/v1/users" || strings.HasPrefix(r.URL.Path, "/api/v1/users/") {
+			case resourcePath(r.URL.Path, "/api/v1/users"):
 				status = handleUsers(w, r, deps, &result)
-			} else if r.URL.Path == "/api/v1/datasets" || strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") {
+			case resourcePath(r.URL.Path, "/api/v1/datasets"):
 				status = handleDatasets(w, r, deps, &result)
-			} else {
+			default:
 				status = http.StatusNotFound
 				result.Error = &APIError{Code: "NOT_FOUND", Message: "请求的接口不存在"}
 			}
@@ -133,4 +132,8 @@ func New(deps Dependencies) http.Handler {
 		}
 		deps.Logger.Info("HTTP 请求完成", "request_id", requestID, "method", r.Method, "status", status, "duration_ms", time.Since(start).Milliseconds())
 	})
+}
+
+func resourcePath(path, root string) bool {
+	return path == root || strings.HasPrefix(path, root+"/")
 }
