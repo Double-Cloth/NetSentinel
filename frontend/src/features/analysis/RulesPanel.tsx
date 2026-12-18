@@ -5,7 +5,7 @@ import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useState } from 'react'
 import { errorMessage, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
-import { QueryState, PageControls } from '../../shared/ui/QueryState'
+import { QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
 import type { Session } from '../../shared/api/session'
 import { pageURL, withSearch, type Navigation } from '../../shared/ui/navigation'
 import { ruleKinds, type DraftSummary, type PublishedRule } from './types'
@@ -39,7 +39,7 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
     <p className="page-description">新任务使用已启用且来源匹配的发布版本，已排队任务保留原快照。</p>
     <section className="panel" aria-labelledby="published-heading">
       <div className="section-heading"><h2 id="published-heading">已发布规则</h2>
-        <Button disabled={query.loading || !!pendingID} onClick={() => { setError(''); query.reload() }}>刷新规则</Button>
+        <RefreshButton loading={query.loading} disabled={!!pendingID} onClick={() => { setError(''); query.reload() }}>刷新规则</RefreshButton>
       </div>
       <FilterForm path="/rules" params={params} go={go} label="筛选已发布规则" button="筛选规则">
       <div className="field"><label htmlFor="rule-type-filter">类型</label><FilterSelect id="rule-type-filter" name="type" defaultValue={params.get('type') ?? ''}
@@ -67,8 +67,8 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
             { ...column('操作'),
               render: (_, rule) => {
                 const edit = '/rules/' + rule.rule_id + '/edit'
-                return <><div className="actions">{canDraft && <a href={edit} onClick={event => onNavigate(event, edit)}>编辑草稿</a>}
-                  {session.permissions.includes('rules.enable') && <Button danger={rule.enabled} loading={pendingID === rule.rule_id} disabled={!!pendingID} onClick={() => void toggle(rule)}
+                return <><div className="row-actions">{canDraft && <a href={edit} onClick={event => onNavigate(event, edit)}>编辑草稿</a>}
+                  {session.permissions.includes('rules.enable') && <Button type="link" danger={rule.enabled} loading={pendingID === rule.rule_id} disabled={!!pendingID} onClick={() => void toggle(rule)}
                     aria-label={(rule.enabled ? '停用 ' : '启用 ') + rule.rule_id}>{rule.enabled ? '停用' : '启用'}</Button>}
                   {!canDraft && (session.permissions.includes('rules.sandbox') ? <a href={edit} onClick={event => onNavigate(event, edit)}>试跑候选规则</a> : '只读')}</div></>
               } },

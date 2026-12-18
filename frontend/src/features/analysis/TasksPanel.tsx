@@ -7,7 +7,7 @@ import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useState } from 'react'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import type { Dataset } from '../datasets/types'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { isActive, phases, taskStatus, type Task } from './types'
@@ -37,22 +37,23 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
   const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeExactJSON })
   return <>
     <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
-    <FilterForm path="/tasks" params={params} go={go} label="筛选任务">
-      <div className="field">
-        <label htmlFor="task-host">来源主机名</label>
-        <Input type="search" id="task-host" name="source_host" placeholder="输入完整或部分主机名" defaultValue={params.get('source_host') ?? ''} />
-      </div>
-      <div className="field">
-        <label htmlFor="task-status">任务状态</label>
-        <FilterSelect id="task-status" name="status" defaultValue={params.get('status') ?? ''}
-          options={[{ value: '', label: '全部状态' }, ...Object.entries(taskStatus).map(([value, label]) => ({ value, label }))]} />
-      </div>
-      <div className="field">
-        <label htmlFor="task-dataset">数据集 ID</label>
-        <Input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} />
-      </div>
-    </FilterForm>
-    <section className="panel" aria-labelledby="tasks-heading"><div className="section-heading"><h2 id="tasks-heading">任务列表</h2><Button loading={query.loading} onClick={query.reload}>刷新任务</Button></div>
+    <section className="panel" aria-labelledby="tasks-heading">
+      <div className="section-heading"><h2 id="tasks-heading" tabIndex={-1}>任务列表</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新任务</RefreshButton></div>
+      <FilterForm path="/tasks" params={params} go={go} label="筛选任务">
+        <div className="field">
+          <label htmlFor="task-host">来源主机名</label>
+          <Input type="search" id="task-host" name="source_host" placeholder="输入完整或部分主机名" defaultValue={params.get('source_host') ?? ''} />
+        </div>
+        <div className="field">
+          <label htmlFor="task-status">任务状态</label>
+          <FilterSelect id="task-status" name="status" defaultValue={params.get('status') ?? ''}
+            options={[{ value: '', label: '全部状态' }, ...Object.entries(taskStatus).map(([value, label]) => ({ value, label }))]} />
+        </div>
+        <div className="field">
+          <label htmlFor="task-dataset">数据集 ID</label>
+          <Input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} />
+        </div>
+      </FilterForm>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请核对筛选条件或输入状态。" /> : (
         <div className="table-scroll" role="region" aria-label="分析任务列表" tabIndex={0}>
@@ -108,7 +109,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
     {task && <section className="panel" aria-labelledby="task-detail-heading">
       <div className="section-heading">
         <h2 id="task-detail-heading">{task.source_host || '主机未知'} · {taskOrigin(task)}</h2>
-        <Button loading={query.loading} onClick={query.reload}>刷新状态</Button>
+        <RefreshButton loading={query.loading} onClick={query.reload}>刷新状态</RefreshButton>
       </div>
       <p>日志时段（UTC）　{eventRange(task)}</p>
       <p className="muted">任务创建时间　{formatTime(task.created_at_us)}</p>
@@ -117,10 +118,16 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
       {isActive(task) && task.total_events > 0 && <Progress aria-label="读取进度" percent={Math.floor(task.processed_events * 100 / task.total_events)} />}
       <p>规则快照：{snapshots.map(snapshot => snapshot.spec.rule_id + ' v' + snapshot.version).join('、')}</p>
       <QueryState {...sourceInput} retry={sourceInput.reload} />
-      {sourceLink && <p><a href={sourceLink} onClick={event => onNavigate(event, sourceLink)}>查看日志源与采集记录</a></p>}
       <p>新增告警 {task.new_alerts}，复用告警 {task.reused_alerts}。{task.stats.engine_elapsed_ns !== undefined && `引擎耗时 ${(task.stats.engine_elapsed_ns / 1e6).toFixed(2)} ms。`}</p>
       {task.error_code && <p className="error-message" role="alert">执行失败：{task.error_code}。阶段：{phases[task.phase] ?? task.phase}。没有发布本次暂存结果，可在排除原因后重跑原快照。</p>}
-      <div className="actions"><a href={`/datasets/${task.dataset_id}`} onClick={event => onNavigate(event, `/datasets/${task.dataset_id}`)}>查看输入与原文</a><a href={`/alerts?task_id=${id}`} onClick={event => onNavigate(event, `/alerts?task_id=${id}`)}>查看本任务告警</a>{session.permissions.includes('tasks.create') && <Button disabled={pending || isActive(task) || !!query.error || query.loading} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</Button>}</div>
+      <div className="task-actions">
+        <div className="actions">
+          <a href={`/alerts?task_id=${id}`} onClick={event => onNavigate(event, `/alerts?task_id=${id}`)}>查看本任务告警</a>
+          <a href={`/datasets/${task.dataset_id}`} onClick={event => onNavigate(event, `/datasets/${task.dataset_id}`)}>查看输入与原文</a>
+          {sourceLink && <a href={sourceLink} onClick={event => onNavigate(event, sourceLink)}>查看日志源与采集记录</a>}
+        </div>
+        {session.permissions.includes('tasks.create') && <Button type={task.status === 'failed' ? 'primary' : 'default'} disabled={pending || isActive(task) || !!query.error || query.loading} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</Button>}
+      </div>
       <p className="error-message" role="alert">{error}</p><JSONDetails title="固定快照、摘要与指标" value={{ snapshot_hash: task.snapshot_hash, snapshot: task.snapshot, stats: task.stats }} />
     </section>}
   </>

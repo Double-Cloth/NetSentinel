@@ -75,6 +75,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
   const canSave = session.permissions.includes('rules.draft')
   const canPublish = session.permissions.includes('rules.publish')
   const publishedRevision = published?.draft_revision === saved?.draft_revision && !!published
+  const readyToPublish = canPublish && !!saved?.draft_revision && !dirty && !conflictID && !publishedRevision
   const latestURL = published && '/rules/' + published.rule_id + '/versions/' + published.snapshot.version
 
 
@@ -87,7 +88,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     setError(''); setMessage(''); setInvalid(false); setPending(true)
     try {
       if (action === 'publish') {
-        if (!canPublish || !saved?.draft_revision || dirty || conflictID || publishedRevision) return
+        if (!readyToPublish || !saved) return
         if (!await confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？', '发布修订', false)) return
         const result = await requestAPI<PublishedRule>('/rules/' + id + '/publish',
           jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeExactJSON)
@@ -150,7 +151,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       {saved && <p>当前草稿修订 {saved.draft_revision || '尚未保存'}。</p>}
       <div className="field">
         <div className="overview-row"><label htmlFor="rule-json">规则 JSON（必填）</label>
-          {dirty && <Button disabled={pending} onClick={async () => {
+          {dirty && <Button type="text" disabled={pending} onClick={async () => {
             if (!await confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？', '放弃修改')) return
             setRaw(baseline); setInvalid(false); setError(''); setMessage('')
           }}>{saved ? '恢复原稿' : '恢复模板'}</Button>}
@@ -159,10 +160,10 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
           aria-invalid={invalid || undefined} aria-describedby={invalid ? 'draft-error' : undefined}
           onChange={event => { setRaw(event.target.value); setInvalid(false); setMessage(''); if (!conflictID) setError('') }} />
       </div>
-      <div className="actions">
+      <div className="form-actions">
         <Button htmlType="submit" type={canSave ? 'default' : 'primary'} value="validate" disabled={pending}>校验规则</Button>
-        {canSave && <Button htmlType="submit" type="primary" value="save" disabled={pending || !!conflictID}>保存草稿</Button>}
-        {canPublish && !!saved?.draft_revision && <Button htmlType="submit" value="publish" disabled={pending || dirty || !!conflictID || publishedRevision}>
+        {canSave && <Button htmlType="submit" type={readyToPublish ? 'default' : 'primary'} value="save" disabled={pending || !!conflictID}>保存草稿</Button>}
+        {canPublish && !!saved?.draft_revision && <Button htmlType="submit" type={readyToPublish ? 'primary' : 'default'} value="publish" disabled={pending || !readyToPublish}>
           发布修订 {saved.draft_revision}</Button>}
       </div>
       {canPublish && saved && dirty && <span className="muted">先保存修改，再发布对应修订。</span>}

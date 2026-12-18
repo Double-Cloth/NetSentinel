@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import { roleNames, type Session } from '../../shared/api/session'
-import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { alertStatus, type Alert as AlertRecord, type AlertAction, type Assignee } from './types'
 
 const actionNames: Record<string, string> = { claim: '认领', assign: '转派', comment: '追加备注', close: '关闭告警', false_positive: '标记误报' }
@@ -75,7 +75,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   }
 
   return <section className="panel" aria-labelledby="disposition-heading">
-    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><Button disabled={pending || loading} onClick={refresh}>刷新状态并保留输入</Button></div>
+    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><RefreshButton disabled={pending} loading={loading} onClick={refresh}>刷新状态并保留输入</RefreshButton></div>
     <p>状态：{alertStatus[alert.status]} · 负责人：{alert.assignee_username || '未认领'}</p>
     {claimable && <Button type="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</Button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}
@@ -93,7 +93,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
         <Input.TextArea id="alert-reason" rows={4} required maxLength={2000} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
       </div>
       {!active && <p className="muted">{alert.status === 'open' ? '认领后可关闭、标记误报或转派。' : '该告警已进入终态，管理员或原负责人仍可追加备注。'}</p>}
-      <Button htmlType="submit" type="primary" danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button>
+      <Button htmlType="submit" type={claimable ? 'default' : 'primary'} danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button>
     </form>}
     {error && <p ref={errorRef} className="error-message" role="alert" tabIndex={-1}>{error}</p>}
     {recovery === 'permission' && <p>请点击“刷新状态并保留输入”，核对当前负责人和处置权限。只有管理员或当前负责人可以继续处置。</p>}

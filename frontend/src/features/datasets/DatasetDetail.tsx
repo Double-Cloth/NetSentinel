@@ -5,7 +5,7 @@ import { FilterForm, TimeRange } from '../../shared/ui/FilterPanel'
 import { useEffect, useRef, useState } from 'react'
 import { decodeExactJSON } from '../../shared/api/client'
 import { useAPI, requestAPI, errorMessage, formatTime, type Page } from '../../shared/api/business'
-import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { formats, classifications, type Dataset, type LogEvent, type RawLine } from './types'
 import type { Session } from '../../shared/api/session'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
@@ -72,23 +72,29 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
           onClick={event => onNavigate(event, `/datasets/${id}?view=lines&classification=error`)}>查看异常行</a>
       </p>}
       {dataset.data.deleted ? <p role="status">已删除，当前仅供历史查阅。原文和证据仍保留。</p>
-        : session.permissions.includes('datasets.delete') && <Button className="delete-dataset" danger loading={deleting} onClick={deleteDataset}>{deleting ? '正在删除…' : '删除数据集'}</Button>}
+        : session.permissions.includes('datasets.delete') && <details className="dataset-management">
+          <summary>管理数据集</summary>
+          <div className="management-actions">
+            <span>删除后不能再次补录同一输入，历史任务、原文和证据仍保留。</span>
+            <Button danger loading={deleting} onClick={deleteDataset}>{deleting ? '正在删除…' : '删除数据集'}</Button>
+          </div>
+        </details>}
       {deleteError && <Alert showIcon type="error" title={deleteError} />}
     </section>}
     <nav className="view-links" aria-label="数据集详情视图">
       <a href={`/datasets/${id}?view=events`} aria-current={view === 'events' ? 'page' : undefined} onClick={event => onNavigate(event, `/datasets/${id}?view=events`)}>有序事件</a>
       <a href={`/datasets/${id}?view=lines`} aria-current={view === 'lines' ? 'page' : undefined} onClick={event => onNavigate(event, `/datasets/${id}?view=lines`)}>原始行与诊断</a>
     </nav>
-    <FilterForm path={`/datasets/${id}`} params={params} go={go} label="筛选数据集内容" view={view} button={view === 'events' ? '筛选事件' : '筛选原始行'}>
-      {view === 'events' ? <>
-        <div className="field"><label htmlFor="event-ip">来源 IP</label><Input id="event-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} spellCheck={false} /></div>
-        <div className="field"><label htmlFor="event-user">事件用户名</label><Input id="event-user" name="username" defaultValue={params.get('username') ?? ''} spellCheck={false} /></div>
-        <TimeRange prefix="event" params={params} />
-      </> : <div className="field"><label htmlFor="line-classification">行分类</label><FilterSelect id="line-classification" name="classification" defaultValue={params.get('classification') ?? ''}
-          options={[{ value: '', label: '全部行' }, ...Object.entries(classifications).map(([value, label]) => ({ value, label }))]} /></div>}
-    </FilterForm>
     <section className="panel" aria-labelledby="dataset-content">
-      <div className="section-heading"><h2 id="dataset-content" tabIndex={-1}>{view === 'events' ? '有序事件' : '原始行与诊断'}</h2><Button loading={query.loading} onClick={query.reload}>刷新内容</Button></div>
+      <div className="section-heading"><h2 id="dataset-content" tabIndex={-1}>{view === 'events' ? '有序事件' : '原始行与诊断'}</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新内容</RefreshButton></div>
+      <FilterForm path={`/datasets/${id}`} params={params} go={go} label="筛选数据集内容" view={view} button={view === 'events' ? '筛选事件' : '筛选原始行'}>
+        {view === 'events' ? <>
+          <div className="field"><label htmlFor="event-ip">来源 IP</label><Input id="event-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} spellCheck={false} /></div>
+          <div className="field"><label htmlFor="event-user">事件用户名</label><Input id="event-user" name="username" defaultValue={params.get('username') ?? ''} spellCheck={false} /></div>
+          <TimeRange prefix="event" params={params} />
+        </> : <div className="field"><label htmlFor="line-classification">行分类</label><FilterSelect id="line-classification" name="classification" defaultValue={params.get('classification') ?? ''}
+            options={[{ value: '', label: '全部行' }, ...Object.entries(classifications).map(([value, label]) => ({ value, label }))]} /></div>}
+      </FilterForm>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
         {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>没有符合条件的{view === 'events' ? '事件' : '原始行'}。</>} /> : <div className="table-scroll" role="region" aria-label="数据集内容表" tabIndex={0}>{view === 'events' ?
@@ -101,7 +107,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
               { title: '用户 / HTTP', key: '用户 / HTTP',
                 render: (_, event) => <>{event.user?.name ?? '—'}{event.http && <><br />{event.http.method} {event.http.path}<br />HTTP {event.http.status}</>}</> },
               { title: '原始证据', key: '原始证据',
-                render: (_, event) => <Button onClick={() => openLine(event.raw_ref.line_no)}>查看第 {event.raw_ref.line_no} 行</Button> },
+                render: (_, event) => <Button type="link" onClick={() => openLine(event.raw_ref.line_no)}>查看第 {event.raw_ref.line_no} 行</Button> },
             ]} /> :
           <Table className="data-table" pagination={false} rowKey="line_no" dataSource={query.data.items as RawLine[]}
             columns={[
@@ -112,7 +118,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
               { title: '字节偏移 / 长度', key: '字节偏移 / 长度',
                 render: (_, line) => <>{line.byte_offset} / {line.byte_length}</> },
               { title: '原文', key: '原文',
-                render: (_, line) => <Button onClick={() => openLine(line.line_no)}>查看第 {line.line_no} 行</Button> },
+                render: (_, line) => <Button type="link" onClick={() => openLine(line.line_no)}>查看第 {line.line_no} 行</Button> },
             ]} />}</div>}
         <PageControls page={query.data} onPage={value => go(pageURL('/datasets/' + id, params, value))} />
       </>}

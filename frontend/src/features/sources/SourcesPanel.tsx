@@ -6,7 +6,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { classifications, formats } from '../datasets/types'
 
@@ -126,12 +126,12 @@ export function SourcesPanel({ session, onNavigate, go, search }: Navigation & {
     <section className="panel" aria-labelledby="sources-heading">
       <div className="section-heading"><h2 id="sources-heading">日志源主机</h2>
         <div className="actions">
-          {session.permissions.includes('sources.manage') && <Button type={adding ? 'default' : 'primary'} aria-expanded={adding} onClick={async () => {
+          <RefreshButton loading={query.loading} onClick={query.reload}>刷新状态</RefreshButton>
+          {session.permissions.includes('sources.manage') && <Button icon={<Icon name={adding ? 'close' : 'plus'} size={16} />} type={adding ? 'default' : 'primary'} aria-expanded={adding} onClick={async () => {
             if (adding && document.querySelector('form[data-unsaved="true"]') && !await confirm('尚未保存的主机设置将丢失。', '放弃添加')) return
             setAdding(!adding)
             if (!adding) window.requestAnimationFrame(() => document.getElementById('source-name')?.focus())
           }}>{adding ? '取消添加' : '添加主机'}</Button>}
-          <Button onClick={query.reload}>刷新状态</Button>
         </div></div>
       {adding && session.permissions.includes('sources.manage') && <>
         <h3 id="create-source-heading">添加主机</h3>
@@ -178,20 +178,26 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
 
   return <>
     <QueryState {...query} retry={query.reload} />
-    {query.data && <section className="panel" aria-labelledby="source-heading">
-      <div className="section-heading"><h2 id="source-heading">{query.data.name}</h2><Button onClick={() => { query.reload(); attempts.reload() }}>刷新状态</Button></div>
-      {query.data.health === 'pending' && managed && <p className="stage-note">请在下方采集设置中绑定部署授权条目，再测试连接。</p>}
-      <p>{formats[query.data.format]} · <SourceHealth health={query.data.health} /> · 每 {query.data.interval_seconds} 秒</p>
-      <p>最近成功 {utcTime(query.data.last_success_at_us)}<br />下次采集 {utcTime(query.data.next_collection_at_us)}</p>
-      {query.data.last_error && <p className="error-message">{query.data.last_error.message} <code>{query.data.last_error.code}</code></p>}
-      <p>已提交断点 {query.data.next_offset} 字节 · 下次读取第 {query.data.next_line} 行{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
-      <p><a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次</a></p>
-      {managed ? <div className="actions">
-        <Button disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</Button>
-        <Button disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</Button>
-      </div> : <p className="muted">当前为只读访问。</p>}
-      <p ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
-    </section>}
+    <div className="source-workspace">
+      {query.data && <section className="panel" aria-labelledby="source-heading">
+        <div className="section-heading"><h2 id="source-heading">{query.data.name}</h2><RefreshButton loading={query.loading || attempts.loading} onClick={() => { query.reload(); attempts.reload() }}>刷新状态</RefreshButton></div>
+        {query.data.health === 'pending' && managed && <p className="stage-note">请在采集设置中绑定部署授权条目，再测试连接。</p>}
+        <p>{formats[query.data.format]} · <SourceHealth health={query.data.health} /> · 每 {query.data.interval_seconds} 秒</p>
+        <p>最近成功 {utcTime(query.data.last_success_at_us)}<br />下次采集 {utcTime(query.data.next_collection_at_us)}</p>
+        {query.data.last_error && <p className="error-message">{query.data.last_error.message} <code>{query.data.last_error.code}</code></p>}
+        <p>已提交断点 {query.data.next_offset} 字节 · 下次读取第 {query.data.next_line} 行{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
+        <p><a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次</a></p>
+        {managed ? <div className="form-actions">
+          <Button type={!query.data.enabled && query.data.health !== 'pending' ? 'primary' : 'default'} disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</Button>
+          <Button type={query.data.health === 'failed' ? 'primary' : 'default'} disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</Button>
+        </div> : <p className="muted">当前为只读访问。</p>}
+        <p ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
+      </section>}
+      {managed && query.data && <section className="panel" aria-labelledby="edit-source-heading">
+        <div className="section-heading"><h2 id="edit-source-heading">编辑采集设置</h2></div>
+        <SourceForm session={session} stale={!!query.error} source={query.data} onSaved={() => { query.reload(); attempts.reload() }} />
+      </section>}
+    </div>
     {selected && <AttemptDetail key={selected} path={apiPath + '/attempts/' + encodeURIComponent(selected)} onNavigate={onNavigate} />}
     <section className="panel" aria-labelledby="attempts-heading">
       <h2 id="attempts-heading">采集与测试记录</h2>
@@ -213,9 +219,6 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
         <PageControls page={attempts.data} onPage={value => go(pageURL(url, params, value))} />
       </>}
     </section>
-    {managed && query.data && <section className="panel" aria-labelledby="edit-source-heading">
-      <h2 id="edit-source-heading">编辑采集设置</h2><SourceForm session={session} stale={!!query.error} source={query.data} onSaved={() => { query.reload(); attempts.reload() }} />
-    </section>}
   </>
 }
 
@@ -310,14 +313,16 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
     <div className="field"><label htmlFor="source-interval">间隔秒数（30–3600，必填）</label>
       <Input id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /></div>
     {canBind && <div className="field">
-      <label htmlFor="source-ref">部署授权条目</label>
+      <div className="field-heading">
+        <label htmlFor="source-ref">部署授权条目</label>
+        <RefreshButton loading={options.loading} onClick={options.reload}>刷新授权条目</RefreshButton>
+      </div>
       <Select id="source-ref" value={selectedRef} disabled={!options.data?.length}
         onChange={value => { setDirty(true); setRef(value); setInvalid(''); setNotice('') }} {...field('/source_ref')}
           options={[{ value: '', label: '暂不绑定' }, ...(options.data ?? []).map(option => ({ value: option.source_ref, label: option.label }))]} />
       <QueryState {...options} retry={options.reload} />
       {options.data?.length === 0 && <small>暂无可用条目。请联系部署者更新 sources.json 并重启 API 服务。</small>}
       <small>{selectedRef ? '保存后无法更换绑定，请核对目标主机。' : '可先保存主机，之后在详情页绑定授权条目，再测试连接或启用采集。'}</small>
-      <Button disabled={options.loading} onClick={options.reload}>刷新授权条目</Button>
     </div>}
     <Checkbox key={selectedRef} disabled={canBind && !selectedRef} id="source-enabled" name="enabled" defaultChecked={source?.enabled ?? false}>启用定时采集</Checkbox>
     <Button htmlType="submit" type="primary" disabled={pending || stale || conflict}>{pending ? '正在保存…' : source ? '保存日志源' : '保存主机'}</Button>

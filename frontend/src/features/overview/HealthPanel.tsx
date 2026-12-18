@@ -1,4 +1,5 @@
-import { Alert, Button } from 'antd'
+import { RefreshButton } from '../../shared/ui/QueryState'
+import { Alert } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
 import { useAPI } from '../../shared/api/business'
 import { fetchHealth, type Health } from '../../shared/api/client'
@@ -16,7 +17,7 @@ export function HealthPanel() {
     <section className="health-panel" aria-labelledby="health-heading" aria-busy={loading}>
       <div className="section-heading">
         <h2 id="health-heading">服务状态</h2>
-        <Button onClick={reload} disabled={loading}>{loading ? '检查中…' : '重新检查'}<Icon name="refresh" size={15} /></Button>
+        <RefreshButton onClick={reload} loading={loading}>重新检查</RefreshButton>
       </div>
       <div aria-live="polite">
         {error ? <Alert showIcon type="error" title={error} /> : null}

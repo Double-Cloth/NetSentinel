@@ -6,7 +6,7 @@ import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useRef, useState, type FormEvent } from 'react'
 import { useAPI, requestAPI, errorMessage, formatTime, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { QueryState, PageControls } from '../../shared/ui/QueryState'
+import { QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
 import { formats, type Dataset } from './types'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 
@@ -17,13 +17,13 @@ export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & 
   return <>
     <p className="page-description">查看定时采集批次、补录快照、事件和原文。</p>
     {params.has('log_source_id') && <p>当前仅显示选定日志源的采集批次。 <a href="/datasets" onClick={event => onNavigate(event, '/datasets')}>查看全部数据集</a></p>}
-    <FilterForm path="/datasets" params={params} go={go} label="筛选数据集">
-      <input type="hidden" name="log_source_id" value={params.get('log_source_id') ?? ''} />
-      <div className="field"><label htmlFor="dataset-source">日志来源</label><FilterSelect id="dataset-source" name="source" defaultValue={params.get('source') ?? ''}
-          options={[{ value: '', label: '全部来源' }, { value: 'ssh', label: 'SSH' }, { value: 'nginx', label: 'Nginx' }]} /></div>
-    </FilterForm>
     <section className="panel" aria-labelledby="datasets-heading">
-      <div className="section-heading"><h2 id="datasets-heading">数据集列表</h2><Button loading={query.loading} onClick={query.reload}>刷新数据集</Button></div>
+      <div className="section-heading"><h2 id="datasets-heading" tabIndex={-1}>数据集列表</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新数据集</RefreshButton></div>
+      <FilterForm path="/datasets" params={params} go={go} label="筛选数据集">
+        <input type="hidden" name="log_source_id" value={params.get('log_source_id') ?? ''} />
+        <div className="field"><label htmlFor="dataset-source">日志来源</label><FilterSelect id="dataset-source" name="source" defaultValue={params.get('source') ?? ''}
+            options={[{ value: '', label: '全部来源' }, { value: 'ssh', label: 'SSH' }, { value: 'nginx', label: 'Nginx' }]} /></div>
+      </FilterForm>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
         {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的数据集。{session.permissions.includes('datasets.import') ? '可在下方补录授权日志。' : '请联系管理员配置日志来源或补录。'}</>} /> : <div className="table-scroll" role="region" aria-label="数据集列表" tabIndex={0}>
@@ -94,7 +94,10 @@ function UploadForm({ session, onImported, onNavigate }: { session: Session; onI
         <Button id="upload-file" aria-invalid={invalid === 'upload-file' || undefined}>选择日志文件</Button>
       </Upload></div>
       {file && <small>文件大小 {file.size.toLocaleString('zh-CN')} 字节</small>}
-      <Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在解析并保存…' : '补录文件'}</Button>
+      <div className="form-actions">
+        <a href="#datasets-heading">返回数据集列表</a>
+        <Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在解析并保存…' : '补录文件'}</Button>
+      </div>
       <p className="error-message" role="alert" ref={summary} tabIndex={-1}>{error}</p>
       {result && <div role="status"><p>{result.reused ? '已复用已有数据集。' : '已保存不可变数据集。'}{result.dataset.status === 'failed' ? '没有有效事件，请查看解析诊断。' : `有效 ${result.dataset.valid_lines} 行，异常 ${result.dataset.error_lines} 行，忽略 ${result.dataset.ignored_lines} 行。`}</p><a href={`/datasets/${result.dataset.id}`} onClick={event => onNavigate(event, `/datasets/${result.dataset.id}`)}>查看本次数据集</a></div>}
     </form>

@@ -1,9 +1,9 @@
-import { Button, Empty, Input, Table } from 'antd'
+import { Empty, Input, Table } from 'antd'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { FilterForm, TimeRange } from '../../shared/ui/FilterPanel'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { useAPI, formatTime, type Page } from '../../shared/api/business'
-import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 
 interface AuditEntry { id: string; actor_id: string; actor_username: string; action: string; object_type: string; object_id: string; request_id: string; change: unknown; result: string; created_at_us: number }
 
@@ -12,19 +12,19 @@ export function AuditPanel({ search, go }: { search: string } & Pick<Navigation,
   const query = useAPI<Page<AuditEntry>>(`/audit-logs?${params.toString()}`)
   return <>
     <p className="page-description">按操作者、动作或对象查询审计记录。时间均为 UTC，变更摘要不含密码和会话凭据。</p>
-    <FilterForm path="/audit" params={params} go={go} label="筛选审计">
-      <div className="filter-fields">
-        <div className="field"><label htmlFor="audit-actor">操作者 ID</label><Input id="audit-actor" name="actor_id" defaultValue={params.get('actor_id') ?? ''} /></div>
-        <div className="field"><label htmlFor="audit-action">动作</label><Input id="audit-action" name="action" defaultValue={params.get('action') ?? ''} placeholder="例如 users.create" /></div>
-        <div className="field"><label htmlFor="audit-object">对象 ID</label><Input id="audit-object" name="object_id" defaultValue={params.get('object_id') ?? ''} /></div>
-        <div className="field"><label htmlFor="audit-object-type">对象类型</label><Input id="audit-object-type" name="object_type" defaultValue={params.get('object_type') ?? ''} /></div>
-      </div>
-      <TimeRange prefix="audit" params={params} />
-    </FilterForm>
     <section className="panel" aria-labelledby="audit-heading">
       <div className="section-heading"><h2 id="audit-heading">审计记录</h2>
-        <Button loading={query.loading} onClick={query.reload}>刷新审计</Button>
+        <RefreshButton loading={query.loading} onClick={query.reload}>刷新审计</RefreshButton>
       </div>
+      <FilterForm path="/audit" params={params} go={go} label="筛选审计">
+        <div className="filter-fields">
+          <div className="field"><label htmlFor="audit-actor">操作者 ID</label><Input id="audit-actor" name="actor_id" defaultValue={params.get('actor_id') ?? ''} /></div>
+          <div className="field"><label htmlFor="audit-action">动作</label><Input id="audit-action" name="action" defaultValue={params.get('action') ?? ''} placeholder="例如 users.create" /></div>
+          <div className="field"><label htmlFor="audit-object">对象 ID</label><Input id="audit-object" name="object_id" defaultValue={params.get('object_id') ?? ''} /></div>
+          <div className="field"><label htmlFor="audit-object-type">对象类型</label><Input id="audit-object-type" name="object_type" defaultValue={params.get('object_type') ?? ''} /></div>
+        </div>
+        <TimeRange prefix="audit" params={params} />
+      </FilterForm>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
         {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的审计记录。" /> : <div className="table-scroll" role="region" aria-label="审计记录表" tabIndex={0}>

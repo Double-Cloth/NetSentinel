@@ -123,12 +123,12 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
           </a>}
           {(path !== '/' || !route.valid) && <div className="page-heading">
             <h1 id="page-heading" tabIndex={-1}>{title}</h1>
-            {shortcut && <Button type="primary" onClick={() => {
+            {route.valid && shortcut && <Button type="primary" onClick={() => {
               const heading = document.getElementById(shortcut[0])
               heading?.focus({ preventScroll: true })
               heading?.scrollIntoView({ block: 'start' })
-            }}><Icon name="plus" />{shortcut[1]}</Button>}
-            {path === '/rules' && can('rules.validate') && <Button type="primary" href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
+            }}><Icon name={path === '/datasets' ? 'upload' : 'task'} />{shortcut[1]}</Button>}
+            {route.valid && path === '/rules' && can('rules.validate') && <Button type="primary" href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
               <Icon name="plus" />{can('rules.draft') ? '新建草稿' : '校验并试跑'}
             </Button>}
           </div>}

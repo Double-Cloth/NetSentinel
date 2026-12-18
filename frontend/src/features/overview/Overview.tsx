@@ -69,8 +69,10 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
         applyRange(filterParams(event.currentTarget, params).toString())
       }}>
         <TimeRange prefix="metrics" params={params} />
-        <Button htmlType="submit" type="primary">应用范围</Button>
-        <Button htmlType="reset" onClick={() => applyRange('')}>全部时间</Button>
+        <div className="filter-actions">
+          <Button htmlType="reset" type="text" onClick={() => applyRange('')}>全部时间</Button>
+          <Button htmlType="submit" color="primary" variant="outlined">应用范围</Button>
+        </div>
       </form>
       <small>按记录创建时间筛选，仅影响统计数字和分析概览。</small>
     </div>

@@ -3,6 +3,18 @@ import { Alert, Button, Spin } from 'antd'
 import type { Page } from '../api/business'
 import { Icon } from './Icon'
 
+interface RefreshProps {
+  children: string
+  onClick: () => void
+  loading?: boolean
+  disabled?: boolean
+}
+
+export function RefreshButton({ children, onClick, loading, disabled }: RefreshProps) {
+  return <Button type="text" className="refresh-button" icon={<Icon name="refresh" size={16} />}
+    htmlType="button" loading={loading} disabled={disabled || loading} onClick={onClick}>{children}</Button>
+}
+
 export function QueryState({ loading, error, retry, data, retryAt }: { retryAt?: number; loading: boolean; data?: unknown; error?: string; retry: () => void }) {
   const [waiting, setWaiting] = useState(false)
   useEffect(() => {

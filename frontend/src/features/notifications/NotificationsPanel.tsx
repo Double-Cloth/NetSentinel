@@ -5,7 +5,7 @@ import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useState, type FormEvent } from 'react'
 import { errorMessage, formatTime, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { ConfigPanel } from './ConfigPanel'
 import { DeliveryStatus } from './DeliverySummary'
@@ -99,22 +99,22 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
     {manager && config.data && <ConfigPanel key={config.data.revision} config={config.data} csrf={session.csrf_token} reload={config.reload}
       onSaved={saved => { setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
     {notice && <Alert showIcon type="info" title={notice} />}
-    <FilterForm path={settingsPath} params={params} go={go} label="筛选投递记录" button="筛选记录">
-      <div className="field">
-        <label htmlFor="delivery-status">投递状态</label>
-        <FilterSelect id="delivery-status" name="status" defaultValue={params.get('status') ?? ''}
-          options={[{ value: '', label: '全部状态' }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
-      </div>
-      <div className="field">
-        <label htmlFor="delivery-alert">告警 ID</label>
-        <Input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
-      </div>
-    </FilterForm>
     <section className="panel notification-panel" aria-labelledby="deliveries-heading">
       <div className="section-heading">
         <h2 id="deliveries-heading">投递记录</h2>
-        <Button disabled={query.loading} onClick={refresh}>刷新记录</Button>
+        <RefreshButton loading={query.loading} onClick={refresh}>刷新记录</RefreshButton>
       </div>
+      <FilterForm path={settingsPath} params={params} go={go} label="筛选投递记录" button="筛选记录">
+        <div className="field">
+          <label htmlFor="delivery-status">投递状态</label>
+          <FilterSelect id="delivery-status" name="status" defaultValue={params.get('status') ?? ''}
+            options={[{ value: '', label: '全部状态' }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
+        </div>
+        <div className="field">
+          <label htmlFor="delivery-alert">告警 ID</label>
+          <Input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
+        </div>
+      </FilterForm>
       <QueryState {...query} retry={query.reload} />
       {page && <>
         {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的投递记录。请核对筛选条件及通知启用时间。</>} />

@@ -72,14 +72,14 @@ export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) 
         </div>
         {config.secret_configured && <Checkbox checked={clear} disabled={!!pending} onChange={event => setClear(event.target.checked)}>保存时删除原签名密钥</Checkbox>}
         <Checkbox checked={enabled} disabled={!!pending} onChange={event => setEnabled(event.target.checked)}>启用高危和严重告警的自动通知</Checkbox>
-        <div className="actions">
-          <Button htmlType="submit" type="primary" disabled={!!pending || conflict || !dirty}>{pending === 'save' ? '正在保存…' : '保存通知配置'}</Button>
+        <div className="form-actions">
           {config.enabled && <Button disabled={!!pending || conflict || dirty} onClick={sendTest}>{pending === 'test' ? '正在提交…' : '发送测试消息'}</Button>}
+          <Button htmlType="submit" type="primary" disabled={!!pending || conflict || !dirty}>{pending === 'save' ? '正在保存…' : '保存通知配置'}</Button>
         </div>
         {config.enabled && <small>测试会向已保存的机器人发送消息。修改后请先保存。停用后暂停投递，正在发送的消息仍可能送达。</small>}
       </form>
     </>}
     {error && <Alert showIcon type="error" title={error} />}
-    {(conflict || error || dirty || !config.key_available) && <Button disabled={!!pending} onClick={async () => { if (!dirty || await confirm('放弃未保存的通知配置并重新读取？', '放弃修改')) reload() }}>{dirty ? '放弃输入并重新读取配置' : '重新读取配置'}</Button>}
+    {(conflict || error || dirty || !config.key_available) && <Button type="text" danger={dirty} disabled={!!pending} onClick={async () => { if (!dirty || await confirm('放弃未保存的通知配置并重新读取？', '放弃修改')) reload() }}>{dirty ? '放弃输入并重新读取配置' : '重新读取配置'}</Button>}
   </section>
 }

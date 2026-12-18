@@ -81,9 +81,12 @@ export function CreateTask({ session, datasetID, go }: { session: Session; datas
         {ready && input.data ? <TaskRulePicker key={input.data.id} source={input.data.format.split('_')[0]} selection={selection}
           disabled={pending} onChange={changeSelection} /> : <p>请先选择并读取就绪数据集，再指定规则版本。</p>}
       </>}
-      <Button htmlType="submit" type="primary" loading={pending} disabled={!ready || (mode === 'explicit' && !selection.length)}>
-        {pending ? '正在排队…' : '创建复核任务'}
-      </Button>
+      <div className="form-actions">
+        <a href="#tasks-heading">返回任务列表</a>
+        <Button htmlType="submit" type="primary" loading={pending} disabled={!ready || (mode === 'explicit' && !selection.length)}>
+          {pending ? '正在排队…' : '创建复核任务'}
+        </Button>
+      </div>
       {error && <Alert type="error" showIcon title={error} />}
     </form>
   </section>
@@ -132,7 +135,7 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
       <Table className="data-table responsive-table" pagination={false} rowKey="rule_id" dataSource={selection} columns={[
         { ...column('规则'), rowScope: 'row', render: (_, entry) => <>{entry.rule_id} · {entry.name}</> },
         { ...column('固定版本'), render: (_, entry) => `v${entry.version}` },
-        { ...column('操作'), render: (_, entry) => <Button htmlType="button" disabled={disabled}
+        { ...column('操作'), render: (_, entry) => <Button type="link" danger htmlType="button" disabled={disabled}
           aria-label={'移除 ' + entry.rule_id} onClick={() => onChange(selection.filter(item => item.rule_id !== entry.rule_id))}>移除</Button> },
       ]} />
     </div>}

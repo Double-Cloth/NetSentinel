@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
-import { Pagination, QueryState } from './QueryState'
+import { Pagination, QueryState, RefreshButton } from './QueryState'
 import { FilterSelect } from './FilterSelect'
 import { JSONDetails } from './JSONDetails'
 import { pageURL } from './navigation'
-import { FilterPanel, TimeRange } from './FilterPanel'
+import { FilterForm, FilterPanel, TimeRange } from './FilterPanel'
 
 it('单页结果省略分页，越过末页仍能回退', () => {
   const render = (offset: number) => renderToStaticMarkup(<Pagination offset={offset} count={0} hasMore={false} onPage={vi.fn()} />)
@@ -45,4 +45,22 @@ it('跳页不修改生效条件，回到第一页移除偏移且不留下问号'
   expect(pageURL('/tasks', params, 10)).toBe('/tasks?status=failed&limit=10&offset=10')
   expect(params.has('offset')).toBe(false)
   expect(pageURL('/tasks', new URLSearchParams('offset=25'), 0)).toBe('/tasks')
+})
+
+it('刷新按钮在表单内不提交，读取期间禁止重复触发', () => {
+  const html = renderToStaticMarkup(<RefreshButton loading onClick={vi.fn()}>刷新记录</RefreshButton>)
+  expect(html).toMatch(/<button[^>]*type="button"/)
+  expect(html).toMatch(/<button[^>]*disabled/)
+  expect(html).toContain('刷新记录')
+})
+
+it('清除和应用筛选使用各自的表单动作，默认提交优先应用筛选', () => {
+  const html = renderToStaticMarkup(<FilterForm path="/alerts" label="筛选告警" params={new URLSearchParams()} go={vi.fn()}
+    extra={<button type="submit" value="mine">只看我负责的</button>}><input name="rule_id" /></FilterForm>)
+  expect(html).toContain('type="reset"')
+  const first = html.indexOf('type="submit"')
+  expect(first).toBeGreaterThan(0)
+  const apply = html.indexOf('筛选告警', first)
+  expect(apply).toBeGreaterThan(first)
+  expect(apply).toBeLessThan(html.indexOf('value="mine"'))
 })

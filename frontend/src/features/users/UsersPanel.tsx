@@ -1,11 +1,12 @@
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { column } from '../../shared/ui/column'
 import { Alert, Button, Checkbox, Input, Radio, Table } from 'antd'
+import { Icon } from '../../shared/ui/Icon'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { requestAPI, jsonRequest, errorMessage, useAPI, formatTime, sessionCheck, type Page } from '../../shared/api/business'
 import { roleNames, validPassword, type Session } from '../../shared/api/session'
-import { QueryState, PageControls } from '../../shared/ui/QueryState'
+import { QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
 
 type Role = Session['user']['role']
 interface ManagedUser { id: string; username: string; role: Role; enabled: boolean; registration_pending: boolean; row_version: number; created_at_us: number }
@@ -28,26 +29,27 @@ function UserAdministration({ session, search, go }: UsersProps) {
   const query = useAPI<Page<ManagedUser>>(`/users?limit=25&offset=${offset}`)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [created, setCreated] = useState(0)
-  const [editing, setEditing] = useState<ManagedUser | null>(null)
+  // undefined 表示编辑区关闭，null 对应新建用户。
+  const [editing, setEditing] = useState<ManagedUser | null>()
+  const trigger = useRef<HTMLElement | null>(null)
   const [notice, setNotice] = useState('')
-  async function selectUser(next: ManagedUser | null) {
+  async function selectUser(next: ManagedUser | null, button: HTMLElement) {
     if (saving) return
-    if (next?.id !== editing?.id || next?.row_version !== editing?.row_version) {
+    if (editing === undefined || next?.id !== editing?.id || next?.row_version !== editing?.row_version) {
       if (dirty && !await confirm('放弃当前尚未保存的用户信息？', '放弃修改')) return
       setDirty(false)
       setEditing(next)
     }
+    trigger.current = button
     setNotice('')
     window.requestAnimationFrame(() => document.getElementById(next ? 'user-form-heading' : 'new-username')?.focus())
   }
   return <>
     <p className="page-description">管理组织内账号、角色与登录权限。需要审核的注册申请排在列表前方。角色、启停或密码变更后，该账号需要重新登录。</p>
     <p role="status" tabIndex={-1} id="user-notice">{notice}</p>
-    <RegistrationSettingsPanel session={session} />
     <section className="panel" aria-labelledby="users-heading">
-      <div className="section-heading"><h2 id="users-heading" tabIndex={-1}>用户列表</h2><div className="actions"><Button loading={query.loading} onClick={query.reload}>刷新用户</Button>
-        <Button type="primary" disabled={saving} onClick={() => selectUser(null)}>新建用户</Button></div></div>
+      <div className="section-heading"><h2 id="users-heading" tabIndex={-1}>用户列表</h2><div className="actions"><RefreshButton loading={query.loading} onClick={query.reload}>刷新用户</RefreshButton>
+        <Button type={editing === undefined ? 'primary' : 'default'} disabled={saving} aria-expanded={editing === null} onClick={event => selectUser(null, event.currentTarget)} icon={<Icon name="plus" size={16} />}>新建用户</Button></div></div>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
         <div className="table-scroll" role="region" aria-label="用户列表" tabIndex={0}>
@@ -62,27 +64,32 @@ function UserAdministration({ session, search, go }: UsersProps) {
               { ...column('创建时间'),
                 render: (_, user) => formatTime(user.created_at_us) },
               { ...column('操作'),
-                render: (_, user) => <Button disabled={saving} onClick={() => selectUser(user)}>{user.registration_pending ? '审核' : '编辑'} {user.username}</Button> },
+                render: (_, user) => <Button type="link" disabled={saving} aria-expanded={editing?.id === user.id} onClick={event => selectUser(user, event.currentTarget)}
+                  aria-label={(user.registration_pending ? '审核 ' : '编辑 ') + user.username}>{user.registration_pending ? '审核' : '编辑'}</Button> },
             ]} /></div>
         <PageControls page={query.data} onPage={value => go(pageURL('/settings', params, value))} />
       </>}
     </section>
-    <UserForm key={editing ? editing.id + ':' + editing.row_version : 'new-' + created} session={session} user={editing}
+    {editing !== undefined && <UserForm key={editing ? editing.id + ':' + editing.row_version : 'new'} session={session} user={editing}
       pending={saving} setPending={setSaving} dirty={dirty} onDirty={() => setDirty(true)}
       onCancel={async () => {
         if (dirty && !await confirm('将丢弃当前用户信息的修改。', '放弃修改')) return
         setDirty(false)
-        setEditing(null)
-        window.requestAnimationFrame(() => document.getElementById('users-heading')?.focus())
+        setEditing(undefined)
+        window.requestAnimationFrame(() => {
+          const button = trigger.current
+          if (button?.isConnected) button.focus()
+          else document.getElementById('users-heading')?.focus()
+        })
       }} onSave={user => {
-        setCreated(value => value + 1)
         setDirty(false)
         window.requestAnimationFrame(() => document.getElementById('user-notice')?.focus())
         setNotice(`${user.username} 已${editing ? '更新' : '创建'}。`)
-        setEditing(null)
+        setEditing(undefined)
         query.reload()
         if (user.id === session.user.id) window.dispatchEvent(new Event(sessionCheck))
-      }} />
+      }} />}
+    <RegistrationSettingsPanel session={session} />
   </>
 }
 
@@ -111,7 +118,7 @@ function RegistrationSettingsPanel({ session }: { session: Session }) {
     {query.data && <form key={query.data.row_version} onSubmit={submit} onChange={() => setNotice('')}>
       <Checkbox id="registration-require-approval" name="require_approval" defaultChecked={query.data.require_approval} disabled={pending}>新注册账号需要管理员审核后才能登录</Checkbox>
       <p className="muted">关闭后，访客选择的审计者或安全分析员账号将在注册时立即启用。已有待审核账号仍需逐一审核。</p>
-      <Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在保存…' : '保存审核设置'}</Button>
+      <Button htmlType="submit" loading={pending}>{pending ? '正在保存…' : '保存审核设置'}</Button>
       {error && <p className="error-message" role="alert">{error} <Button disabled={pending} onClick={() => { setError(''); query.reload() }}>重新读取审核设置</Button></p>}
       {notice && <Alert showIcon type="info" title={notice} />}
     </form>}
@@ -175,7 +182,7 @@ function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty,
       {user && <Checkbox id="user-enabled" name="enabled" defaultChecked={user.enabled}>允许该账号登录</Checkbox>}
       <div className="field"><label htmlFor="user-password">{user ? '重置密码（留空保留原密码）' : '初始密码（必填）'}</label><Input.Password value={secret} onChange={event => setSecret(event.target.value)} id="user-password" name="password" autoComplete="new-password" required={!user} aria-describedby="password-help" /><small id="password-help">至少 12 个字符，最多 72 个 UTF-8 字节。请通过安全渠道告知成员。</small></div>
       <p className="error-message" role="alert" ref={summary} tabIndex={-1}>{error}</p>
-      <div className="actions"><Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在保存…' : user ? '保存用户' : '创建用户'}</Button>{user && <Button disabled={pending} onClick={onCancel}>取消编辑</Button>}</div>
+      <div className="form-actions"><Button disabled={pending} onClick={onCancel}>{user ? '取消编辑' : '取消新建'}</Button><Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在保存…' : user ? '保存用户' : '创建用户'}</Button></div>
     </form>
   </section>
 }

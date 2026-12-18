@@ -63,9 +63,11 @@ export function FilterForm({ path, params, label, children, view, button, extra,
         apply(next)
       }}>
       {children}
-      <Button htmlType="submit" type="primary">{button ?? label}</Button>
-      {extra}
-      <Button htmlType="reset">清除筛选</Button>
+      <div className="filter-actions">
+        <Button htmlType="reset" type="text">清除筛选</Button>
+        <Button htmlType="submit" color="primary" variant="outlined" icon={<Icon name="search" size={16} />}>{button ?? label}</Button>
+        {extra}
+      </div>
     </form>
   </FilterPanel>
 }

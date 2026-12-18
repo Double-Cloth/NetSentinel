@@ -11,7 +11,7 @@ import { AlertExplanation } from './AlertExplanation'
 import { EvidenceTimeline } from './EvidenceTimeline'
 import { FindingSummary, Severity } from './FindingSummary'
 import { useAPI, formatTime, type Page } from '../../shared/api/business'
-import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { alertStatus, severityNames, type Alert, type AlertSummary, type Evidence } from './types'
 
@@ -27,31 +27,33 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
   const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', retainOnRefresh: true, decode: decodeExactJSON })
   return <>
     <p className="page-description">查看命中证据、处置历史与飞书通知。没有告警不代表没有风险。</p>
-    <FilterForm path="/alerts" params={params} go={go} label="筛选告警"
-      extra={<Button htmlType="submit" type={mine ? 'primary' : 'default'} value="mine" aria-pressed={mine}>只看我负责的</Button>}
-      adjust={(next, action) => {
-        if (action !== 'mine') return
-        if (mine) next.delete('assignee_id')
-        else next.set('assignee_id', session.user.id)
-      }}>
-      <input type="hidden" name="dataset_id" value={params.get('dataset_id') ?? ''} />
-      <input type="hidden" name="assignee_id" value={params.get('assignee_id') ?? ''} />
-      <div className="filter-fields">
-        <div className="field"><label htmlFor="alert-rule">规则 ID</label><Input id="alert-rule" name="rule_id" defaultValue={params.get('rule_id') ?? ''} /></div>
-        <div className="field"><label htmlFor="alert-severity">严重性</label><FilterSelect id="alert-severity" name="severity" defaultValue={params.get('severity') ?? ''}
-          options={[{ value: '', label: '全部严重性' }, ...Object.entries(severityNames).map(([value, label]) => ({ value, label }))]} /></div>
-        <div className="field"><label htmlFor="alert-status">告警状态</label><FilterSelect id="alert-status" name="status" defaultValue={params.get('status') ?? ''}
-          options={[{ value: '', label: '全部状态' }, { value: 'active', label: '待处置（含已认领）' }, ...Object.entries(alertStatus).map(([value, label]) => ({ value, label }))]} /></div>
-        <div className="field"><label htmlFor="alert-ip">证据来源 IP</label><Input id="alert-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} /></div>
-        <div className="field"><label htmlFor="alert-task">任务 ID</label><Input id="alert-task" name="task_id" defaultValue={params.get('task_id') ?? ''} /></div>
-      </div>
-      <TimeRange prefix="alert" params={params} />
-    </FilterForm>
-    <section className="panel" aria-labelledby="alerts-heading"><div className="section-heading"><h2 id="alerts-heading">站内告警</h2><Button loading={query.loading} onClick={query.reload}>刷新告警</Button></div><QueryState {...query} retry={query.reload} />
+    <section className="panel" aria-labelledby="alerts-heading">
+      <div className="section-heading"><h2 id="alerts-heading">站内告警</h2>
+        {query.data && <span role="status" className="result-count">{mine ? '我负责的告警' : '符合条件的告警'}共 {query.data.total} 条</span>}
+        <RefreshButton loading={query.loading} onClick={query.reload}>刷新告警</RefreshButton></div>
+      <FilterForm path="/alerts" params={params} go={go} label="筛选告警"
+        extra={<Button htmlType="submit" value="mine" aria-pressed={mine}>只看我负责的</Button>}
+        adjust={(next, action) => {
+          if (action !== 'mine') return
+          if (mine) next.delete('assignee_id')
+          else next.set('assignee_id', session.user.id)
+        }}>
+        <input type="hidden" name="dataset_id" value={params.get('dataset_id') ?? ''} />
+        <input type="hidden" name="assignee_id" value={params.get('assignee_id') ?? ''} />
+        <div className="filter-fields">
+          <div className="field"><label htmlFor="alert-rule">规则 ID</label><Input id="alert-rule" name="rule_id" defaultValue={params.get('rule_id') ?? ''} /></div>
+          <div className="field"><label htmlFor="alert-severity">严重性</label><FilterSelect id="alert-severity" name="severity" defaultValue={params.get('severity') ?? ''}
+            options={[{ value: '', label: '全部严重性' }, ...Object.entries(severityNames).map(([value, label]) => ({ value, label }))]} /></div>
+          <div className="field"><label htmlFor="alert-status">告警状态</label><FilterSelect id="alert-status" name="status" defaultValue={params.get('status') ?? ''}
+            options={[{ value: '', label: '全部状态' }, { value: 'active', label: '待处置（含已认领）' }, ...Object.entries(alertStatus).map(([value, label]) => ({ value, label }))]} /></div>
+          <div className="field"><label htmlFor="alert-ip">证据来源 IP</label><Input id="alert-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} /></div>
+          <div className="field"><label htmlFor="alert-task">任务 ID</label><Input id="alert-task" name="task_id" defaultValue={params.get('task_id') ?? ''} /></div>
+        </div>
+        <TimeRange prefix="alert" params={params} />
+      </FilterForm>
+      <QueryState {...query} retry={query.reload} />
       {query.data && <>
-        <p role="status">{mine ? '我负责的告警' : '符合条件的告警'}共 {query.data.total} 条
-          {params.has('dataset_id') && <> · 数据集 <code>{params.get('dataset_id')}</code></>}
-        </p>
+        {params.has('dataset_id') && <p>数据集 <code>{params.get('dataset_id')}</code></p>}
         {query.data.items.length === 0 ? query.data.total > 0
           ? <p>当前页为空，请返回第一页。</p>
           : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的告警。请同时核对输入、任务状态及解析诊断。" />
