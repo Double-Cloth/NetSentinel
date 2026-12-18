@@ -1,10 +1,10 @@
 import { Icon } from '../../shared/ui/Icon'
 import { useAPI, formatTime, type Page } from '../../shared/api/business'
 import { QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 import { deliveryPath, settingsPath, isActive, statusNames, type Delivery } from './delivery'
 
-type Links = Pick<DatasetNavigation, 'onNavigate'>
+type Links = Pick<Navigation, 'onNavigate'>
 
 export function DeliveryStatus({ item }: { item: Delivery }) {
   return <span className={item.status === 'dead' ? 'error-message' : undefined}>

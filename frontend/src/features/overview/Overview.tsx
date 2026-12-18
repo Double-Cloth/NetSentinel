@@ -10,7 +10,7 @@ import { DeliverySummary } from '../notifications/DeliverySummary'
 import { RecentDatasets } from './RecentDatasets'
 import { HealthPanel } from './HealthPanel'
 import { QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 import { severityNames } from '../analysis/types'
 
 interface Summary {
@@ -32,7 +32,7 @@ interface Summary {
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 const levels = ['critical', 'high', 'medium', 'low']
 
-export function Overview({ session, search, go, onNavigate }: DatasetNavigation & { session: Session; search: string }) {
+export function Overview({ session, search, go, onNavigate }: Navigation & { session: Session; search: string }) {
   const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''))
   const summary = query.data
   const params = new URLSearchParams(search)
@@ -99,7 +99,7 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
   </div>
 }
 
-function AnalysisSummary({ summary, onNavigate }: Pick<DatasetNavigation, 'onNavigate'> & { summary: Summary }) {
+function AnalysisSummary({ summary, onNavigate }: Pick<Navigation, 'onNavigate'> & { summary: Summary }) {
   const hits = Object.entries(summary.rule_hits).sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
   return <section className="panel overview-metrics" aria-labelledby="metrics-heading">
     <div className="section-heading">

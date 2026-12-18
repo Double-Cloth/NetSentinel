@@ -1,15 +1,15 @@
 import { Alert, Button, Empty, Input, Table } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useConfirm } from '../../shared/ui/useConfirm'
-import { TimeRange } from '../../shared/ui/FilterPanel'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useAPI, requestAPI, errorMessage, formatTime, filterParams, type Page } from '../../shared/api/business'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
+import { FilterForm, TimeRange } from '../../shared/ui/FilterPanel'
+import { useEffect, useRef, useState } from 'react'
+import { useAPI, requestAPI, errorMessage, formatTime, type Page } from '../../shared/api/business'
+import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { formats, classifications, type Dataset, type LogEvent, type RawLine } from './types'
 import type { Session } from '../../shared/api/session'
-import type { DatasetNavigation } from './DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 
-export function DatasetDetail({ id, session, search, onNavigate, go }: DatasetNavigation & { session: Session; id: string; search: string }) {
+export function DatasetDetail({ id, session, search, onNavigate, go }: Navigation & { session: Session; id: string; search: string }) {
   const confirm = useConfirm()
   const dataset = useAPI<Dataset>(`/datasets/${encodeURIComponent(id)}`)
   const [deleting, setDeleting] = useState(false)
@@ -36,9 +36,6 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: DatasetNa
   if (!queryParams.has('limit')) queryParams.set('limit', '25')
   const query = useAPI<Page<LogEvent> | Page<RawLine>>(`/datasets/${encodeURIComponent(id)}/${view}?${queryParams}`)
   function update(next: URLSearchParams) { go(`/datasets/${id}?${next}`) }
-  function filter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const next = filterParams(event.currentTarget); next.set('view', view); update(next)
-  }
   const trigger = useRef<HTMLElement | null>(null)
   function openLine(line: number) {
     trigger.current = document.activeElement as HTMLElement
@@ -81,15 +78,14 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: DatasetNa
       <a href={`/datasets/${id}?view=events`} aria-current={view === 'events' ? 'page' : undefined} onClick={event => onNavigate(event, `/datasets/${id}?view=events`)}>有序事件</a>
       <a href={`/datasets/${id}?view=lines`} aria-current={view === 'lines' ? 'page' : undefined} onClick={event => onNavigate(event, `/datasets/${id}?view=lines`)}>原始行与诊断</a>
     </nav>
-    <search><form key={`${id}:${search}`} className="filter-form" method="get" action={`/datasets/${id}`} aria-label="筛选数据集内容" onSubmit={filter}>
+    <FilterForm path={`/datasets/${id}`} params={params} go={go} label="筛选数据集内容" view={view} button={view === 'events' ? '筛选事件' : '筛选原始行'}>
       {view === 'events' ? <>
         <div className="field"><label htmlFor="event-ip">来源 IP</label><Input id="event-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} spellCheck={false} /></div>
         <div className="field"><label htmlFor="event-user">事件用户名</label><Input id="event-user" name="username" defaultValue={params.get('username') ?? ''} spellCheck={false} /></div>
         <TimeRange prefix="event" params={params} />
       </> : <div className="field"><label htmlFor="line-classification">行分类</label><FilterSelect id="line-classification" name="classification" defaultValue={params.get('classification') ?? ''}
           options={[{ value: '', label: '全部行' }, ...Object.entries(classifications).map(([value, label]) => ({ value, label }))]} /></div>}
-      <Button htmlType="submit" type="primary">筛选{view === 'events' ? '事件' : '原始行'}</Button><Button htmlType="reset" onClick={() => update(new URLSearchParams({ view }))}>清除筛选</Button>
-    </form></search>
+    </FilterForm>
     <section className="panel" aria-labelledby="dataset-content">
       <div className="section-heading"><h2 id="dataset-content" tabIndex={-1}>{view === 'events' ? '有序事件' : '原始行与诊断'}</h2><Button loading={query.loading} onClick={query.reload}>刷新内容</Button></div>
       <QueryState {...query} retry={query.reload} />
@@ -117,7 +113,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: DatasetNa
               { title: '原文', key: '原文',
                 render: (_, line) => <Button onClick={() => openLine(line.line_no)}>查看第 {line.line_no} 行</Button> },
             ]} />}</div>}
-        <Pagination offset={query.data.offset} pageSize={query.data.limit} count={query.data.items.length} hasMore={query.data.has_more} onPage={value => { const next = new URLSearchParams(params); next.set('offset', String(value)); update(next) }} />
+        <PageControls page={query.data} onPage={value => { const next = new URLSearchParams(params); next.set('offset', String(value)); update(next) }} />
       </>}
     </section>
   </>

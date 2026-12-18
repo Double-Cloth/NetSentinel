@@ -1,10 +1,11 @@
+import { FilterForm } from '../../shared/ui/FilterPanel'
 import { Alert, Button, Empty, Input, Select } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { useState, type FormEvent } from 'react'
-import { errorMessage, filterParams, formatTime, useAPI, type Page } from '../../shared/api/business'
+import { errorMessage, formatTime, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import type { Navigation } from '../../shared/ui/navigation'
 import { ConfigPanel } from './ConfigPanel'
 import { DeliveryStatus } from './DeliverySummary'
 import { deliveryCommand, deliveryPath, isActive, settingsPath, statusNames, type Config, type Delivery } from './delivery'
@@ -29,7 +30,7 @@ function Attempts({ item }: { item: Delivery }) {
             ? '发送中' : <>{attempt.error_code || '已发送'} · 结束于 {formatTime(attempt.finished_at_us)}</>}
         </li>)}
       </ol>}
-      {(page.has_more || page.offset > 0) && <Pagination offset={page.offset} count={page.items.length} pageSize={page.limit} hasMore={page.has_more} onPage={setOffset} />}
+      {(page.has_more || page.offset > 0) && <PageControls page={page} onPage={setOffset} />}
     </>}
   </>
 }
@@ -74,7 +75,7 @@ function History({ item }: { item: Delivery }) {
   </details>
 }
 
-export function NotificationsPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
+export function NotificationsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const manager = session.permissions.includes('notifications.manage')
   const config = useAPI<Config>('/notifications/config', { enabled: manager })
   const [notice, setNotice] = useState('')
@@ -96,10 +97,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
     {manager && config.data && <ConfigPanel key={config.data.revision} config={config.data} csrf={session.csrf_token} reload={config.reload}
       onSaved={saved => { setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
     {notice && <Alert showIcon type="info" title={notice} />}
-    <search><form key={search} className="filter-form" action={settingsPath} method="get" aria-label="筛选投递记录" onSubmit={event => {
-      event.preventDefault()
-      go(`${settingsPath}?${filterParams(event.currentTarget)}`)
-    }}>
+    <FilterForm path={settingsPath} params={params} go={go} label="筛选投递记录" button="筛选记录">
       <div className="field">
         <label htmlFor="delivery-status">投递状态</label>
         <FilterSelect id="delivery-status" name="status" defaultValue={params.get('status') ?? ''}
@@ -109,9 +107,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
         <label htmlFor="delivery-alert">告警 ID</label>
         <Input id="delivery-alert" name="alert_id" maxLength={128} defaultValue={params.get('alert_id') ?? ''} />
       </div>
-      <Button htmlType="submit" type="primary">筛选记录</Button>
-      <Button htmlType="reset" onClick={() => go(settingsPath)}>清除筛选</Button>
-    </form></search>
+    </FilterForm>
     <section className="panel notification-panel" aria-labelledby="deliveries-heading">
       <div className="section-heading">
         <h2 id="deliveries-heading">投递记录</h2>
@@ -134,7 +130,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
                 : <p>请先确认密钥可用并启用飞书通知，再重投。</p>)}
             </li>
           })}</ul>}
-        <Pagination offset={page.offset} count={page.items.length} pageSize={page.limit} hasMore={page.has_more} onPage={offset => {
+        <PageControls page={page} onPage={offset => {
           params.set('offset', String(offset))
           go(`${settingsPath}?${params}`)
         }} />

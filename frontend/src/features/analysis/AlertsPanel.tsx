@@ -12,11 +12,11 @@ import { EvidenceTimeline } from './EvidenceTimeline'
 import { FindingSummary, Severity } from './FindingSummary'
 import { decodeRuleJSON } from './ruleSpec'
 import { useAPI, filterParams, formatTime, type Page } from '../../shared/api/business'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import type { Navigation } from '../../shared/ui/navigation'
 import { alertStatus, severityNames, type Alert, type AlertSummary, type Evidence } from './types'
 
-export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
+export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
   params.delete('view')
@@ -60,13 +60,13 @@ export function AlertsPanel({ session, search, onNavigate, go }: DatasetNavigati
           ? <Button onClick={() => { params.delete('offset'); go(`/alerts?${params}`) }}>当前页为空，返回第一页</Button>
           : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的告警。请同时核对输入、任务状态及解析诊断。" />
           : <AlertTable alerts={query.data.items} onNavigate={onNavigate} returnTo={'/alerts' + (search ? '?' + search : '')} />}
-        <Pagination offset={query.data.offset} pageSize={query.data.limit} count={query.data.items.length} hasMore={query.data.has_more} onPage={offset => { params.set('offset', String(offset)); go(`/alerts?${params}`) }} />
+        <PageControls page={query.data} onPage={offset => { params.set('offset', String(offset)); go(`/alerts?${params}`) }} />
       </>}
     </section>
   </>
 }
 
-function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: AlertSummary[]; onNavigate: DatasetNavigation['onNavigate']; returnTo?: string }) {
+function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: AlertSummary[]; onNavigate: Navigation['onNavigate']; returnTo?: string }) {
   function evidenceLink(alert: AlertSummary) {
     const url = `/alerts/${alert.id}?back=${encodeURIComponent(returnTo)}`
     return <a href={url} onClick={event => onNavigate(event, url)}>查看告警证据</a>
@@ -89,7 +89,7 @@ function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Aler
   </div>
 }
 
-export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavigation & { id: string; session: Session; search: string }) {
+export function AlertDetail({ id, session, search, onNavigate, go }: Navigation & { id: string; session: Session; search: string }) {
   const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeRuleJSON, retainOnRefresh: true })
   const current = query.data
   const params = new URLSearchParams(search)
@@ -110,7 +110,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavi
           <AlertDelivery id={current.id} onNavigate={onNavigate} />
         </section>}
         <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} retry={evidence.reload} />
-          {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, isTrigger: item.event.event_id === finding?.trigger_event_id, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><Pagination offset={evidence.data.offset} pageSize={evidence.data.limit} count={evidence.data.items.length} hasMore={evidence.data.has_more} onPage={offset => { const next = new URLSearchParams(params); next.set('limit', String(evidence.data!.limit)); next.set('offset', String(offset)); go(`/alerts/${id}?${next}`) }} /></>}
+          {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, isTrigger: item.event.event_id === finding?.trigger_event_id, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><PageControls page={evidence.data} onPage={offset => { const next = new URLSearchParams(params); next.set('limit', String(evidence.data!.limit)); next.set('offset', String(offset)); go(`/alerts/${id}?${next}`) }} /></>}
         </section>
       </div>
       {current && <DispositionPanel alert={current} session={session} loading={query.loading || !!query.error} onRefresh={query.reload} />}
@@ -118,7 +118,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: DatasetNavi
   </>
 }
 
-export function RecentAlerts({ onNavigate, search }: Pick<DatasetNavigation, 'onNavigate'> & { search: string }) {
+export function RecentAlerts({ onNavigate, search }: Pick<Navigation, 'onNavigate'> & { search: string }) {
   const path = '/alerts?status=active'
   const query = useAPI<Page<AlertSummary>>(path + '&limit=3', { view: 'summary', pollWhen: () => true, decode: decodeRuleJSON })
   return <section className="panel alerts-preview" aria-labelledby="recent-alerts-heading">

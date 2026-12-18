@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { alertStatus, type Alert as AlertRecord, type AlertAction, type Assignee } from './types'
 
 const actionNames: Record<string, string> = { claim: '认领', assign: '转派', comment: '追加备注', close: '关闭告警', false_positive: '标记误报' }
@@ -111,7 +111,7 @@ function AssigneeSelector({ selected, current, disabled, onSelect }: { selected?
       ...(users.data?.items ?? []).map(user => ({ value: user.id, disabled: user.id === current,
         label: <>{user.username} · {user.role === 'admin' ? '管理员' : '分析员'}{user.id === current ? '（当前负责人）' : ''}</> })),
     ]} /></div><QueryState {...users} retry={users.reload} />
-    {users.data && <Pagination offset={offset} count={users.data.items.length} hasMore={users.data.has_more} pageSize={users.data.limit} onPage={setOffset} />}
+    {users.data && <PageControls page={users.data} onPage={setOffset} />}
   </>
 }
 
@@ -124,7 +124,7 @@ function ActionHistory({ id }: { id: string }) {
       <p>{alertStatus[item.from_status]} → {alertStatus[item.to_status]} · 负责人：{item.from_assignee_username || '未认领'} → {item.to_assignee_username || '未认领'}</p>
       {item.reason && <p className="action-reason">{item.reason}</p>}
     </li>)}</ol> : <p>暂无人工处置记录。</p>}
-      <Pagination offset={offset} count={query.data.items.length} pageSize={query.data.limit} hasMore={query.data.has_more} onPage={setOffset} />
+      <PageControls page={query.data} onPage={setOffset} />
     </>}
   </div>
 }

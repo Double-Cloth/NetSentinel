@@ -1,6 +1,7 @@
+import { withSearch, type Navigation } from './navigation'
 import { Button, Input } from 'antd'
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { datetimeValue } from '../api/business'
+import { datetimeValue, filterParams } from '../api/business'
 import { Icon } from './Icon'
 
 const viewKeys = new Set(['limit', 'offset', 'view', 'line', 'back', 'draft_offset', 'attempt', 'compare'])
@@ -31,6 +32,25 @@ export function FilterPanel({ params, children }: { params: URLSearchParams; chi
     <div id={id}>{children}</div>
     {count > 0 && <small className="applied-count">已应用 {count} 项筛选条件</small>}
   </search>
+}
+
+type FilterFormProps = Pick<Navigation, 'go'> & {
+  path: string; params: URLSearchParams; label: string; children: ReactNode; view?: string; button?: string
+}
+
+export function FilterForm({ path, params, label, children, view, button, go }: FilterFormProps) {
+  function apply(next: URLSearchParams) {
+    if (view) next.set('view', view)
+    go(withSearch(path, next))
+  }
+  return <FilterPanel params={params}>
+    <form key={params.toString()} className="filter-form" method="get" action={path} aria-label={label}
+      onSubmit={event => { event.preventDefault(); apply(filterParams(event.currentTarget)) }}>
+      {children}
+      <Button htmlType="submit" type="primary">{button ?? label}</Button>
+      <Button htmlType="reset" onClick={() => apply(new URLSearchParams())}>清除筛选</Button>
+    </form>
+  </FilterPanel>
 }
 
 export function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams }) {

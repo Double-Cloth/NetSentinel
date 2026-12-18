@@ -18,3 +18,5 @@ export async function requestSession(action: 'login' | 'me' | 'logout', options:
   }
   return session
 }
+
+export const roleNames: Record<Session['user']['role'], string> = { admin: '管理员', analyst: '安全分析员', auditor: '审计者' }

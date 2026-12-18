@@ -2,15 +2,15 @@ import { Alert, AutoComplete, Button, Empty, Radio, Select, Table } from 'antd'
 import { useRef, useState, type FormEvent } from 'react'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { column } from '../../shared/ui/column'
 import type { Dataset } from '../datasets/types'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 import { decodeRuleJSON } from './ruleSpec'
 import { buildTaskRequest, type RuleSelection, type RuleSelectionMode } from './taskRequest'
 import type { PublishedRule, Task } from './types'
 
-export function CreateTask({ session, datasetID, go }: { session: Session; datasetID: string; go: DatasetNavigation['go'] }) {
+export function CreateTask({ session, datasetID, go }: { session: Session; datasetID: string; go: Navigation['go'] }) {
   const datasets = useAPI<Page<Dataset>>('/datasets?limit=100')
   const [value, setValue] = useState(datasetID)
   const input = useAPI<Dataset>('/datasets/' + encodeURIComponent(value.trim()), { enabled: !!value.trim() })
@@ -112,8 +112,7 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
       </div>
       <QueryState {...versions} retry={versions.reload} />
       {versions.data && !compatible.length && <p role="status">本页没有兼容版本，可翻页查找更早版本或选择其他规则。</p>}
-      {versions.data && <Pagination offset={offset} count={versions.data.items.length} hasMore={versions.data.has_more}
-        pageSize={versions.data.limit} onPage={next => { if (!disabled) { setOffset(next); setVersion(undefined) } }} />}
+      {versions.data && <PageControls page={versions.data} onPage={next => { if (!disabled) { setOffset(next); setVersion(undefined) } }} />}
       <Button htmlType="button" disabled={disabled || versions.loading || !!versions.error || !chosen || (!replacing && selection.length >= 100)} onClick={() => {
         if (!chosen) return
         onChange([...selection.filter(entry => entry.rule_id !== chosen.rule_id), {

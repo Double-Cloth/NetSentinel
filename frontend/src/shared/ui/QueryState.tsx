@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Spin } from 'antd'
+import type { Page } from '../api/business'
 import { Icon } from './Icon'
 
 export function QueryState({ loading, error, retry, data, retryAt }: { retryAt?: number; loading: boolean; data?: unknown; error?: string; retry: () => void }) {
@@ -26,4 +27,8 @@ export function Pagination({ offset, count, hasMore, onPage, pageSize = 25 }: { 
     {offset > 0 && count === 0 && <Button onClick={() => onPage(0)}>返回第一页</Button>}
     {hasMore && offset + count > 1_000_000 && <span>已达分页上限，请缩小筛选范围。</span>}
   </div>
+}
+
+export function PageControls({ page, onPage }: { page: Page<unknown>; onPage: (offset: number) => void }) {
+  return <Pagination offset={page.offset} pageSize={page.limit} count={page.items.length} hasMore={page.has_more} onPage={onPage} />
 }

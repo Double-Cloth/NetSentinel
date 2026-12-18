@@ -1,29 +1,27 @@
+import { FilterForm } from '../../shared/ui/FilterPanel'
 import { column } from '../../shared/ui/column'
 import { Button, Empty, Input, Select, Table, Upload } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
-import { useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useAPI, requestAPI, errorMessage, formatTime, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { QueryState, Pagination } from '../../shared/ui/QueryState'
+import { QueryState, PageControls } from '../../shared/ui/QueryState'
 import { formats, type Dataset } from './types'
 
-export interface DatasetNavigation {
-  onNavigate: (event: MouseEvent<HTMLAnchorElement>, target: string) => void
-  go: (target: string) => void
-}
+import type { Navigation } from '../../shared/ui/navigation'
 
-export function DatasetsPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
+export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
   const query = useAPI<Page<Dataset>>(`/datasets?${params}`)
-  const offset = Number(params.get('offset') ?? 0)
   return <>
     <p className="page-description">查看定时采集批次、补录快照、事件和原文。</p>
     {params.has('log_source_id') && <p>当前仅显示选定日志源的采集批次。 <a href="/datasets" onClick={event => onNavigate(event, '/datasets')}>查看全部数据集</a></p>}
-    <search><form key={search} className="filter-form" method="get" action="/datasets" aria-label="筛选数据集" onSubmit={event => {
-      event.preventDefault(); const source = new FormData(event.currentTarget).get('source'); const next = new URLSearchParams(); if (source) next.set('source', String(source)); const id = params.get('log_source_id'); if (id) next.set('log_source_id', id); go('/datasets' + (next.size ? '?' + next : ''))
-    }}><div className="field"><label htmlFor="dataset-source">日志来源</label><FilterSelect id="dataset-source" name="source" defaultValue={params.get('source') ?? ''}
-          options={[{ value: '', label: '全部来源' }, { value: 'ssh', label: 'SSH' }, { value: 'nginx', label: 'Nginx' }]} /></div><Button htmlType="submit" type="primary">筛选数据集</Button><Button htmlType="reset" onClick={() => go('/datasets')}>清除筛选</Button></form></search>
+    <FilterForm path="/datasets" params={params} go={go} label="筛选数据集">
+      <input type="hidden" name="log_source_id" value={params.get('log_source_id') ?? ''} />
+      <div className="field"><label htmlFor="dataset-source">日志来源</label><FilterSelect id="dataset-source" name="source" defaultValue={params.get('source') ?? ''}
+          options={[{ value: '', label: '全部来源' }, { value: 'ssh', label: 'SSH' }, { value: 'nginx', label: 'Nginx' }]} /></div>
+    </FilterForm>
     <section className="panel" aria-labelledby="datasets-heading">
       <div className="section-heading"><h2 id="datasets-heading">数据集列表</h2><Button loading={query.loading} onClick={query.reload}>刷新数据集</Button></div>
       <QueryState {...query} retry={query.reload} />
@@ -42,14 +40,14 @@ export function DatasetsPanel({ session, search, onNavigate, go }: DatasetNaviga
               { ...column('操作'),
                 render: (_, dataset) => <a href={`/datasets/${dataset.id}`} onClick={event => onNavigate(event, `/datasets/${dataset.id}`)}>查看详情</a> },
             ]} /></div>}
-        <Pagination offset={offset} count={query.data.items.length} pageSize={query.data.limit} hasMore={query.data.has_more} onPage={value => { params.set('offset', String(value)); go(`/datasets?${params}`) }} />
+        <PageControls page={query.data} onPage={value => { params.set('offset', String(value)); go(`/datasets?${params}`) }} />
       </>}
     </section>
     {session.permissions.includes('datasets.import') ? <UploadForm session={session} onImported={query.reload} onNavigate={onNavigate} /> : <p className="muted">当前为只读访问，只有管理员可以补录日志。</p>}
   </>
 }
 
-function UploadForm({ session, onImported, onNavigate }: { session: Session; onImported: () => void; onNavigate: DatasetNavigation['onNavigate'] }) {
+function UploadForm({ session, onImported, onNavigate }: { session: Session; onImported: () => void; onNavigate: Navigation['onNavigate'] }) {
   const [file, setFile] = useState<File>()
   const [format, setFormat] = useState('ssh_rfc3339')
   const [pending, setPending] = useState(false)

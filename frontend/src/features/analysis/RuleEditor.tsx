@@ -6,11 +6,11 @@ import { ApiError } from '../../shared/api/client'
 import { errorMessage, jsonRequest, requestAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 import { decodeRuleJSON, draftTemplate } from './ruleSpec'
 import { ruleKinds, type Draft, type PublishedRule, type RuleKind } from './types'
 
-type EditorProps = { session: Session; id?: string } & DatasetNavigation
+type EditorProps = { session: Session; id?: string } & Navigation
 type Validation = { rule_id: string; spec_hash: string }
 type EditableDraft = Draft & { published?: PublishedRule }
 
@@ -77,30 +77,6 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
   const publishedRevision = published?.draft_revision === saved?.draft_revision && !!published
   const latestURL = published && '/rules/' + published.rule_id + '/versions/' + published.snapshot.version
 
-  useEffect(() => {
-    if (!dirty) return
-    const guardUnload = (event: BeforeUnloadEvent) => event.preventDefault()
-    // 确认后只重放本次点击，让原链接继续处理历史记录与焦点。
-    let approved: HTMLAnchorElement | undefined
-    const guardLink = async (event: MouseEvent) => {
-      const link = event.target instanceof Element && event.target.closest('a[href]')
-      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.getAttribute('href')?.startsWith('#')) return
-      if (approved === link || !(link instanceof HTMLAnchorElement)) return
-      event.preventDefault()
-      event.stopPropagation()
-      if (await confirm('草稿有未保存的修改，确定离开？') && link.isConnected) {
-        approved = link
-        link.click()
-        approved = undefined
-      }
-    }
-    window.addEventListener('beforeunload', guardUnload)
-    document.addEventListener('click', guardLink, true)
-    return () => {
-      window.removeEventListener('beforeunload', guardUnload)
-      document.removeEventListener('click', guardLink, true)
-    }
-  }, [dirty, confirm])
 
   async function act(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -158,7 +134,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
 
   return <><section className="panel" aria-labelledby="draft-heading">
     <h2 id="draft-heading">{saved ? saved.rule_id + (canSave ? ' · 编辑草稿' : ' · 候选规则') : canSave ? '新建规则草稿' : '校验规则 JSON'}</h2>
-    <form className="business-form" method="post" action="/api/v1/rules/validate" onSubmit={act}>
+    <form data-unsaved={dirty} className="business-form" method="post" action="/api/v1/rules/validate" onSubmit={act}>
       {!saved && <div className="field"><label htmlFor="rule-kind">起始模板</label>
         <Select id="rule-kind" disabled={pending} value={template} onChange={async value => {
           const kind = value as RuleKind

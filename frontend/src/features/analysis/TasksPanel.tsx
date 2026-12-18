@@ -1,13 +1,14 @@
+import { FilterForm } from '../../shared/ui/FilterPanel'
 import { column } from '../../shared/ui/column'
 import { Button, Empty, Input, Progress, Table } from 'antd'
 import { FilterSelect } from '../../shared/ui/FilterSelect'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useState } from 'react'
-import { errorMessage, filterParams, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
+import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
+import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import type { Dataset } from '../datasets/types'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 import { isActive, phases, taskStatus, type Task } from './types'
 import { decodeRuleJSON } from './ruleSpec'
 import { CreateTask } from './CreateTask'
@@ -30,15 +31,13 @@ export function eventRange(task: Pick<Task, 'first_event_us' | 'last_event_us'>)
 
 const pollTasks = (page: Page<Task>) => page.items.some(isActive)
 
-export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigation & { session: Session; search: string }) {
+export function TasksPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
   const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeRuleJSON })
   return <>
     <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
-    <search><form key={search} className="filter-form" method="get" action="/tasks" aria-label="筛选任务" onSubmit={event => {
-      event.preventDefault(); const next = filterParams(event.currentTarget); go(`/tasks?${next}`)
-    }}>
+    <FilterForm path="/tasks" params={params} go={go} label="筛选任务">
       <div className="field">
         <label htmlFor="task-host">来源主机名</label>
         <Input type="search" id="task-host" name="source_host" placeholder="输入完整或部分主机名" defaultValue={params.get('source_host') ?? ''} />
@@ -52,9 +51,7 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
         <label htmlFor="task-dataset">数据集 ID</label>
         <Input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} />
       </div>
-      <Button htmlType="submit" type="primary">筛选任务</Button>
-      <Button htmlType="reset" onClick={() => go('/tasks')}>清除筛选</Button>
-    </form></search>
+    </FilterForm>
     <section className="panel" aria-labelledby="tasks-heading"><div className="section-heading"><h2 id="tasks-heading">任务列表</h2><Button loading={query.loading} onClick={query.reload}>刷新任务</Button></div>
       <QueryState {...query} retry={query.reload} />
       {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请核对筛选条件或输入状态。" /> : (
@@ -83,13 +80,13 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
                 render: (_, task) => formatTime(task.created_at_us) },
             ]} />
         </div>
-      )}<Pagination offset={query.data.offset} count={query.data.items.length} hasMore={query.data.has_more} pageSize={query.data.limit} onPage={offset => { params.set('offset', String(offset)); go(`/tasks?${params}`) }} /></>}
+      )}<PageControls page={query.data} onPage={offset => { params.set('offset', String(offset)); go(`/tasks?${params}`) }} /></>}
     </section>
     {session.permissions.includes('tasks.create') ? <CreateTask key={params.get('dataset_id') ?? ''} session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
   </>
 }
 
-export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & { id: string; session: Session }) {
+export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: string; session: Session }) {
   const query = useAPI<Task>(`/tasks/${id}`, { pollWhen: isActive, decode: decodeRuleJSON })
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')

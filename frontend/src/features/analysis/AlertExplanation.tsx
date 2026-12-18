@@ -1,11 +1,11 @@
 import { useAPI } from '../../shared/api/business'
 import { QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import type { Navigation } from '../../shared/ui/navigation'
 import { displayValue, fieldName, explainFinding, matchedSpec } from './explainFinding'
 import { decodeRuleJSON } from './ruleSpec'
 import type { Finding, PublishedRule } from './types'
 
-export function AlertExplanation({ finding, onNavigate }: { finding: Finding } & Pick<DatasetNavigation, 'onNavigate'>) {
+export function AlertExplanation({ finding, onNavigate }: { finding: Finding } & Pick<Navigation, 'onNavigate'>) {
   const path = `/rules/${finding.rule_id}/versions/${finding.rule_version}`
   const rule = useAPI<PublishedRule>(path, { decode: decodeRuleJSON })
   const spec = matchedSpec(finding, rule.data?.snapshot)

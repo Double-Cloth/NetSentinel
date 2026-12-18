@@ -5,8 +5,8 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import { PageControls, QueryState } from '../../shared/ui/QueryState'
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { classifications, formats } from '../datasets/types'
 
 interface SourceInput {
@@ -62,7 +62,7 @@ function SourceHealth({ health }: Pick<Source, 'health'>) {
   return <span className="state" data-tone={tone}>{healthLabels[health]}</span>
 }
 
-export function RecentSources({ session, onNavigate }: Pick<DatasetNavigation, 'onNavigate'> & { session: Session }) {
+export function RecentSources({ session, onNavigate }: Pick<Navigation, 'onNavigate'> & { session: Session }) {
   const query = useAPI<Page<Source>>('/log-sources?order=attention&limit=3', { pollWhen: refreshSources })
   return <section className="panel sources-preview" aria-labelledby="recent-sources-heading">
     <div className="section-heading"><h2 id="recent-sources-heading">日志源状态</h2><a href={sourcePath} onClick={event => onNavigate(event, sourcePath)}>查看全部来源<Icon name="arrow" size={16} /></a></div>
@@ -91,7 +91,7 @@ export function RecentSources({ session, onNavigate }: Pick<DatasetNavigation, '
   </section>
 }
 
-function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<typeof useAPI<Page<Source>>> & Pick<DatasetNavigation, 'onNavigate'>) {
+function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<typeof useAPI<Page<Source>>> & Pick<Navigation, 'onNavigate'>) {
   return <>
     <QueryState loading={loading && !data} error={error} retry={reload} />
     {data && (data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已配置的日志源。" /> : <div className="table-scroll" role="region" aria-label="日志源状态表" tabIndex={0}>
@@ -114,9 +114,10 @@ function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<t
   </>
 }
 
-export function SourcesPanel({ session, onNavigate, go }: DatasetNavigation & { session: Session }) {
+export function SourcesPanel({ session, onNavigate, go, search }: Navigation & { session: Session; search: string }) {
   const [adding, setAdding] = useState(false)
-  const [offset, setOffset] = useState(0)
+  const params = new URLSearchParams(search)
+  const offset = Number(params.get('offset') ?? 0)
   const query = useAPI<Page<Source>>('/log-sources?offset=' + offset, { pollWhen: refreshSources })
   return <>
     <p className="page-description">检查采集计划与最近成功时间。进入日志源可查看执行记录、积压与失败原因。</p>
@@ -134,15 +135,15 @@ export function SourcesPanel({ session, onNavigate, go }: DatasetNavigation & { 
         <SourceForm session={session} onSaved={source => go(sourcePath + '/' + source.id)} />
       </>}
       <SourcesTable {...query} onNavigate={onNavigate} />
-      {query.data && <Pagination offset={offset} count={query.data.items.length} hasMore={query.data.has_more} onPage={setOffset} />}
+      {query.data && <PageControls page={query.data} onPage={value => go(pageURL(sourcePath, params, value))} />}
     </section>
     {session.permissions.includes('sources.manage') ? null : <p className="muted">当前为只读访问，只有管理员可配置、测试或重试日志源。</p>}
   </>
 }
 
-export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNavigation & { session: Session; id: string; search: string }) {
-  const [offset, setOffset] = useState(0)
+export function SourceDetail({ session, id, search, onNavigate, go }: Navigation & { session: Session; id: string; search: string }) {
   const params = new URLSearchParams(search)
+  const offset = Number(params.get('offset') ?? 0)
   const selected = params.get('attempt')
   const apiPath = '/log-sources/' + encodeURIComponent(id)
   const url = sourcePath + '/' + id
@@ -166,7 +167,8 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
       }, session.csrf_token)
       request.current = null
       go(url + '?attempt=' + encodeURIComponent(response.attempt_id))
-      setOffset(0); attempts.reload(); query.reload()
+      if (!offset) attempts.reload()
+      query.reload()
     } catch (failure) {
       setError(errorMessage(failure)); window.requestAnimationFrame(() => summary.current?.focus())
       if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) request.current = null
@@ -202,11 +204,11 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
                 render: (_, item) => <>{attemptLabels[item.status]}{item.error && <><br />{item.error.message}</>}</> },
               { ...column('详情'),
                 render: (_, item) => {
-                  const target = url + '?attempt=' + item.id
+                  const target = pageURL(url, new URLSearchParams({ attempt: item.id }), offset)
                   return <a href={target} onClick={event => onNavigate(event, target)}>查看记录</a>
                 } },
             ]} /></div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无采集或测试记录。" />}
-        <Pagination offset={offset} count={attempts.data.items.length} hasMore={attempts.data.has_more} onPage={setOffset} />
+        <PageControls page={attempts.data} onPage={value => go(pageURL(url, params, value))} />
       </>}
     </section>
     {managed && query.data && <section className="panel" aria-labelledby="edit-source-heading">
@@ -215,7 +217,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
   </>
 }
 
-function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: DatasetNavigation['onNavigate'] }) {
+function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Navigation['onNavigate'] }) {
   const query = useAPI<Attempt>(path, { pollWhen: pendingAttempt })
   const item = query.data
   return <section className="panel" aria-labelledby="attempt-heading">

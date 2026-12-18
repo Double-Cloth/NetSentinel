@@ -1,27 +1,30 @@
+import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { column } from '../../shared/ui/column'
 import { Alert, Button, Checkbox, Input, Radio, Table } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { requestAPI, jsonRequest, errorMessage, useAPI, formatTime, sessionCheck, type Page } from '../../shared/api/business'
-import type { Session } from '../../shared/api/session'
-import { QueryState, Pagination } from '../../shared/ui/QueryState'
+import { roleNames, type Session } from '../../shared/api/session'
+import { QueryState, PageControls } from '../../shared/ui/QueryState'
 
 type Role = Session['user']['role']
 interface ManagedUser { id: string; username: string; role: Role; enabled: boolean; registration_pending: boolean; row_version: number; created_at_us: number }
 interface RegistrationSettings { require_approval: boolean; row_version: number }
-export const roleNames: Record<Role, string> = { admin: '管理员', analyst: '安全分析员', auditor: '审计者' }
 
-export function UsersPanel({ session }: { session: Session }) {
+type UsersProps = Pick<Navigation, 'go'> & { session: Session; search: string }
+
+export function UsersPanel({ session, search, go }: UsersProps) {
   if (!session.permissions.includes('users.manage')) return <section className="panel">
     <h2>当前账号</h2><p>{session.user.username} · {roleNames[session.user.role]}（{session.user.role}）</p>
     <p>当前角色可以查看数据集、事件、原文和审计记录。用户管理仅向管理员开放。</p>
   </section>
-  return <UserAdministration session={session} />
+  return <UserAdministration session={session} search={search} go={go} />
 }
 
-function UserAdministration({ session }: { session: Session }) {
+function UserAdministration({ session, search, go }: UsersProps) {
   const confirm = useConfirm()
-  const [offset, setOffset] = useState(0)
+  const params = new URLSearchParams(search)
+  const offset = Number(params.get('offset') ?? 0)
   const query = useAPI<Page<ManagedUser>>(`/users?limit=25&offset=${offset}`)
   const dirty = useRef(false)
   const [saving, setSaving] = useState(false)
@@ -61,7 +64,7 @@ function UserAdministration({ session }: { session: Session }) {
               { ...column('操作'),
                 render: (_, user) => <Button disabled={saving} onClick={() => selectUser(user)}>{user.registration_pending ? '审核' : '编辑'} {user.username}</Button> },
             ]} /></div>
-        <Pagination offset={offset} count={query.data.items.length} hasMore={query.data.has_more} onPage={setOffset} />
+        <PageControls page={query.data} onPage={value => go(pageURL('/settings', params, value))} />
       </>}
     </section>
     <UserForm key={editing ? editing.id + ':' + editing.row_version : 'new-' + created} session={session} user={editing}

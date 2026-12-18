@@ -4,8 +4,8 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { Pagination, QueryState } from '../../shared/ui/QueryState'
-import type { DatasetNavigation } from '../datasets/DatasetsPanel'
+import { Pagination, PageControls, QueryState } from '../../shared/ui/QueryState'
+import type { Navigation } from '../../shared/ui/navigation'
 import type { Dataset } from '../datasets/types'
 import { FindingSummary } from './FindingSummary'
 import { EvidenceTimeline } from './EvidenceTimeline'
@@ -14,7 +14,7 @@ import { taskStatus, type SandboxTask } from './types'
 
 const active = (task: SandboxTask) => task.status === 'queued' || task.status === 'running'
 
-export function SandboxPanel({ raw, session, onNavigate }: { raw: string; session: Session } & Pick<DatasetNavigation, 'onNavigate'>) {
+export function SandboxPanel({ raw, session, onNavigate }: { raw: string; session: Session } & Pick<Navigation, 'onNavigate'>) {
   let source = ''
   try { const value = JSON.parse(raw) as { source?: string }; if (value.source === 'ssh' || value.source === 'nginx') source = value.source } catch { /* 编辑中的 JSON 由后端统一校验。 */ }
   const [pagination, setPagination] = useState({ source, offset: 0 })
@@ -71,14 +71,14 @@ export function SandboxPanel({ raw, session, onNavigate }: { raw: string; sessio
         <Button htmlType="submit" type="primary" disabled={busy || !selected || selected.format.split('_')[0] !== source}>{busy ? '正在试跑…' : '运行候选规则'}</Button>
         {error && <Alert showIcon type="error" title={error} />}
       </form>
-      {datasets.data && <Pagination offset={offset} pageSize={datasets.data.limit} count={datasets.data.items.length} hasMore={datasets.data.has_more} onPage={setOffset} />}
+      {datasets.data && <PageControls page={datasets.data} onPage={setOffset} />}
     </>}
     {id && <><p><a href={'/rules/sandbox/' + id} onClick={event => onNavigate(event, '/rules/sandbox/' + id)}>打开本次试跑结果（可刷新恢复）</a></p>
       <QueryState {...result} retry={result.reload} />{result.data && <SandboxResult key={result.data.id} task={result.data} onNavigate={onNavigate} />}</>}
   </section>
 }
 
-export function SandboxDetail({ id, session, onNavigate }: { id: string; session: Session } & Pick<DatasetNavigation, 'onNavigate'>) {
+export function SandboxDetail({ id, session, onNavigate }: { id: string; session: Session } & Pick<Navigation, 'onNavigate'>) {
   const allowed = session.permissions.includes('rules.sandbox')
   const query = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: allowed, decode: decodeRuleJSON })
   return <>
@@ -88,7 +88,7 @@ export function SandboxDetail({ id, session, onNavigate }: { id: string; session
     </section>}</>
 }
 
-function SandboxResult({ task, onNavigate }: { task: SandboxTask } & Pick<DatasetNavigation, 'onNavigate'>) {
+function SandboxResult({ task, onNavigate }: { task: SandboxTask } & Pick<Navigation, 'onNavigate'>) {
   const [page, setPage] = useState(0)
   const matched = task.stats.rules?.[task.snapshot.rule!.spec.rule_id]?.matched_events ?? 0
   const total = task.stats.input_events ?? 0
