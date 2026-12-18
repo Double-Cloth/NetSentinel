@@ -47,6 +47,8 @@ type Batch struct {
 }
 
 type Dataset struct {
+	DisplayName   string `json:"display_name"`
+	RowVersion    int64  `json:"row_version"`
 	Deleted       bool   `json:"deleted,omitempty"`
 	Batch         *Batch `json:"batch,omitempty"`
 	ID            string `json:"id"`
@@ -391,7 +393,7 @@ func (s *Service) RecoverRaw(ctx context.Context) error {
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Dataset, error) {
-	return scanDatasetWithBatch(s.db.QueryRowContext(ctx, `SELECT `+columnsWithBatch+` FROM datasets LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE datasets.id = ?`, id))
+	return scanDatasetWithBatch(s.db.QueryRowContext(ctx, `SELECT `+columnsWithBatch+` FROM datasets LEFT JOIN dataset_labels l ON l.dataset_id=datasets.id LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE datasets.id = ?`, id))
 }
 
 func requireAdmin(ctx context.Context, tx *sql.Tx, actorID string) error {
@@ -433,6 +435,42 @@ func (s *Service) Delete(ctx context.Context, id, actorID, requestID string) err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
  VALUES (?,?,'dataset.delete','dataset',?,?,'{"deleted":true}','success',?)`, rand.Text(), actorID, id, requestID, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+var ErrLabelVersion = errors.New("数据集名称已更新，请刷新后核对")
+
+// Rename 只修改显示名称，解析配置、原文摘要和快照均不变化。
+func (s *Service) Rename(ctx context.Context, id, name string, version int64, actor, requestID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = requireAdmin(ctx, tx, actor); err != nil {
+		return err
+	}
+	var current int64
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(l.row_version,0) FROM active_datasets d LEFT JOIN dataset_labels l ON l.dataset_id=d.id WHERE d.id=?`, id).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if current != version {
+		return ErrLabelVersion
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO dataset_labels(dataset_id,display_name,row_version) VALUES(?,?,1)
+ ON CONFLICT(dataset_id) DO UPDATE SET display_name=excluded.display_name,row_version=row_version+1`, id, name)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+ VALUES (?,?,'dataset.rename','dataset',?,?,json_object('row_version',?),'success',?)`, rand.Text(), actor, id, requestID, current+1, time.Now().UnixMicro())
+	if err != nil {
 		return err
 	}
 	return tx.Commit()

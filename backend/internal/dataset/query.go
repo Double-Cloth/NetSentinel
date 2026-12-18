@@ -16,7 +16,7 @@ var ErrFilter = errors.New("查询参数无效")
 type Filter struct {
 	Limit, Offset                        int
 	Source, IP, Username, Classification string
-	LogSourceID                          string
+	LogSourceID, Search, Status, Origin  string
 	FromUS, ToUS                         *int64
 }
 
@@ -33,7 +33,7 @@ func (s *Service) List(ctx context.Context, f Filter) (pagination.Page[Dataset],
 	if !f.valid() {
 		return page, ErrFilter
 	}
-	query := `SELECT ` + columnsWithBatch + ` FROM active_datasets datasets LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE 1=1`
+	query := `SELECT ` + columnsWithBatch + ` FROM active_datasets datasets LEFT JOIN dataset_labels l ON l.dataset_id=datasets.id LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE 1=1`
 	args := []any{}
 	if f.Source != "" {
 		query += ` AND format LIKE ?`
@@ -42,6 +42,34 @@ func (s *Service) List(ctx context.Context, f Filter) (pagination.Page[Dataset],
 	if f.LogSourceID != "" {
 		query += ` AND b.source_id = ?`
 		args = append(args, f.LogSourceID)
+	}
+	if f.Search != "" {
+		query += " AND (instr(lower(source_host),lower(?))>0 OR instr(lower(l.display_name),lower(?))>0 OR datasets.id=?)"
+		args = append(args, f.Search, f.Search, f.Search)
+	}
+	if f.Status != "" {
+		if f.Status != "ready" && f.Status != "failed" {
+			return page, ErrFilter
+		}
+		query += " AND status=?"
+		args = append(args, f.Status)
+	}
+	switch f.Origin {
+	case "automatic":
+		query += " AND b.dataset_id IS NOT NULL"
+	case "manual":
+		query += " AND b.dataset_id IS NULL"
+	case "":
+	default:
+		return page, ErrFilter
+	}
+	if f.FromUS != nil {
+		query += " AND created_at>=?"
+		args = append(args, *f.FromUS)
+	}
+	if f.ToUS != nil {
+		query += " AND created_at<=?"
+		args = append(args, *f.ToUS)
 	}
 	query += ` ORDER BY created_at DESC, id LIMIT ? OFFSET ?`
 	args = append(args, f.Limit+1, f.Offset)
@@ -60,14 +88,14 @@ func (s *Service) List(ctx context.Context, f Filter) (pagination.Page[Dataset],
 	return page, rows.Err()
 }
 
-const columnsWithBatch = columns + `, EXISTS(SELECT 1 FROM dataset_deletions WHERE dataset_id=datasets.id), COALESCE(b.source_id,''), COALESCE(b.generation,''), COALESCE(b.start_offset,0), COALESCE(b.end_offset,0), COALESCE(b.first_line,0)`
+const columnsWithBatch = columns + `, EXISTS(SELECT 1 FROM dataset_deletions WHERE dataset_id=datasets.id), COALESCE(b.source_id,''), COALESCE(b.generation,''), COALESCE(b.start_offset,0), COALESCE(b.end_offset,0), COALESCE(b.first_line,0), COALESCE(l.display_name,''),COALESCE(l.row_version,0)`
 
 func scanDatasetWithBatch(row scanner) (Dataset, error) {
 	var d Dataset
 	var b Batch
 	err := row.Scan(&d.ID, &d.Digest, &d.Format, &d.SourceHost, &d.ParserVersion, &d.Year, &d.Timezone,
 		&d.Status, &d.TotalLines, &d.ValidLines, &d.IgnoredLines, &d.ErrorLines, &d.CreatedAt,
-		&d.Deleted, &b.SourceID, &b.Generation, &b.StartOffset, &b.EndOffset, &b.FirstLine)
+		&d.Deleted, &b.SourceID, &b.Generation, &b.StartOffset, &b.EndOffset, &b.FirstLine, &d.DisplayName, &d.RowVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

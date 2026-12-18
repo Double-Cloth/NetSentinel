@@ -227,7 +227,7 @@ func (s *Service) AlertAssignees(ctx context.Context, actor string, limit, offse
 		return page, err
 	}
 	defer tx.Rollback()
-	if err := requireRuleAdmin(ctx, tx, actor); err != nil {
+	if err := requireAdmin(ctx, tx, actor); err != nil {
 		if errors.Is(err, ErrPermission) {
 			err = ErrAlertPermission
 		}

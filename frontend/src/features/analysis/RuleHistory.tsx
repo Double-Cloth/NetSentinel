@@ -1,3 +1,5 @@
+import { ResourceTable } from '../../shared/ui/ResourceTable'
+import { column } from '../../shared/ui/column'
 import { decodeExactJSON } from '../../shared/api/client'
 import { Button, Input, Table } from 'antd'
 import { formatTime, useAPI, type Page } from '../../shared/api/business'
@@ -57,12 +59,19 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
     </section>
     <section className="panel" aria-labelledby="history-heading"><h2 id="history-heading">发布历史</h2>
       <QueryState {...history} retry={history.reload} />
-      {history.data && <><ul className="recent-list">{history.data.items.map(entry => {
-        const link = pageURL(path + '/' + entry.snapshot.version, new URLSearchParams(), offset)
-        return <li key={entry.snapshot.version}><a href={link} aria-current={String(entry.snapshot.version) === version ? 'page' : undefined}
-          onClick={event => onNavigate(event, link)}>v{entry.snapshot.version} · {entry.name}</a>
-          <span>{entry.published_by_username ?? entry.published_by ?? '系统内置'} · {formatTime(entry.published_at_us)}</span></li>
-      })}</ul>
+      {history.data && <>
+        <ResourceTable key={offset} label="发布历史" items={history.data.items}
+          identify={entry => entry.rule_id + ' v' + entry.snapshot.version}
+          columns={[
+            { ...column('版本'), rowScope: 'row', render: (_, entry) => 'v' + entry.snapshot.version + ' · ' + entry.name },
+            { ...column('发布者'), render: (_, entry) => entry.published_by_username ?? entry.published_by ?? '系统内置' },
+            { ...column('发布时间'), render: (_, entry) => formatTime(entry.published_at_us) },
+          ]}
+          actions={entry => {
+            const link = pageURL(path + '/' + entry.snapshot.version, new URLSearchParams(), offset)
+            return <a href={link} aria-current={String(entry.snapshot.version) === version ? 'page' : undefined}
+              onClick={event => onNavigate(event, link)}>查看版本</a>
+          }} />
         <PageControls page={history.data} onPage={value => go(pageURL(path + '/' + version, params, value))} /></>}
     </section>
   </>

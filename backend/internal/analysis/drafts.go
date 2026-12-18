@@ -49,12 +49,12 @@ type DraftSummary struct {
 	UpdatedAt int64  `json:"updated_at_us"`
 }
 
-func (s *Service) Drafts(ctx context.Context, limit, offset int) (pagination.Page[DraftSummary], error) {
+func (s *Service) Drafts(ctx context.Context, limit, offset int, search string) (pagination.Page[DraftSummary], error) {
 	page := pagination.New[DraftSummary](limit, offset)
 	if !pagination.Valid(limit, offset) {
 		return page, ErrInput
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT rule_id,revision,updated_at FROM rule_drafts ORDER BY updated_at DESC,rule_id LIMIT ? OFFSET ?`, limit+1, offset)
+	rows, err := s.db.QueryContext(ctx, `SELECT rule_id,revision,updated_at FROM rule_drafts WHERE deleted=0 AND instr(lower(rule_id),lower(?))>0 ORDER BY updated_at DESC,rule_id LIMIT ? OFFSET ?`, search, limit+1, offset)
 	if err != nil {
 		return page, err
 	}
@@ -82,7 +82,7 @@ func readDraft(ctx context.Context, db ruleReader, id string) (Draft, error) {
 	var raw string
 	draft.RuleID, draft.SemanticsVersion = id, rule.SemanticsVersion
 	err := db.QueryRowContext(ctx, `SELECT d.revision,d.spec_json,d.spec_hash,d.updated_at,COALESCE(s.row_version,0)
-		FROM rule_drafts d LEFT JOIN rule_states s ON s.rule_id=d.rule_id WHERE d.rule_id=?`, id).
+		FROM rule_drafts d LEFT JOIN rule_states s ON s.rule_id=d.rule_id WHERE d.rule_id=? AND d.deleted=0`, id).
 		Scan(&draft.Revision, &raw, &draft.Hash, &draft.UpdatedAt, &draft.RowVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
@@ -106,16 +106,18 @@ func (s *Service) SaveDraft(ctx context.Context, id string, revision int64, raw 
 		return Draft{}, err
 	}
 	defer tx.Rollback()
-	if err := requireRuleAdmin(ctx, tx, actor); err != nil {
+	if err := requireAdmin(ctx, tx, actor); err != nil {
 		return Draft{}, err
 	}
 	draft.UpdatedAt = time.Now().UnixMicro()
 	var result sql.Result
 	if revision == 0 {
-		result, err = tx.ExecContext(ctx, `INSERT INTO rule_drafts(rule_id,revision,spec_json,spec_hash,updated_at) VALUES(?,1,?,?,?) ON CONFLICT(rule_id) DO NOTHING`,
+		result, err = tx.ExecContext(ctx, `INSERT INTO rule_drafts(rule_id,revision,spec_json,spec_hash,updated_at) VALUES(?,1,?,?,?)
+			ON CONFLICT(rule_id) DO UPDATE SET deleted=0,revision=rule_drafts.revision+1,spec_json=excluded.spec_json,
+			spec_hash=excluded.spec_hash,updated_at=excluded.updated_at WHERE rule_drafts.deleted=1`,
 			id, string(draft.Spec), draft.Hash, draft.UpdatedAt)
 	} else {
-		result, err = tx.ExecContext(ctx, `UPDATE rule_drafts SET revision=revision+1,spec_json=?,spec_hash=?,updated_at=? WHERE rule_id=? AND revision=?`,
+		result, err = tx.ExecContext(ctx, `UPDATE rule_drafts SET revision=revision+1,spec_json=?,spec_hash=?,updated_at=? WHERE rule_id=? AND revision=? AND deleted=0`,
 			string(draft.Spec), draft.Hash, draft.UpdatedAt, id, revision)
 	}
 	if err != nil {
@@ -128,8 +130,7 @@ func (s *Service) SaveDraft(ctx context.Context, id string, revision int64, raw 
 	if n != 1 {
 		return Draft{}, ErrDraftVersion
 	}
-	draft.Revision = revision + 1
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT row_version FROM rule_states WHERE rule_id=?),0)`, id).Scan(&draft.RowVersion); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT revision,COALESCE(s.row_version,0) FROM rule_drafts d LEFT JOIN rule_states s ON s.rule_id=d.rule_id WHERE d.rule_id=?`, id).Scan(&draft.Revision, &draft.RowVersion); err != nil {
 		return Draft{}, err
 	}
 	change := map[string]any{"draft_revision": draft.Revision, "spec_hash": draft.Hash}
@@ -139,7 +140,7 @@ func (s *Service) SaveDraft(ctx context.Context, id string, revision int64, raw 
 	return draft, tx.Commit()
 }
 
-func requireRuleAdmin(ctx context.Context, tx *sql.Tx, actor string) error {
+func requireAdmin(ctx context.Context, tx *sql.Tx, actor string) error {
 	var allowed bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND enabled=1)`, actor).Scan(&allowed); err != nil {
 		return err

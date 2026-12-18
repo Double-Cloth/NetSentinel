@@ -1,12 +1,13 @@
+import { ResourceTable } from '../../shared/ui/ResourceTable'
+import { FilterForm } from '../../shared/ui/FilterPanel'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { column } from '../../shared/ui/column'
-import { Alert, Button, Checkbox, Input, Radio, Table } from 'antd'
-import { Icon } from '../../shared/ui/Icon'
+import { Alert, Button, Checkbox, Input, Radio, Empty } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { requestAPI, jsonRequest, errorMessage, useAPI, formatTime, sessionCheck, type Page } from '../../shared/api/business'
 import { roleNames, validPassword, type Session } from '../../shared/api/session'
-import { QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
+import { CreateButton, QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
 
 type Role = Session['user']['role']
 interface ManagedUser { id: string; username: string; role: Role; enabled: boolean; registration_pending: boolean; row_version: number; created_at_us: number }
@@ -25,8 +26,7 @@ export function UsersPanel({ session, search, go }: UsersProps) {
 function UserAdministration({ session, search, go }: UsersProps) {
   const confirm = useConfirm()
   const params = new URLSearchParams(search)
-  const offset = Number(params.get('offset') ?? 0)
-  const query = useAPI<Page<ManagedUser>>(`/users?limit=25&offset=${offset}`)
+  const query = useAPI<Page<ManagedUser>>('/users?' + params, { retainOnRefresh: true })
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   // undefined 表示编辑区关闭，null 对应新建用户。
@@ -49,11 +49,23 @@ function UserAdministration({ session, search, go }: UsersProps) {
     <p role="status" tabIndex={-1} id="user-notice">{notice}</p>
     <section className="panel" aria-labelledby="users-heading">
       <div className="section-heading"><h2 id="users-heading" tabIndex={-1}>用户列表</h2><div className="actions"><RefreshButton loading={query.loading} onClick={query.reload}>刷新用户</RefreshButton>
-        <Button type={editing === undefined ? 'primary' : 'default'} disabled={saving} aria-expanded={editing === null} onClick={event => selectUser(null, event.currentTarget)} icon={<Icon name="plus" size={16} />}>新建用户</Button></div></div>
+        <CreateButton type={editing === undefined ? 'primary' : 'default'} disabled={saving} aria-expanded={editing === null} onClick={event => selectUser(null, event.currentTarget)}>新建用户</CreateButton></div></div>
+      <FilterForm path="/settings" params={params} go={go} label="筛选账号" fields={[
+        { name: 'q', label: '用户名或 ID' }, { name: 'role', label: '角色', options: roleNames },
+        { name: 'status', label: '状态', options: { pending: '待审核', enabled: '启用', disabled: '停用' } },
+      ]} />
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
-        <div className="table-scroll" role="region" aria-label="用户列表" tabIndex={0}>
-          <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={query.data.items}
+        {query.data.items.length ? <ResourceTable key={search} label="用户列表" items={query.data.items} identify={user => user.id}
+            describe={user => user.username} reload={query.reload} disabled={saving || !!query.error || editing !== undefined}
+            actions={user => <Button type="link" disabled={saving} aria-expanded={editing?.id === user.id} onClick={event => selectUser(user, event.currentTarget)}
+              aria-label={(user.registration_pending ? '审核 ' : '编辑 ') + user.username}>{user.registration_pending ? '审核' : '编辑'}</Button>}
+            commands={[true, false].map(enabled => ({
+              label: enabled ? '启用账号' : '停用账号', danger: !enabled,
+              impact: '变更登录权限，原会话将失效。本人和待审核账号不参与批量启停。',
+              available: (user: ManagedUser) => !user.registration_pending && user.id !== session.user.id && user.enabled !== enabled,
+              run: (user: ManagedUser) => requestAPI('/users/' + user.id, jsonRequest('PATCH', { row_version: user.row_version, enabled }), session.csrf_token),
+            }))}
             columns={[
               { ...column('用户名'), rowScope: 'row',
                 render: (_, user) => <>{user.username}{user.id === session.user.id ? '（本人）' : ''}</> },
@@ -63,10 +75,7 @@ function UserAdministration({ session, search, go }: UsersProps) {
                 render: (_, user) => <span className="state" data-tone={user.registration_pending ? 'warning' : user.enabled ? 'success' : undefined}>{user.registration_pending ? '待审核' : user.enabled ? '启用' : '停用'}</span> },
               { ...column('创建时间'),
                 render: (_, user) => formatTime(user.created_at_us) },
-              { ...column('操作'),
-                render: (_, user) => <Button type="link" disabled={saving} aria-expanded={editing?.id === user.id} onClick={event => selectUser(user, event.currentTarget)}
-                  aria-label={(user.registration_pending ? '审核 ' : '编辑 ') + user.username}>{user.registration_pending ? '审核' : '编辑'}</Button> },
-            ]} /></div>
+            ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的账号。" />}
         <PageControls page={query.data} onPage={value => go(pageURL('/settings', params, value))} />
       </>}
     </section>

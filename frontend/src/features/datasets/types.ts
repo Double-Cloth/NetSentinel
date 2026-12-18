@@ -1,4 +1,6 @@
 export interface Dataset {
+  display_name?: string
+  row_version?: number
   deleted?: boolean
   batch?: { source_id: string; generation: string; start_offset: number; end_offset: number; first_line: number }
   id: string

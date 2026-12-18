@@ -35,7 +35,27 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	}
 	var err error
 	status = http.StatusOK
-	if write {
+	if parts[0] == "tasks" && len(parts) == 2 && parts[1] != "" && (r.Method == http.MethodDelete || r.Method == http.MethodPatch) {
+		if session.User.Role != auth.Admin {
+			return businessError(result, 403, "PERMISSION_DENIED", "仅管理员可管理任务列表")
+		}
+		remove := r.Method == http.MethodDelete
+		var name string
+		var input struct {
+			Version int64 `json:"row_version"`
+		}
+		if remove {
+			err = readJSON(w, r, &input)
+		} else {
+			name, input.Version, err = readDisplayName(w, r)
+		}
+		if err != nil || input.Version < 1 || r.URL.RawQuery != "" {
+			err = analysis.ErrInput
+		} else {
+			err = deps.Analysis.ManageTask(r.Context(), parts[1], input.Version, name, remove, session.User.ID, result.RequestID)
+			result.Data = map[string]any{"deleted": remove, "row_version": input.Version + 1}
+		}
+	} else if write {
 		if r.Method != http.MethodPost || parts[0] != "tasks" {
 			return businessError(result, 501, "NOT_IMPLEMENTED", "此操作尚未实现。可创建分析任务或重跑已结束的任务")
 		}
@@ -110,6 +130,8 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return businessError(result, 403, "PERMISSION_DENIED", err.Error())
 	case errors.Is(err, analysis.ErrNotFound):
 		return businessError(result, 404, "NOT_FOUND", err.Error())
+	case errors.Is(err, analysis.ErrTaskVersion):
+		return businessError(result, 409, "VERSION_CONFLICT", err.Error())
 	case errors.Is(err, analysis.ErrConflict):
 		return businessError(result, 409, "ANALYSIS_CONFLICT", err.Error())
 	case errors.Is(err, analysis.ErrQueueFull):
@@ -134,7 +156,7 @@ func analysisFilter(r *http.Request) (analysisFilterParams, error) {
 	case path == "metrics/summary":
 		allowed = []string{"from_us", "to_us"}
 	case path == "tasks":
-		allowed = []string{"status", "dataset_id", "source_host"}
+		allowed = []string{"status", "dataset_id", "source_host", "q", "origin", "from_us", "to_us"}
 	case path == "alerts":
 		allowed = []string{"view", "status", "dataset_id", "severity", "rule_id", "src_ip", "task_id", "assignee_id", "from_us", "to_us"}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "alerts":
@@ -153,6 +175,11 @@ func analysisFilter(r *http.Request) (analysisFilterParams, error) {
 	statuses := []string{"open", "acknowledged", "closed", "false_positive", "active"}
 	if path == "tasks" {
 		f.SourceHost = q.Get("source_host")
+		f.Origin = q.Get("origin")
+		f.Search = q.Get("q")
+		if !slices.Contains([]string{"", "manual", "automatic", "rerun"}, f.Origin) {
+			return analysisFilterParams{}, analysis.ErrInput
+		}
 		statuses = []string{"queued", "running", "committing", "succeeded", "failed"}
 	}
 	if (f.Status != "" && !slices.Contains(statuses, f.Status)) || (f.Severity != "" && !slices.Contains([]string{"low", "medium", "high", "critical"}, f.Severity)) {

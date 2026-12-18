@@ -34,6 +34,9 @@ var (
 )
 
 type Task struct {
+	DisplayName     string          `json:"display_name"`
+	RowVersion      int64           `json:"row_version"`
+	Deleted         bool            `json:"deleted,omitempty"`
 	ID              string          `json:"id"`
 	DatasetID       string          `json:"dataset_id"`
 	SourceHost      string          `json:"source_host"`
@@ -346,7 +349,8 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 	return task, nil
 }
 
-const taskColumns = `id,dataset_id,COALESCE(created_by,''),origin,created_at,snapshot_json,snapshot_hash,total_events,processed_events,status,phase,error_code,new_alerts,reused_alerts,stats_json,started_at,finished_at,
+const taskColumns = taskRunColumns + `,display_name,row_version,deleted`
+const taskRunColumns = `id,dataset_id,COALESCE(created_by,''),origin,created_at,snapshot_json,snapshot_hash,total_events,processed_events,status,phase,error_code,new_alerts,reused_alerts,stats_json,started_at,finished_at,
  (SELECT source_host FROM datasets WHERE id=analysis_tasks.dataset_id),
  (SELECT event_time_us FROM events WHERE dataset_id=analysis_tasks.dataset_id ORDER BY event_time_us LIMIT 1),
  (SELECT event_time_us FROM events WHERE dataset_id=analysis_tasks.dataset_id ORDER BY event_time_us DESC LIMIT 1)`
@@ -354,9 +358,17 @@ const taskColumns = `id,dataset_id,COALESCE(created_by,''),origin,created_at,sna
 type scanner interface{ Scan(...any) error }
 
 func scanTask(row scanner) (Task, error) {
+	return scanTaskFields(row, true)
+}
+
+func scanTaskFields(row scanner, metadata bool) (Task, error) {
 	var task Task
 	var snapshot, stats string
-	err := row.Scan(&task.ID, &task.DatasetID, &task.CreatedBy, &task.Origin, &task.CreatedAt, &snapshot, &task.SnapshotHash, &task.TotalEvents, &task.ProcessedEvents, &task.Status, &task.Phase, &task.ErrorCode, &task.NewAlerts, &task.ReusedAlerts, &stats, &task.StartedAt, &task.FinishedAt, &task.SourceHost, &task.FirstEventUS, &task.LastEventUS)
+	fields := []any{&task.ID, &task.DatasetID, &task.CreatedBy, &task.Origin, &task.CreatedAt, &snapshot, &task.SnapshotHash, &task.TotalEvents, &task.ProcessedEvents, &task.Status, &task.Phase, &task.ErrorCode, &task.NewAlerts, &task.ReusedAlerts, &stats, &task.StartedAt, &task.FinishedAt, &task.SourceHost, &task.FirstEventUS, &task.LastEventUS}
+	if metadata {
+		fields = append(fields, &task.DisplayName, &task.RowVersion, &task.Deleted)
+	}
+	err := row.Scan(fields...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return task, ErrNotFound
 	}
@@ -368,4 +380,45 @@ func scanTask(row scanner) (Task, error) {
 	}
 	task.Stats = json.RawMessage(stats)
 	return task, nil
+}
+
+var ErrTaskVersion = errors.New("任务版本已变化、已删除或尚未结束，请刷新后核对")
+
+// ManageTask 仅修改列表信息。已移出的任务仍可按 ID 查阅和回放。
+func (s *Service) ManageTask(ctx context.Context, id string, version int64, name string, remove bool, actor, requestID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = requireAdmin(ctx, tx, actor); err != nil {
+		return err
+	}
+	var current int64
+	var deleted bool
+	var status string
+	err = tx.QueryRowContext(ctx, "SELECT row_version,deleted,status FROM analysis_tasks WHERE id=?", id).Scan(&current, &deleted, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if deleted || current != version || remove && (status != "succeeded" && status != "failed") {
+		return ErrTaskVersion
+	}
+	action := "task.rename"
+	if remove {
+		action = "task.delete"
+		_, err = tx.ExecContext(ctx, "UPDATE analysis_tasks SET deleted=1,row_version=row_version+1 WHERE id=?", id)
+	} else {
+		_, err = tx.ExecContext(ctx, "UPDATE analysis_tasks SET display_name=?,row_version=row_version+1 WHERE id=?", name, id)
+	}
+	if err != nil {
+		return err
+	}
+	if err = audit(ctx, tx, actor, action, "task", id, requestID, map[string]any{"row_version": version + 1}, "success"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

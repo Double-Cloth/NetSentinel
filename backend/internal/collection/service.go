@@ -228,22 +228,46 @@ func (s *Service) Get(ctx context.Context, id string) (Source, error) {
 	return scanSource(s.db.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), s.now().UnixMicro())
 }
 
-func (s *Service) List(ctx context.Context, limit, offset int, attentionFirst bool) (pagination.Page[Source], error) {
+type SourceFilter struct {
+	Attention              bool
+	Search, Health, Format string
+}
+
+func (s *Service) List(ctx context.Context, limit, offset int, f SourceFilter) (pagination.Page[Source], error) {
 	page := pagination.New[Source](limit, offset)
 	if !pagination.Valid(limit, offset) {
 		return page, &InputError{"/limit"}
 	}
 	now := s.now().UnixMicro()
-	order := "name,id"
-	var args []any
-	if attentionFirst {
-		// 在分页前选出失败或积压来源，避免异常来源被按名称截掉。
-		order = `CASE WHEN enabled=0 THEN 4 WHEN last_error<>'' THEN 0
-			WHEN backlogged=1 OR next_at+interval_seconds*1000000<? THEN 1
-			WHEN last_success_at IS NULL THEN 2 ELSE 3 END, name,id`
-		args = append(args, now)
+	if !slices.Contains([]string{"", "pending", "disabled", "failed", "backlogged", "uncollected", "healthy"}, f.Health) ||
+		!slices.Contains([]string{"", "ssh_rfc3339", "ssh_rfc3164", "nginx_combined", "nginx_json_v1"}, f.Format) {
+		return page, &InputError{"/filter"}
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE source_ref NOT GLOB '`+deletedPrefix+`*' ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit+1, offset)...)
+	// 健康度与 scanSource 共用查询时刻，先筛选和排序，再分页。
+	query := `WITH sources AS (SELECT *, CASE WHEN source_ref GLOB 'pending:*' THEN 'pending'
+ WHEN enabled=0 THEN 'disabled' WHEN last_error<>'' THEN 'failed'
+ WHEN backlogged=1 OR next_at+interval_seconds*1000000<? THEN 'backlogged'
+ WHEN last_success_at IS NULL THEN 'uncollected' ELSE 'healthy' END AS health
+ FROM log_sources WHERE source_ref NOT GLOB 'deleted:*')
+ SELECT ` + sourceColumns + ` FROM sources WHERE 1=1`
+	args := []any{now}
+	if f.Health != "" {
+		query += " AND health=?"
+		args = append(args, f.Health)
+	}
+	if f.Format != "" {
+		query += " AND format=?"
+		args = append(args, f.Format)
+	}
+	if f.Search != "" {
+		query += " AND (instr(lower(name),lower(?))>0 OR id=?)"
+		args = append(args, f.Search, f.Search)
+	}
+	query += " ORDER BY "
+	if f.Attention {
+		query += `CASE health WHEN 'failed' THEN 0 WHEN 'backlogged' THEN 1 WHEN 'uncollected' THEN 2 WHEN 'healthy' THEN 3 ELSE 4 END,`
+	}
+	rows, err := s.db.QueryContext(ctx, query+"name,id LIMIT ? OFFSET ?", append(args, limit+1, offset)...)
 	if err != nil {
 		return page, err
 	}

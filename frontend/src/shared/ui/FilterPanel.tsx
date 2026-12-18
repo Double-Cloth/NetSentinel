@@ -2,6 +2,7 @@ import { withSearch, type Navigation } from './navigation'
 import { Button, Input } from 'antd'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { datetimeValue, filterParams } from '../api/business'
+import { FilterSelect } from './FilterSelect'
 import { Icon } from './Icon'
 
 const viewKeys = new Set(['limit', 'offset', 'view', 'line', 'back', 'draft_offset', 'attempt', 'compare'])
@@ -34,19 +35,38 @@ export function FilterPanel({ params, children }: { params: URLSearchParams; chi
   </search>
 }
 
+type Field = { name: string; label: string; options?: Record<string, string>; placeholder?: string }
+
+export const sourceField = { name: 'source', label: '日志来源', options: { ssh: 'SSH', nginx: 'Nginx' } }
+export const datasetField = { name: 'dataset_id', label: '数据集 ID' }
+
 type FilterFormProps = Pick<Navigation, 'go'> & {
-  path: string; params: URLSearchParams; label: string; children: ReactNode; view?: string; button?: string
+  path: string; params: URLSearchParams; label: string; children?: ReactNode; view?: string; button?: string
+  fields?: Field[]
+  time?: boolean
+  inline?: boolean
   extra?: ReactNode
   adjust?: (params: URLSearchParams, action: string) => void
 }
 
-export function FilterForm({ path, params, label, children, view, button, extra, adjust, go }: FilterFormProps) {
+export function FilterForm({ path, params, label, children, fields = [], time, inline, view, button, extra, adjust, go }: FilterFormProps) {
   const [reset, setReset] = useState(0)
   function apply(next: URLSearchParams) {
     if (view) next.set('view', view)
     go(withSearch(path, next))
   }
-  return <FilterPanel params={params}>
+  const prefix = useId()
+  const inputs = fields.map(({ name, label, options, placeholder }) => {
+    const id = prefix + '-' + name
+    const value = params.get(name) ?? ''
+    return <div className="field" key={name}>
+      <label htmlFor={id}>{label}</label>
+      {options ? <FilterSelect id={id} name={name} defaultValue={value}
+        options={[{ value: '', label: placeholder ?? '全部' }, ...Object.entries(options).map(([value, label]) => ({ value, label }))]} />
+        : <Input type="search" id={id} name={name} placeholder={placeholder} defaultValue={value} spellCheck={false} />}
+    </div>
+  })
+  const form = (
     <form key={params.toString() + ':' + reset} className="filter-form" method="get" action={path} aria-label={label}
       onReset={event => {
         event.preventDefault()
@@ -62,6 +82,8 @@ export function FilterForm({ path, params, label, children, view, button, extra,
         adjust?.(next, trigger instanceof HTMLButtonElement ? trigger.value : '')
         apply(next)
       }}>
+      {fields.length > 3 || (time && fields.length > 0) ? <div className="filter-fields">{inputs}</div> : inputs}
+      {time && <TimeRange prefix={prefix} params={params} />}
       {children}
       <div className="filter-actions">
         <Button htmlType="reset" type="text">清除筛选</Button>
@@ -69,7 +91,8 @@ export function FilterForm({ path, params, label, children, view, button, extra,
         {extra}
       </div>
     </form>
-  </FilterPanel>
+  )
+  return inline ? form : <FilterPanel params={params}>{form}</FilterPanel>
 }
 
 export function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams }) {

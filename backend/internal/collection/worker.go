@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
@@ -70,7 +71,12 @@ func scanAttempt(row scanner, preview bool) (Attempt, error) {
 	return a, err
 }
 
-func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (pagination.Page[Attempt], error) {
+type AttemptFilter struct {
+	Kind, Status string
+	From, To     *int64
+}
+
+func (s *Service) Attempts(ctx context.Context, id string, limit, offset int, f AttemptFilter) (pagination.Page[Attempt], error) {
 	page := pagination.New[Attempt](limit, offset)
 	if !pagination.Valid(limit, offset) {
 		return page, &InputError{"/limit"}
@@ -78,7 +84,28 @@ func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (p
 	if _, err := s.Get(ctx, id); err != nil {
 		return page, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+attemptColumns+` FROM collection_attempts WHERE source_id=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?`, id, limit+1, offset)
+	if !slices.Contains([]string{"", "test", "retry", "scheduled"}, f.Kind) || !slices.Contains([]string{"", "queued", "running", "failed", "succeeded"}, f.Status) {
+		return page, &InputError{"/filter"}
+	}
+	query := `SELECT ` + attemptColumns + ` FROM collection_attempts WHERE source_id=?`
+	args := []any{id}
+	if f.Kind != "" {
+		query += " AND kind=?"
+		args = append(args, f.Kind)
+	}
+	if f.Status != "" {
+		query += " AND status=?"
+		args = append(args, f.Status)
+	}
+	if f.From != nil {
+		query += " AND created_at>=?"
+		args = append(args, *f.From)
+	}
+	if f.To != nil {
+		query += " AND created_at<=?"
+		args = append(args, *f.To)
+	}
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY created_at DESC,id LIMIT ? OFFSET ?", append(args, limit+1, offset)...)
 	if err != nil {
 		return page, err
 	}

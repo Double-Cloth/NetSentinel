@@ -18,10 +18,10 @@ func handleUsers(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 	status = http.StatusOK
 	switch {
 	case collection && r.Method == http.MethodGet:
-		var limit, offset int
-		limit, offset, err = pageQuery(r)
+		var q listQuery
+		q, err = parseList(r, 25, "q", "role", "status")
 		if err == nil {
-			result.Data, err = deps.Auth.Users(r.Context(), session.User.ID, limit, offset)
+			result.Data, err = deps.Auth.Users(r.Context(), session.User.ID, q.limit, q.offset, q.Get("q"), auth.Role(q.Get("role")), q.Get("status"))
 		}
 	case collection && r.Method == http.MethodPost:
 		var input auth.CreateUser

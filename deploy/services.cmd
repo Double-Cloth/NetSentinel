@@ -13,12 +13,14 @@ goto usage
 set "lab=-p netsentinel-lab -f deploy/lab/compose.yml"
 set "labOptions=-f compose.yml -f deploy/compose.lab.yml"
 set "options="
+if /i "%target%"=="test" goto simulatorOnly
+if /i "%target%"=="lab" goto simulatorOnly
+rem 按 Compose 解析出的项目名称隔离接入选择，容器被移除后仍能恢复。
+set "projectName="
+for /f "tokens=2" %%p in ('docker compose config ^| findstr /b "name: "') do set "projectName=%%p"
+if not defined projectName goto failed
+set "marker=.lab-access-%projectName%"
 if not defined target goto current
-if /i "%target%"=="test" set "target=lab"
-if /i "%target%"=="lab" (
-  call :simulator || goto failed
-  goto success
-)
 if /i "%target%"=="all" (
   set "options=%labOptions%"
   if /i "%action%"=="start" (
@@ -33,6 +35,11 @@ if /i "%target%"=="sources" (
 if /i not "%target%"=="project" goto usage
 goto workbench
 
+:simulatorOnly
+set "target=lab"
+call :simulator || goto failed
+goto success
+
 :current
 rem 仅沿用当前工作台已有的演练授权。独立模拟主机的运行状态不代表授权。
 set "checked="
@@ -41,6 +48,7 @@ for /f "delims=" %%m in ('docker compose ps --all --no-trunc --format "{{range s
   if "%%m"=="netsentinel-lab_sources" set "options=%labOptions%"
 )
 if not defined checked goto failed
+if exist "%marker%" set "options=%labOptions%"
 if not defined options (
   set "target=project"
   goto workbench
@@ -50,19 +58,30 @@ if /i "%action%"=="stop" (
   docker compose %options% stop || goto failed
   goto success
 )
-echo Keeping lab-ssh access. Use start.cmd all to start both services, or start.cmd project to disconnect.
+echo Keeping lab-ssh access. Use start.cmd project to disconnect.
+rem 仅确保已授权的只读主机就绪，不启动模拟台或开启日志生成。
+cmd /d /c docker compose %lab% up -d --wait host || goto failed
 
 :workbench
 if /i "%action%"=="stop" (
-  docker compose %options% down || goto failed
   if /i "%target%"=="all" (
+    docker compose %options% stop || goto failed
     call :simulator || goto failed
+    goto success
   )
+  docker compose %options% down || goto failed
   goto success
 )
-docker compose %options% up --build -d --wait || (
+cmd /d /c docker compose %options% up --build -d --wait || (
   docker compose %options% logs --tail=20 migrate 1>&2
   goto failed
+)
+if "%options%"=="%labOptions%" (
+  >"%marker%" echo lab-ssh
+  if not exist "%marker%" goto failed
+) else (
+  if exist "%marker%" del /q "%marker%"
+  if exist "%marker%" goto failed
 )
 set "address="
 for /f "tokens=*" %%a in ('docker compose %options% port web 8080') do set "address=%%a"

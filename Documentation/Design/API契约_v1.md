@@ -11,6 +11,7 @@
 - 已登录请求携带 `netsentinel_session` Cookie，有效期 8 小时，`HttpOnly`、`SameSite=Lax`、路径 `/`。写请求带匹配的单一 `Origin`，已登录的写操作另带唯一的 `X-CSRF-Token`（重复返回 403），值取登录或会话查询的 `csrf_token`。登录校验来源和凭据，无需 CSRF 令牌。注册使用单独的令牌。部署时优先匹配 `NETSENTINEL_PUBLIC_ORIGIN`，未配置时仅接受本机回环来源。HTTPS 来源下设置 `Secure`。
 - 表中标“需键”的操作必须发送单个 `Idempotency-Key`，值为 8–128 位 ASCII 字母、数字、下划线或短横线，日志源上限 64 位。对同一操作者的同一操作，超时后用原键和原参数重试可取回原记录，状态可能已推进。在幂等记录有效期内，同一键下的规范化请求摘要不同会触发 409。手动任务仅调整规则排列顺序不改变摘要，沙箱任务过期后原键可能创建新任务。新意图使用新键。并发更新另校验版本，遇到冲突先读取最新对象并核对输入。
 - 成功响应默认为 200，JSON 包含 `data` 和 `request_id`，错误时用 `error` 取代 `data`。同一标识出现在 `X-Request-ID` 响应头，缓存策略为 `no-store`。HEAD 与 204 无正文。可选字段可能省略，部分字段尚无值时返回 `null`。202 表示已受理，仍需查询业务状态。
+- 列表 `q` 最多 256 字节，去除首尾空白，名称与规则 ID 按字面子串匹配，ASCII 不分大小写，其他 ID 精确匹配。时间范围含两端。数据集与任务列表和详情提供 `display_name,row_version`。显示名称最多 80 个字符，空字符串恢复默认显示。列表批量操作按对象分别提交，版本冲突返回 409，每个成功写入单独审计。
 - 表中标“分页”的接口接受 `limit`（1–100，默认 25，数据集相关默认 50）和 `offset`（0–1000000，默认 0），返回 `{items,limit,offset,has_more}`。每个查询参数至多一次，只传表列筛选项。分页查询中的非法转义、无效 UTF-8、重复键和未知筛选项返回 422。下一页取原偏移量加返回条数。动态列表可能变化，详情按 ID 定位。
 
 | HTTP 状态 | 典型错误与客户端处理 |
@@ -38,7 +39,7 @@
 | `POST /api/v1/auth/register` | 公开 | 注册 Cookie 与 `X-CSRF-Token` 配对，提交 `username,password,role`。仅可选 `analyst` 或 `auditor`。202 返回 `status=pending`，免审核时 201 返回 `status=active`，仍需登录。重名返回 409 `USERNAME_TAKEN`，没有已启用的管理员时返回 503 `REGISTRATION_UNAVAILABLE` |
 | `GET /api/v1/registration-settings` | 管理 | 返回 `require_approval,row_version`，默认需要审核 |
 | `PATCH /api/v1/registration-settings` | 管理 | 提交 `require_approval,row_version`，返回新设置。关闭审核只影响新申请 |
-| `GET /api/v1/users` | 管理 | 账号分页，待审核优先 |
+| `GET /api/v1/users` | 管理 | 账号分页，待审核优先。支持 `q`（用户名或 ID）、`role` 和 `status=pending/disabled/enabled` |
 | `POST /api/v1/users` | 管理 | `username,password,role`，201 返回已启用账号，三种角色均可创建 |
 | `PATCH /api/v1/users/{id}` | 管理 | `row_version` 和 `enabled,role,password` 中至少一项，返回更新后的账号。传 `enabled=true` 审批，待审核时不可改角色 |
 | `GET /api/v1/audit-logs` | 全部 | 分页，可按 `actor_id,action,object_type,object_id,from_us,to_us` 筛选，返回 `id,actor_id,actor_username,action,object_type,object_id,request_id,change,result,created_at_us`，按创建时间倒序 |
@@ -55,13 +56,13 @@
 | --- | --- | --- |
 | `GET /api/v1/log-sources/options` | 管理 | 返回未绑定的授权条目数组，每项仅含 `source_ref,label`，地址、路径及连接凭据由部署者管理 |
 | `POST /api/v1/log-sources` | 管理，需键 | 来源配置加可选 `source_ref`，缺省或空值仅允许 `enabled=false`，此时登记待授权主机，201 返回来源。同一授权条目重复绑定返回 409 `SOURCE_ALREADY_BOUND` |
-| `GET /api/v1/log-sources` | 全部 | 来源分页，默认按名称、ID 排序。`order=attention` 在分页前优先显示失败、积压、未采集、正常、已停用的来源，同组沿用默认排序 |
+| `GET /api/v1/log-sources` | 全部 | 来源分页，支持 `q`（主机名或 ID）、`format,health`，默认按名称、ID 排序。`order=attention` 在分页前优先显示失败、积压、未采集、正常、已停用的来源，同组沿用默认排序 |
 | `GET /api/v1/log-sources/{id}` | 全部 | 返回单个来源及其断点，已删除的主机仅供查阅历史 |
 | `DELETE /api/v1/log-sources/{id}` | 管理 | JSON 提交 `row_version`。停止调度并释放授权，保留历史。成功返回 200 和 `{deleted:true}`，重复删除不重复审计。未知来源返回 404，版本冲突或存在排队、运行中的尝试返回 409 `VERSION_CONFLICT` 或 `SOURCE_BUSY` |
 | `PATCH /api/v1/log-sources/{id}` | 管理 | 提交 `row_version` 及完整来源配置，返回新版本的来源，待授权主机可用 `source_ref` 一次性绑定未占用的授权条目，已绑定主机不得更换绑定。过期版本返回 409 `VERSION_CONFLICT` |
 | `POST /api/v1/log-sources/{id}/test` | 管理，需键 | `row_version`，202 返回 `attempt_id`，停用时也可测试。最多检查 256 KiB、100 行，不推进断点 |
 | `POST /api/v1/log-sources/{id}/retry` | 管理，需键 | `row_version`，202 返回 `attempt_id`。停用返回 409 `SOURCE_DISABLED`，已有活动尝试返回 409 `SOURCE_BUSY` |
-| `GET /api/v1/log-sources/{id}/attempts` | 全部 | 采集尝试分页，按创建时间倒序 |
+| `GET /api/v1/log-sources/{id}/attempts` | 全部 | 采集尝试分页，按创建时间倒序，支持 `kind,status,from_us,to_us` |
 | `GET /api/v1/log-sources/{id}/attempts/{attempt_id}` | 全部 | 读取该来源下的尝试。仅管理员可在测试完成后 10 分钟内读取可选 `preview[]`，每项含 `line_no,status` 和可选 `code` |
 
 来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`last_success_age_us` 是服务端查询时刻距上次采集成功的微秒数，无成功记录或时钟倒退时为 `null`。`health` 取 `pending,disabled,failed,backlogged,uncollected,healthy`。已删除来源仅在详情中返回 `deleted` 状态，从列表中排除，更新和发起新测试、重试均返回 404。再次添加使用新 ID 和独立断点。待授权主机（`pending`）不能启用，测试和重试返回 409 `SOURCE_PENDING`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。部署清单可逐源开启[受控交接](../ADR/013_受控日志轮转与跨代次回放.md)。交接声明无效或未获启用时返回 `SOURCE_GENERATION_INVALID`，前代、长度、锚点或历史代次冲突返回 `SOURCE_HANDOFF_MISMATCH`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
@@ -71,10 +72,11 @@
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
 | `POST /api/v1/datasets` | 管理 | `multipart/form-data`，严格各一份 `config` 和 `file`。201 返回 `{dataset,reused:false}`，相同输入返回 200 和 `reused:true` |
-| `GET /api/v1/datasets` | 全部 | 数据集分页，支持 `source`（`ssh` 或 `nginx`）及 `log_source_id` |
+| `GET /api/v1/datasets` | 全部 | 数据集分页，支持 `source`（`ssh` 或 `nginx`）及 `log_source_id,q,status,origin,from_us,to_us`。`q` 查显示名称、主机名或 ID，`origin` 取 `manual,automatic`，时间按创建时间 |
 | `GET /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。返回全部来源的 `datasets,lines,attempts,tasks,sandboxes,alerts,actions,deliveries` 数量与当前管理员的 `revision`，包含已逻辑删除的输入 |
 | `POST /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。JSON 提交预览中的 `revision` 和 `confirmation`（固定为 `清除全部日志`）。200 返回清除数量、原 `revision` 和 `cleanup_pending`，服务端记录 `dataset.purge` 审计 |
 | `GET /api/v1/datasets/{id}` | 全部 | 返回单个数据集及可选的采集批次信息。已删除时附带 `deleted:true`，历史详情、事件和原文仍可查阅 |
+| `PATCH /api/v1/datasets/{id}` | 管理 | `datasets.edit`，提交 `display_name,row_version`，返回名称和新版本。初始版本 0，名称独立于不可变输入 |
 | `DELETE /api/v1/datasets/{id}` | 管理 | `datasets.delete`，无参数及请求体。逻辑删除返回 200 和 `{deleted:true}`，重复操作不重复审计，未知 ID 返回 404。列表和数据集统计排除删除项，禁止新复核和沙箱，保留历史重跑及采集回放。同一输入再次补录返回 409 `DATASET_DELETED` |
 | `GET /api/v1/datasets/{id}/events` | 全部 | 事件分页，按 `event_index` 升序，可按 `source,src_ip,username,from_us,to_us` 筛选，时间基于事件发生时间 |
 | `GET /api/v1/datasets/{id}/lines` | 全部 | 原行元数据分页，按行号升序。`classification` 取 `event,error,ignored`，返回 `line_no,byte_offset,byte_length,raw_hash,classification` 和可选诊断 `code` |
@@ -94,12 +96,14 @@
 | --- | --- | --- |
 | `POST /api/v1/rules/validate` | 分析 | 正文直接传规则对象，返回 `rule_id,spec_hash,engine_semantics_version`，校验失败返回 422 和字段路径 |
 | `POST /api/v1/rules` | 管理 | 正文直接传规则对象，201 创建首份草稿，返回草稿详情 |
-| `GET /api/v1/rules/drafts` | 管理 | 草稿分页，返回 `rule_id,draft_revision,updated_at_us` |
+| `GET /api/v1/rules/drafts` | 管理 | 草稿分页，支持 `q` 按规则 ID 子串匹配，返回 `rule_id,draft_revision,updated_at_us` |
+| `DELETE /api/v1/rules/{id}/draft` | 管理 | 提交 `draft_revision`，隐藏该修订，重新创建时修订继续递增。返回 `{deleted:true}` |
+| `DELETE /api/v1/rules/{id}/published` | 管理 | 提交 `row_version`，停用并移出列表，返回 `{deleted:true}`。保留草稿、版本和显式复核，重新启用可恢复 |
 | `GET /api/v1/rules/{id}/draft` | 管理 | 返回草稿详情，含校验结果、`draft_revision,row_version,spec,updated_at_us` |
 | `PUT /api/v1/rules/{id}/draft` | 管理 | `draft_revision,spec`，路径与 `spec.rule_id` 一致。修订 0 创建，否则按原修订更新，返回新草稿 |
 | `POST /api/v1/rules/{id}/publish` | 管理 | `draft_revision` 为正整数，`row_version` 取草稿详情中的对象版本（从未发布时为 0）。201 返回发布记录 |
 | `PATCH /api/v1/rules/{id}/enabled` | 管理 | `enabled,row_version`，返回发布记录。启停改变时递增对象版本，保留检测版本 |
-| `GET /api/v1/rules` | 全部 | 最新发布记录数组，支持 `source,type,enabled`，启用值为 `true` 或 `false`，不分页 |
+| `GET /api/v1/rules` | 全部 | 最新发布记录数组，支持 `source,type,enabled,severity,q,deleted`。`q` 查询名称或规则 ID，`deleted=true` 仅查已移出规则，默认仅查当前规则。启用值为 `true` 或 `false`，不分页 |
 | `GET /api/v1/rules/{id}` | 全部 | 最新发布记录。管理员还可读取 `draft`，未发布时可仅有草稿 |
 | `GET /api/v1/rules/{id}/versions` | 全部 | 发布记录按版本倒序分页 |
 | `GET /api/v1/rules/{id}/versions/{version}` | 全部 | 版本为正整数，返回该版本的发布记录 |
@@ -123,8 +127,10 @@
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
 | `POST /api/v1/tasks` | 分析，需键 | `dataset_id` 指向 `ready` 数据集。可传 `rules` 数组，每项含 `rule_id,version`，202 返回任务 |
-| `GET /api/v1/tasks` | 全部 | 任务分页，按创建时间倒序，支持组合 `source_host,dataset_id,status`。来源主机名去除首尾空白后按字面子串匹配，ASCII 字母忽略大小写，空值不限，最多 8192 字节，先筛选再分页 |
+| `GET /api/v1/tasks` | 全部 | 任务分页，按创建时间倒序，支持组合 `source_host,dataset_id,status,origin,q,from_us,to_us`。`q` 查显示名称或任务 ID。`origin` 取 `automatic,manual,rerun`，时间按创建时间。来源主机名去除首尾空白后按字面子串匹配，ASCII 字母忽略大小写，空值不限，最多 8192 字节，先筛选再分页 |
 | `GET /api/v1/metrics/summary` | 全部 | 按创建时间汇总数据集、解析错误行、正式告警及分析任务。可选 `from_us,to_us`，不接受分页参数。口径见[工作台指标](../Implementation/WP-16_工作台指标与来源状态.md) |
+| `PATCH /api/v1/tasks/{id}` | 管理 | `tasks.manage`，提交 `display_name,row_version`，返回 `deleted=false` 和递增后的版本。初始版本 1 |
+| `DELETE /api/v1/tasks/{id}` | 管理 | `tasks.manage`，提交 `row_version`，仅限已结束任务，保留统计、历史详情与原快照重跑，返回 `deleted=true` 和新版本 |
 | `GET /api/v1/tasks/{id}` | 全部 | 返回任务、冻结的输入和运行统计 |
 | `POST /api/v1/tasks/{id}/rerun` | 分析，需键 | 正文为 `{}`，仅对 `succeeded` 或 `failed` 的任务按原快照重跑，202 返回新任务 |
 | `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，可选 `view=summary`，`total` 返回当前筛选的总条数，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |

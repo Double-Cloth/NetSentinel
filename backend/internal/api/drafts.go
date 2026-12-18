@@ -47,10 +47,20 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 			result.Data, err = analysis.ValidateRule(raw)
 		}
 	case path == "rules/drafts" && r.Method == http.MethodGet:
-		var limit, offset int
-		limit, offset, err = pageQuery(r)
+		var q listQuery
+		q, err = parseList(r, 25, "q")
 		if err == nil {
-			result.Data, err = deps.Analysis.Drafts(ctx, limit, offset)
+			result.Data, err = deps.Analysis.Drafts(ctx, q.limit, q.offset, q.Get("q"))
+		}
+	case strings.HasSuffix(path, "/draft") && r.Method == http.MethodDelete:
+		var input struct {
+			Revision int64 `json:"draft_revision"`
+		}
+		if r.URL.RawQuery != "" || readJSON(w, r, &input) != nil || input.Revision < 1 {
+			err = auth.ErrInput
+		} else {
+			err = deps.Analysis.DeleteRule(ctx, strings.Split(path, "/")[1], input.Revision, true, session.User.ID, result.RequestID)
+			result.Data = map[string]bool{"deleted": true}
 		}
 	case strings.HasSuffix(path, "/draft") && r.Method == http.MethodGet:
 		result.Data, err = deps.Analysis.Draft(ctx, strings.Split(path, "/")[1])
@@ -69,7 +79,7 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 			}
 		}
 	default:
-		allow := "GET, PUT"
+		allow := "GET, PUT, DELETE"
 		if path == validatePath {
 			allow = "POST"
 		}

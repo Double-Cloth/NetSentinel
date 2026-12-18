@@ -21,7 +21,7 @@ services:
       retries: 5
     depends_on:
       host:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - logs:/srv/fixture/export
       - console:/run/lab
@@ -32,6 +32,11 @@ services:
     depends_on:
       prepare:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "ssh-keyscan -T 2 -p 2222 -t ed25519 127.0.0.1 2>/dev/null | grep -q ssh-ed25519"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
     networks:
       lab:
         ipv4_address: 172.30.139.10

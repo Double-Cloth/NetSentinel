@@ -1,8 +1,8 @@
+import { EditName, ResourceTable } from '../../shared/ui/ResourceTable'
 import { ApiError } from '../../shared/api/client'
-import { FilterForm } from '../../shared/ui/FilterPanel'
+import { FilterForm, sourceField } from '../../shared/ui/FilterPanel'
 import { column } from '../../shared/ui/column'
-import { Button, Empty, Input, Select, Table, Upload } from 'antd'
-import { FilterSelect } from '../../shared/ui/FilterSelect'
+import { Button, Empty, Input, Select, Upload } from 'antd'
 import { useRef, useState, type FormEvent } from 'react'
 import { useAPI, requestAPI, errorMessage, formatTime, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -19,27 +19,37 @@ export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & 
     {params.has('log_source_id') && <p>当前仅显示选定日志源的采集批次。 <a href="/datasets" onClick={event => onNavigate(event, '/datasets')}>查看全部数据集</a></p>}
     <section className="panel" aria-labelledby="datasets-heading">
       <div className="section-heading"><h2 id="datasets-heading" tabIndex={-1}>数据集列表</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新数据集</RefreshButton></div>
-      <FilterForm path="/datasets" params={params} go={go} label="筛选数据集">
-        <input type="hidden" name="log_source_id" value={params.get('log_source_id') ?? ''} />
-        <div className="field"><label htmlFor="dataset-source">日志来源</label><FilterSelect id="dataset-source" name="source" defaultValue={params.get('source') ?? ''}
-            options={[{ value: '', label: '全部来源' }, { value: 'ssh', label: 'SSH' }, { value: 'nginx', label: 'Nginx' }]} /></div>
-      </FilterForm>
+      <FilterForm path="/datasets" params={params} go={go} label="筛选数据集" time fields={[
+        { name: 'q', label: '名称、主机或数据集 ID' }, sourceField, { name: 'log_source_id', label: '日志源 ID' },
+        { name: 'status', label: '状态', options: { ready: '就绪', failed: '无有效事件' } },
+        { name: 'origin', label: '输入方式', options: { automatic: '定时采集', manual: '手工补录' } },
+      ]} />
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
-        {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的数据集。{session.permissions.includes('datasets.import') ? '可在下方补录授权日志。' : '请联系管理员配置日志来源或补录。'}</>} /> : <div className="table-scroll" role="region" aria-label="数据集列表" tabIndex={0}>
-          <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={query.data.items}
+        {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的数据集。{session.permissions.includes('datasets.import') ? '可在下方补录授权日志。' : '请联系管理员配置日志来源或补录。'}</>} /> : <ResourceTable key={search} label="数据集列表" items={query.data.items}
+            identify={item => item.id} describe={item => item.source_host + ' · ' + formatTime(item.created_at_us)}
+            reload={query.reload} disabled={!!query.error || query.loading}
+            actions={item => <>
+              <a href={'/datasets/' + item.id} onClick={event => onNavigate(event, '/datasets/' + item.id)}>查看详情</a>
+              {session.permissions.includes('datasets.edit') && <EditName path="/datasets" item={item} csrf={session.csrf_token} reload={query.reload} />}
+              {item.status === 'ready' && <a href={'/tasks?dataset_id=' + item.id}
+                onClick={event => onNavigate(event, '/tasks?dataset_id=' + item.id)}>分析任务</a>}
+            </>}
+            commands={session.permissions.includes('datasets.delete') ? [{
+              label: '删除数据集', group: '管理数据集', danger: true, removes: true,
+              impact: '从列表和统计中移除，不能再复核、试跑或补录相同输入。保留原文、历史任务与证据。',
+              run: item => requestAPI('/datasets/' + item.id, { method: 'DELETE' }, session.csrf_token),
+            }] : []}
             columns={[
               { ...column('来源主机 / 格式'), rowScope: 'row',
-                render: (_, dataset) => <>{dataset.source_host}<br /><span className="muted">{formats[dataset.format] ?? dataset.format} · {dataset.batch ? '定时采集' : '手工补录'}</span></> },
+                render: (_, dataset) => <>{dataset.display_name && <><strong>{dataset.display_name}</strong><br /></>}{dataset.source_host}<br /><span className="muted">{formats[dataset.format] ?? dataset.format} · {dataset.batch ? '定时采集' : '手工补录'}</span></> },
               { ...column('状态'),
                 render: (_, dataset) => <span className="state" data-tone={dataset.status === 'ready' ? 'success' : 'danger'}>{dataset.status === 'ready' ? '就绪' : '无有效事件'}</span> },
               { ...column('有效 / 异常 / 忽略'),
                 render: (_, dataset) => <>{dataset.valid_lines} / {dataset.error_lines} / {dataset.ignored_lines}</> },
               { ...column('创建时间'),
                 render: (_, dataset) => formatTime(dataset.created_at_us) },
-              { ...column('操作'),
-                render: (_, dataset) => <a href={`/datasets/${dataset.id}`} onClick={event => onNavigate(event, `/datasets/${dataset.id}`)}>查看详情</a> },
-            ]} /></div>}
+            ]} />}
         <PageControls page={query.data} onPage={value => go(pageURL('/datasets', params, value))} />
       </>}
     </section>

@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Spin } from 'antd'
+import { Alert, Button, Spin, type ButtonProps } from 'antd'
 import type { Page } from '../api/business'
 import { Icon } from './Icon'
+
+export function CreateButton({ icon, ...props }: ButtonProps) {
+  return <Button type="primary" icon={icon ?? <Icon name="plus" size={16} />} {...props} />
+}
 
 interface RefreshProps {
   children: string

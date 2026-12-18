@@ -154,7 +154,7 @@ func TestDeleteSourcePreservesHistoryAndReleasesBinding(t *testing.T) {
 		t.Fatal(history, err)
 	}
 	for _, attention := range []bool{false, true} {
-		if list, err := s.List(ctx, 1, 0, attention); err != nil || len(list.Items) != 0 {
+		if list, err := s.List(ctx, 1, 0, SourceFilter{Attention: attention}); err != nil || len(list.Items) != 0 {
 			t.Fatal(list, err)
 		}
 	}

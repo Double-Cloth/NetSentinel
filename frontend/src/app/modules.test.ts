@@ -57,3 +57,15 @@ it('日志源主机独立于系统设置，旧链接仍保留分页及执行记�
     expect(matchRoute(path + '?offset=1&offset=2').valid).toBe(false)
   }
 })
+
+it.each([
+  '/sources?format=ssh_rfc3339&health=failed&q=lab&order=attention',
+  '/sources/S1?kind=retry&status=failed&from_us=0',
+  '/rules?q=R-001&draft_q=R&severity=high&deleted=true',
+  '/tasks?q=demo&origin=manual&from_us=0',
+  '/datasets?q=node&status=ready&origin=automatic&to_us=100000',
+  '/settings?role=analyst&status=pending&q=user',
+])('列表新条件可回填并拒绝重复项 %s', url => {
+  expect(matchRoute(url).valid).toBe(true)
+  expect(matchRoute(url + '&' + url.split('?')[1]).valid).toBe(false)
+})

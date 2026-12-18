@@ -1,8 +1,8 @@
+import { ResourceTable } from '../../shared/ui/ResourceTable'
 import { decodeExactJSON } from '../../shared/api/client'
 import { column } from '../../shared/ui/column'
-import { Button, Empty, Input, Table } from 'antd'
-import { FilterSelect } from '../../shared/ui/FilterSelect'
-import { FilterForm, TimeRange } from '../../shared/ui/FilterPanel'
+import { Button, Empty } from 'antd'
+import { FilterForm, datasetField } from '../../shared/ui/FilterPanel'
 import { Icon } from '../../shared/ui/Icon'
 import { AlertDelivery } from '../notifications/DeliverySummary'
 import { DispositionPanel } from './DispositionPanel'
@@ -10,7 +10,7 @@ import type { Session } from '../../shared/api/session'
 import { AlertExplanation } from './AlertExplanation'
 import { EvidenceTimeline } from './EvidenceTimeline'
 import { FindingSummary, Severity } from './FindingSummary'
-import { useAPI, formatTime, type Page } from '../../shared/api/business'
+import { jsonRequest, requestAPI, useAPI, formatTime, type Page } from '../../shared/api/business'
 import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { alertStatus, severityNames, type Alert, type AlertSummary, type Evidence } from './types'
@@ -37,41 +37,42 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
           if (action !== 'mine') return
           if (mine) next.delete('assignee_id')
           else next.set('assignee_id', session.user.id)
-        }}>
-        <input type="hidden" name="dataset_id" value={params.get('dataset_id') ?? ''} />
-        <input type="hidden" name="assignee_id" value={params.get('assignee_id') ?? ''} />
-        <div className="filter-fields">
-          <div className="field"><label htmlFor="alert-rule">规则 ID</label><Input id="alert-rule" name="rule_id" defaultValue={params.get('rule_id') ?? ''} /></div>
-          <div className="field"><label htmlFor="alert-severity">严重性</label><FilterSelect id="alert-severity" name="severity" defaultValue={params.get('severity') ?? ''}
-            options={[{ value: '', label: '全部严重性' }, ...Object.entries(severityNames).map(([value, label]) => ({ value, label }))]} /></div>
-          <div className="field"><label htmlFor="alert-status">告警状态</label><FilterSelect id="alert-status" name="status" defaultValue={params.get('status') ?? ''}
-            options={[{ value: '', label: '全部状态' }, { value: 'active', label: '待处置（含已认领）' }, ...Object.entries(alertStatus).map(([value, label]) => ({ value, label }))]} /></div>
-          <div className="field"><label htmlFor="alert-ip">证据来源 IP</label><Input id="alert-ip" name="src_ip" defaultValue={params.get('src_ip') ?? ''} /></div>
-          <div className="field"><label htmlFor="alert-task">任务 ID</label><Input id="alert-task" name="task_id" defaultValue={params.get('task_id') ?? ''} /></div>
-        </div>
-        <TimeRange prefix="alert" params={params} />
-      </FilterForm>
+        }} time fields={[
+          { name: 'rule_id', label: '规则 ID' },
+          { name: 'severity', label: '严重性', options: severityNames },
+          { name: 'status', label: '告警状态', options: { active: '待处置（含已认领）', ...alertStatus } },
+          { name: 'src_ip', label: '证据来源 IP' }, { name: 'task_id', label: '任务 ID' },
+          datasetField, { name: 'assignee_id', label: '负责人 ID' },
+        ]} />
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
         {params.has('dataset_id') && <p>数据集 <code>{params.get('dataset_id')}</code></p>}
         {query.data.items.length === 0 ? query.data.total > 0
           ? <p>当前页为空，请返回第一页。</p>
           : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的告警。请同时核对输入、任务状态及解析诊断。" />
-          : <AlertTable alerts={query.data.items} onNavigate={onNavigate} returnTo={'/alerts' + (search ? '?' + search : '')} />}
+          : <AlertTable key={search} session={session} reload={query.reload} disabled={!!query.error || query.loading} alerts={query.data.items} onNavigate={onNavigate} returnTo={'/alerts' + (search ? '?' + search : '')} />}
         <PageControls page={query.data} onPage={offset => go(pageURL('/alerts', params, offset))} />
       </>}
     </section>
   </>
 }
 
-function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: AlertSummary[]; onNavigate: Navigation['onNavigate']; returnTo?: string }) {
+function AlertTable({ alerts, onNavigate, returnTo, session, reload, disabled }: {
+  alerts: AlertSummary[]; onNavigate: Navigation['onNavigate']; returnTo: string
+  session: Session; reload: () => void; disabled: boolean
+}) {
   function evidenceLink(alert: AlertSummary) {
     const url = `/alerts/${alert.id}?back=${encodeURIComponent(returnTo)}`
     return <a href={url} onClick={event => onNavigate(event, url)}>查看告警证据</a>
   }
 
-  return <div className="table-scroll" role="region" aria-label="告警列表" tabIndex={0}>
-    <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={alerts}
+  return <ResourceTable label="告警列表" items={alerts} identify={alert => alert.id} reload={reload} disabled={disabled}
+      actions={alert => <span className="wide-evidence">{evidenceLink(alert)}</span>}
+      commands={session.permissions.includes('alerts.claim') ? [{
+        label: '认领', impact: '将未分配的待处置告警分配给当前账号。',
+        available: alert => alert.status === 'open' && !alert.assignee_id,
+        run: (alert, key) => requestAPI('/alerts/' + alert.id + '/claim', jsonRequest('POST', { row_version: alert.row_version }, key), session.csrf_token),
+      }] : []}
       columns={[
         { ...column('规则 / 严重性'), rowScope: 'row', render: (_, alert) => <>
           <div className="actions"><Severity level={alert.finding.severity} />{alert.finding.rule_id} v{alert.finding.rule_version}</div>
@@ -82,9 +83,7 @@ function AlertTable({ alerts, onNavigate, returnTo = '/alerts' }: { alerts: Aler
         </> },
         { ...column('分组'), render: (_, alert) => formatGroup(alert.finding.group_values) },
         { ...column('触发时间'), render: (_, alert) => formatTime(alert.finding.trigger_time_us) },
-        { title: '证据', key: 'evidence', className: 'wide-evidence', render: (_, alert) => evidenceLink(alert) },
       ]} />
-  </div>
 }
 
 export function AlertDetail({ id, session, search, onNavigate, go }: Navigation & { id: string; session: Session; search: string }) {

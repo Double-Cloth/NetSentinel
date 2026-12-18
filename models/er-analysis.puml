@@ -16,7 +16,7 @@ entity datasets #FFEAC5
 entity rule_drafts {
   PK  rule_id
   --
-  revision, spec_json, spec_hash
+  revision, spec_json, spec_hash, deleted
 }
 entity rule_versions {
   PK  rule_id, version
@@ -29,7 +29,7 @@ entity rule_states {
   PK  rule_id
   FK  rule_id, latest_version
   --
-  enabled, row_version
+  enabled, row_version, deleted
 }
 entity analysis_tasks {
   PK  id
@@ -37,6 +37,7 @@ entity analysis_tasks {
   FK  created_by
   --
   origin, status, phase
+  display_name, row_version, deleted
   snapshot_json, snapshot_hash
   total_events, processed_events
 }

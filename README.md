@@ -55,11 +55,11 @@ flowchart TB
 
 ## Compose 启动
 
-Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.cmd) 和 [stop.cmd](stop.cmd)。双击只操作工作台。首次接入独立测试主机 `lab-ssh` 时，请在 PowerShell 运行 `.\start.cmd all`。之后双击启动会保留现有 API 容器的演练接入。
+Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.cmd) 和 [stop.cmd](stop.cmd)。首次接入独立测试主机 `lab-ssh` 时，请在 PowerShell 运行 `.\start.cmd all`。之后双击启动会恢复该工作台的演练接入，并等待只读主机就绪。
 
 | 服务 | 启动 | 停止 |
 | --- | --- | --- |
-| 仅操作工作台，保留已有演练接入 | `.\start.cmd` | `.\stop.cmd` |
+| 启动时恢复已有演练接入，停止时只停工作台 | `.\start.cmd` | `.\stop.cmd` |
 | 显式切回常规工作台 | `.\start.cmd project` | `.\stop.cmd project` |
 | 仅启动或停止日志生成主机 `lab-ssh` | `.\start.cmd test` | `.\stop.cmd test` |
 | 工作台接入 `lab-ssh` | `.\start.cmd all` | `.\stop.cmd all` |
@@ -143,7 +143,7 @@ docker compose -f compose.yml -f deploy/compose.lab.yml up --build -d --wait
 
 此模式沿用项目账号和数据卷，API 只读挂载模拟主机授权配置。切换到该模式会替换真实来源挂载，演练记录和告警会保存在项目中。请在适合演练的环境使用，提前检查外部通知。空库按[首次启动](#首次启动)创建管理员，登录工作台后按[模拟主机手册](deploy/lab/README.md#登记主机并确认首次采集)绑定 `lab-ssh` 并启用采集。
 
-演练期间，`.\stop.cmd` 会停止工作台并保留容器，`.\start.cmd` 会沿用 API 的演练授权卷。两者都不启停模拟主机。执行 `.\stop.cmd all` 或 `docker compose down` 移除工作台容器后，需用 `.\start.cmd all` 重新接入。若要退出演练，先停用 `lab-ssh` 定时采集，再运行 `.\start.cmd project`。真实授权采集仍需每次使用 `.\start.cmd sources`。
+演练期间，`.\stop.cmd` 会停止工作台并保留容器，`.\start.cmd` 会沿用 API 的演练授权卷。默认启动会确保只读 SFTP 主机已启动，不开启自动写入。启动脚本在本机 `.lab-access-<Compose 项目名>` 记住成功的演练接入，不记录凭据。即使工作台容器已移除，下次运行 `.\start.cmd` 也会自动重新挂载。若同时需要模拟台，请用 `.\start.cmd all`。直接执行常规 `docker compose up` 不读取脚本标记，可能移除挂载。旧环境已丢失接入时先运行一次 `.\start.cmd all`。若要退出演练，先停用 `lab-ssh` 定时采集，再运行 `.\start.cmd project`。真实授权采集仍需每次使用 `.\start.cmd sources`。
 
 ## 本地启动
 
@@ -243,6 +243,14 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 新批次按来源匹配已启用的规则。默认启用 SSH 规则 R-001、R-003、R-004、R-005 v1。升级时仅在同来源有可用名额且没有同名草稿或发布版本时补装后三条规则，保留原有启停状态及历史快照。[其他规则样例](engine/testdata/rules/)可先在沙箱试跑，需发布并启用才会参与自动分析。
 
 [飞书通知和投递恢复](Documentation/Implementation/WP-15_飞书通知与事务Outbox.md)为可选配置。使用 HTTPS 反向代理时，将 `NETSENTINEL_PUBLIC_ORIGIN` 设为浏览器实际使用的协议、主机和端口。勿提交密钥、会话、Webhook 地址、运行数据库或未脱敏日志。
+
+## 筛选和批量操作
+
+列表支持组合条件、回车查询和清除。筛选在分页前完成。勾选条目或全选本页后可以复制标识，切换查询或翻页会清空选择。批量按钮括号内显示符合操作条件的数量。确认后按条目分别提交，部分失败时已成功的操作保留，请核对失败项后再试。
+
+- 主机支持管理、重试和删除。管理员可在「管理数据集」删除数据集，或编辑数据集与任务的显示名称。改名保留来源、输入摘要和执行快照。
+- 只有已结束的任务可以重跑或从列表移除。删除任务保留历史详情、统计和告警。已发布规则删除时停用，在范围中选择「已删除」可恢复并启用。删除草稿不影响已发布版本。
+- 告警支持批量认领。账号支持批量启停，待审核申请需单独核对。审计、证据和投递历史保留原始记录。具体操作以当前角色和条目状态为准。
 
 ## 清除平台日志数据
 

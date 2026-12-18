@@ -54,13 +54,13 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 		result.Data, err = svc.Options(ctx)
 	case path == "sources" && r.Method == get:
 		var q listQuery
-		q, err = parseList(r, 25, "order")
+		q, err = parseList(r, 25, "order", "q", "health", "format")
 		order := q.Get("order")
 		if order != "" && order != "attention" {
 			err = auth.ErrInput
 		}
 		if err == nil {
-			result.Data, err = svc.List(ctx, q.limit, q.offset, order == "attention")
+			result.Data, err = svc.List(ctx, q.limit, q.offset, collection.SourceFilter{Attention: order == "attention", Search: q.Get("q"), Health: q.Get("health"), Format: q.Get("format")})
 		}
 	case path == "sources" && r.Method == post:
 		var input struct {
@@ -100,10 +100,10 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 			status = http.StatusAccepted
 		}
 	case path == "attempts":
-		var limit, offset int
-		limit, offset, err = pageQuery(r)
+		var q listQuery
+		q, err = parseList(r, 25, "kind", "status", "from_us", "to_us")
 		if err == nil {
-			result.Data, err = svc.Attempts(ctx, parts[0], limit, offset)
+			result.Data, err = svc.Attempts(ctx, parts[0], q.limit, q.offset, collection.AttemptFilter{Kind: q.Get("kind"), Status: q.Get("status"), From: q.from, To: q.to})
 		}
 	case path == "attempt":
 		result.Data, err = svc.Attempt(ctx, parts[0], parts[2], session.User.Role == auth.Admin)

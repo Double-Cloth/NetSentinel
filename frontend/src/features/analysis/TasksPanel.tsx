@@ -1,8 +1,8 @@
+import { EditName, ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { decodeExactJSON } from '../../shared/api/client'
-import { FilterForm } from '../../shared/ui/FilterPanel'
+import { FilterForm, datasetField } from '../../shared/ui/FilterPanel'
 import { column } from '../../shared/ui/column'
-import { Button, Empty, Input, Progress, Table } from 'antd'
-import { FilterSelect } from '../../shared/ui/FilterSelect'
+import { Button, Empty, Progress } from 'antd'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useState } from 'react'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
@@ -13,9 +13,8 @@ import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { isActive, phases, taskStatus, type Task } from './types'
 import { CreateTask } from './CreateTask'
 
-function taskOrigin(task: Task) {
-  return task.origin === 'automatic' ? '自动分析' : task.origin === 'rerun' ? '原快照重跑' : '手动复核'
-}
+const taskOrigins = { automatic: '自动分析', manual: '手动复核', rerun: '原快照重跑' }
+function taskOrigin(task: Task) { return taskOrigins[task.origin] }
 
 function eventTime(value: number) {
   return formatTime(value).replace(/(?:\.000)? UTC$/, '')
@@ -35,35 +34,41 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
   const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeExactJSON })
+  const commands: RowCommand<Task>[] = []
+  if (session.permissions.includes('tasks.create')) commands.push({
+    label: '重跑', impact: '按原快照创建新任务。', available: task => !isActive(task),
+    run: (task, key) => requestAPI('/tasks/' + task.id + '/rerun', jsonRequest('POST', {}, key), session.csrf_token),
+  })
+  if (session.permissions.includes('tasks.manage')) commands.push({
+    label: '删除任务', danger: true, removes: true, available: task => !isActive(task),
+    impact: '从任务列表移除，保留历史快照、统计与关联告警。',
+    run: task => requestAPI('/tasks/' + task.id, jsonRequest('DELETE', { row_version: task.row_version }), session.csrf_token),
+  })
   return <>
     <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
     <section className="panel" aria-labelledby="tasks-heading">
       <div className="section-heading"><h2 id="tasks-heading" tabIndex={-1}>任务列表</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新任务</RefreshButton></div>
-      <FilterForm path="/tasks" params={params} go={go} label="筛选任务">
-        <div className="field">
-          <label htmlFor="task-host">来源主机名</label>
-          <Input type="search" id="task-host" name="source_host" placeholder="输入完整或部分主机名" defaultValue={params.get('source_host') ?? ''} />
-        </div>
-        <div className="field">
-          <label htmlFor="task-status">任务状态</label>
-          <FilterSelect id="task-status" name="status" defaultValue={params.get('status') ?? ''}
-            options={[{ value: '', label: '全部状态' }, ...Object.entries(taskStatus).map(([value, label]) => ({ value, label }))]} />
-        </div>
-        <div className="field">
-          <label htmlFor="task-dataset">数据集 ID</label>
-          <Input id="task-dataset" name="dataset_id" defaultValue={params.get('dataset_id') ?? ''} />
-        </div>
-      </FilterForm>
+      <FilterForm path="/tasks" params={params} go={go} label="筛选任务" time fields={[
+        { name: 'q', label: '名称或任务 ID' }, { name: 'source_host', label: '来源主机名', placeholder: '完整或部分主机名' },
+        { name: 'status', label: '任务状态', options: taskStatus },
+        { name: 'origin', label: '触发方式', options: taskOrigins }, datasetField,
+      ]} />
       <QueryState {...query} retry={query.reload} />
       {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请核对筛选条件或输入状态。" /> : (
-        <div className="table-scroll" role="region" aria-label="分析任务列表" tabIndex={0}>
-          <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={query.data.items}
+        <ResourceTable key={search} label="分析任务列表" items={query.data.items} identify={item => item.id}
+            describe={task => (task.display_name || task.source_host) + ' · ' + task.id}
+            reload={query.reload} disabled={!!query.error}
+            actions={item => <>
+              <a href={'/tasks/' + item.id} onClick={event => onNavigate(event, '/tasks/' + item.id)}>查看详情</a>
+              {session.permissions.includes('tasks.manage') && <EditName path="/tasks" item={item} csrf={session.csrf_token} reload={query.reload} />}
+            </>}
+            commands={commands}
             columns={[
               { ...column('来源主机 / 触发方式'), rowScope: 'row',
                 render: (_, task) => {
                   const range = eventRange(task)
                   const host = task.source_host || '主机未知'
-                  return <><a href={`/tasks/${task.id}`} onClick={event => onNavigate(event, `/tasks/${task.id}`)}
+                  return <>{task.display_name && <><strong>{task.display_name}</strong><br /></>}<a href={`/tasks/${task.id}`} onClick={event => onNavigate(event, `/tasks/${task.id}`)}
                         aria-label={`${host}，${range} UTC，${taskOrigin(task)}，创建于${formatTime(task.created_at_us)}`}>{host}</a>
                       <br /><span className="muted">{taskOrigin(task)}</span></>
                 } },
@@ -80,7 +85,6 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
               { ...column('任务创建时间'),
                 render: (_, task) => formatTime(task.created_at_us) },
             ]} />
-        </div>
       )}<PageControls page={query.data} onPage={offset => go(pageURL('/tasks', params, offset))} /></>}
     </section>
     {session.permissions.includes('tasks.create') ? <CreateTask session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
@@ -111,6 +115,8 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
         <h2 id="task-detail-heading">{task.source_host || '主机未知'} · {taskOrigin(task)}</h2>
         <RefreshButton loading={query.loading} onClick={query.reload}>刷新状态</RefreshButton>
       </div>
+      {task.display_name && <p>{task.display_name}</p>}
+      {task.deleted && <p>已从列表删除，保留历史快照。</p>}
       <p>日志时段（UTC）　{eventRange(task)}</p>
       <p className="muted">任务创建时间　{formatTime(task.created_at_us)}</p>
       <p className="muted">任务 ID　<code>{task.id}</code></p>

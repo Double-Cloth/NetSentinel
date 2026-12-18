@@ -1,5 +1,6 @@
 # 本地凭据与运行数据
 .env
+/.lab-access-*
 .env.*
 !.env.example
 *.db

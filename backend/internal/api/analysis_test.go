@@ -136,6 +136,11 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 			{"POST", "/users", []string{"admin"}},
 			{"PATCH", "/users/fixture", []string{"admin"}},
 			{"POST", "/datasets", []string{"admin"}},
+			{"PATCH", "/datasets/fixture", []string{"admin"}},
+			{"PATCH", "/tasks/fixture", []string{"admin"}},
+			{"DELETE", "/tasks/fixture", []string{"admin"}},
+			{"DELETE", "/rules/R-001/draft", []string{"admin"}},
+			{"DELETE", "/rules/R-001/published", []string{"admin"}},
 			{"POST", "/log-sources", []string{"admin"}},
 			{"PATCH", "/log-sources/fixture", []string{"admin"}},
 			{"DELETE", "/log-sources/fixture", []string{"admin"}},
@@ -583,6 +588,57 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Fatal("重跑改变处置", finalAlert.Body.String(), err)
 	}
 
+	t.Run("筛选、编辑名称和逻辑删除不改变历史快照", func(t *testing.T) {
+		for _, path := range []string{"/users?q=a&q=b", "/users?role=bad", "/log-sources?health=bad", "/datasets?origin=bad", "/tasks?from_us=2&to_us=1", "/rules?severity=invalid", "/rules/drafts?q=%ZZ"} {
+			read("admin", path, 422)
+		}
+		for _, tc := range []struct {
+			path, id string
+			version  int
+		}{{"/datasets", datasetID, 0}, {"/tasks", manual.ID, 1}} {
+			body := []byte(fmt.Sprintf(`{"display_name":"alpha_%%","row_version":%d}`, tc.version))
+			request("analyst", "PATCH", tc.path+"/"+tc.id, body, "application/json", "", true, 403)
+			request("admin", "PATCH", tc.path+"/"+tc.id, body, "application/json", "", false, 403)
+			request("admin", "PATCH", tc.path+"/"+tc.id, body, "application/json", "", true, 200)
+			request("admin", "PATCH", tc.path+"/"+tc.id, body, "application/json", "", true, 409)
+			page := read("auditor", tc.path+"?q=ALPHA_%25&origin=manual&from_us=0&limit=1", 200)
+			if !bytes.Contains(page.Body.Bytes(), []byte(tc.id)) {
+				t.Fatal(page.Body)
+			}
+		}
+		del := func(path, body string, expected int) {
+			request("admin", "DELETE", path, []byte(body), "application/json", "", true, expected)
+		}
+		del("/tasks/"+manual.ID, `{"row_version":1}`, 409)
+		del("/tasks/"+manual.ID, `{"row_version":2}`, 200)
+		if bytes.Contains(read("admin", "/tasks?q=alpha", 200).Body.Bytes(), []byte(manual.ID)) {
+			t.Fatal("任务仍可见")
+		}
+		if archived := decodeTask(read("auditor", "/tasks/"+manual.ID, 200)); !archived.Deleted || archived.SnapshotHash != manual.SnapshotHash {
+			t.Fatal(archived)
+		}
+		del("/rules/R-001/published", `{"row_version":3}`, 200)
+		if !bytes.Contains(read("admin", "/rules?q=R-001&deleted=true", 200).Body.Bytes(), []byte("R-001")) {
+			t.Fatal("缺少已删除规则")
+		}
+		read("auditor", "/rules/R-001/versions/1", 200)
+		del("/rules/R-001/draft", `{"draft_revision":2}`, 200)
+		read("admin", "/rules/R-001/draft", 404)
+		w := write("admin", "/rules", string(spec), "", 201)
+		if !bytes.Contains(w.Body.Bytes(), []byte(`"draft_revision":3`)) {
+			t.Fatal(w.Body)
+		}
+		del("/rules/R-001/draft", `{"draft_revision":2}`, 409)
+		request("admin", "PATCH", "/rules/R-001/enabled", []byte(`{"enabled":true,"row_version":4}`), "application/json", "", true, 200)
+		if !bytes.Contains(read("auditor", "/rules?q=r-001&enabled=true", 200).Body.Bytes(), []byte("R-001")) {
+			t.Fatal("未恢复规则")
+		}
+		request("admin", "PATCH", "/rules/R-001/enabled", []byte(`{"enabled":false,"row_version":5}`), "application/json", "", true, 200)
+		var audits int
+		if err := store.DB.QueryRow(`SELECT COUNT(*) FROM audit_logs WHERE action IN ('dataset.rename','task.rename','task.delete','rule.delete','rule.draft.delete') AND result='success'`).Scan(&audits); err != nil || audits != 5 {
+			t.Fatal(audits, err)
+		}
+	})
 	t.Run("v0.2 已发布规则和原文证据", func(t *testing.T) {
 		var nginx strings.Builder
 		for i := range 20 {

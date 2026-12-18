@@ -15,7 +15,7 @@ import (
 
 type Filter struct {
 	Limit, Offset                                               int
-	SourceHost                                                  string
+	SourceHost, Origin, Search                                  string
 	Status, DatasetID, Severity, RuleID, IP, TaskID, AssigneeID string
 	FromUS, ToUS                                                *int64
 }
@@ -33,7 +33,23 @@ func (s *Service) Tasks(ctx context.Context, f Filter) (pagination.Page[Task], e
 	if !f.valid() || len(f.SourceHost) > 8192 || !utf8.ValidString(f.SourceHost) || strings.ContainsAny(f.SourceHost, "\x00\r\n") {
 		return page, ErrInput
 	}
-	where, args := []string{"1=1"}, []any{}
+	where, args := []string{"deleted=0"}, []any{}
+	if f.Origin != "" {
+		where = append(where, "origin=?")
+		args = append(args, f.Origin)
+	}
+	if f.Search != "" {
+		where = append(where, "(id=? OR instr(lower(display_name),lower(?))>0)")
+		args = append(args, f.Search, f.Search)
+	}
+	if f.FromUS != nil {
+		where = append(where, "created_at>=?")
+		args = append(args, *f.FromUS)
+	}
+	if f.ToUS != nil {
+		where = append(where, "created_at<=?")
+		args = append(args, *f.ToUS)
+	}
 	if f.Status != "" {
 		where = append(where, "status=?")
 		args = append(args, f.Status)

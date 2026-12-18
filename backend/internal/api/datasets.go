@@ -19,7 +19,8 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	purge := r.URL.Path == "/api/v1/datasets/purge"
 	detail := !purge && len(parts) == 2 && parts[1] != ""
 	remove := detail && r.Method == http.MethodDelete
-	write := upload || remove || (purge && r.Method == http.MethodPost)
+	rename := detail && r.Method == http.MethodPatch
+	write := rename || upload || remove || (purge && r.Method == http.MethodPost)
 	session, status := businessSession(r, deps, result, purge || write, write)
 	if status != 0 {
 		return status
@@ -30,7 +31,7 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		if collection || purge {
 			allow = "GET, POST"
 		} else if detail {
-			allow = "GET, DELETE"
+			allow = "GET, PATCH, DELETE"
 		}
 		return methodNotAllowed(w, result, allow)
 	}
@@ -57,6 +58,14 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 				deps.Logger.Warn("日志数据已清除，部分原文清理待核验", "request_id", result.RequestID)
 			}
 			result.Data = cleared
+		}
+	} else if rename {
+		name, version, bad := readDisplayName(w, r)
+		if bad != nil {
+			err = dataset.ErrFilter
+		} else {
+			err = deps.Datasets.Rename(r.Context(), parts[1], name, version, session.User.ID, result.RequestID)
+			result.Data = map[string]any{"display_name": name, "row_version": version + 1}
 		}
 	} else if remove {
 		if r.URL.RawQuery != "" || r.ContentLength != 0 {
@@ -120,6 +129,8 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return businessError(result, 403, "PERMISSION_DENIED", err.Error())
 	case errors.Is(err, dataset.ErrFilter):
 		return businessError(result, 422, "INPUT_INVALID", err.Error())
+	case errors.Is(err, dataset.ErrLabelVersion):
+		return businessError(result, 409, "VERSION_CONFLICT", err.Error())
 	case errors.Is(err, dataset.ErrDeleted):
 		return businessError(result, 409, "DATASET_DELETED", err.Error())
 	case errors.Is(err, dataset.ErrPurgeBusy):
@@ -212,7 +223,7 @@ func datasetFilter(r *http.Request) (dataset.Filter, error) {
 	var allowed []string
 	switch {
 	case r.URL.Path == "/api/v1/datasets":
-		allowed = []string{"source", "log_source_id"}
+		allowed = []string{"source", "log_source_id", "q", "status", "origin", "from_us", "to_us"}
 	case strings.HasSuffix(r.URL.Path, "/events"):
 		allowed = []string{"source", "src_ip", "username", "from_us", "to_us"}
 	case strings.HasSuffix(r.URL.Path, "/lines"):
@@ -224,5 +235,5 @@ func datasetFilter(r *http.Request) (dataset.Filter, error) {
 	if err != nil {
 		return dataset.Filter{}, dataset.ErrFilter
 	}
-	return dataset.Filter{Limit: q.limit, Offset: q.offset, FromUS: q.from, ToUS: q.to, Source: q.Get("source"), LogSourceID: q.Get("log_source_id"), IP: q.Get("src_ip"), Username: q.Get("username"), Classification: q.Get("classification")}, nil
+	return dataset.Filter{Limit: q.limit, Offset: q.offset, FromUS: q.from, ToUS: q.to, Source: q.Get("source"), LogSourceID: q.Get("log_source_id"), Search: q.Get("q"), Status: q.Get("status"), Origin: q.Get("origin"), IP: q.Get("src_ip"), Username: q.Get("username"), Classification: q.Get("classification")}, nil
 }
