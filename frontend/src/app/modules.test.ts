@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest'
-import { detailReturn, matchRoute, settingsLinks } from './modules'
+import { detailReturn, matchRoute, modules, settingsLinks } from './modules'
+
+it('导航优先展示工作台和告警，再分组展示采集分析与系统管理', () => {
+  expect(modules.map(item => item.path)).toEqual([
+    '/', '/alerts', '/sources', '/datasets', '/rules', '/tasks', '/audit', '/settings',
+  ])
+  expect(modules.filter(item => 'groupStart' in item).map(item => item.path)).toEqual(['/sources', '/audit'])
+  expect(matchRoute('/alerts/A1').page?.path).toBe('/alerts')
+})
 
 it('列表上下文只在所属模块内沿用', () => {
   expect(detailReturn('/tasks', '/tasks?status=failed&offset=25', '').href).toBe('/tasks?status=failed&offset=25')

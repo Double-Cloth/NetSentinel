@@ -103,6 +103,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
             <Menu mode={compact ? 'inline' : 'horizontal'} theme="dark" selectedKeys={page ? [page.path] : []}
               items={modules.map(item => ({
                 key: item.path,
+                className: 'groupStart' in item ? 'nav-group-start' : undefined,
                 label: <a className="nav-link" href={item.path} aria-current={page === item ? 'page' : undefined}
                   onClick={event => navigate(event, item.path)}><Icon name={item.icon} size={18} />{item.label}</a>,
               }))} />

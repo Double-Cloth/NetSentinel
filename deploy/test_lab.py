@@ -76,12 +76,24 @@ class LabTests(unittest.TestCase):
                     console_password(path)
                 self.assertEqual(path.read_text(), invalid)
 
+    def test_idle_until_explicit_start(self):
+        with patch.object(self.stream, "emit") as emit, patch("time.monotonic") as clock:
+            for now in (100, 120, 1000):
+                clock.return_value = now
+                self.stream.execute()
+            emit.assert_not_called()
+            self.assertEqual(self.stream.execute(dict(version=0, action="once", scene="test")), 200)
+            clock.return_value = 2000
+            self.stream.execute()
+            emit.assert_called_once_with("test")
+            state = self.stream.snapshot()
+            self.assertIsNone(state["scene"])
+            self.assertFalse(state["background"])
+            self.assertEqual(state["remaining"], 0)
+
     def test_schedule_and_stop(self):
         with patch.object(self.stream, "emit") as emit, patch("time.monotonic") as clock:
             clock.return_value = 100
-            self.stream.execute()
-            self.assertEqual([c.args[0] for c in emit.call_args_list], ["test", "normal"])
-            emit.reset_mock()
             start = dict(version=0, scene="R-001", action="start", interval=5)
             self.assertEqual(self.stream.execute(start), 200)
             self.assertEqual(self.stream.execute(start), 409)
@@ -91,6 +103,7 @@ class LabTests(unittest.TestCase):
             clock.return_value = 105
             self.stream.execute()
             self.assertEqual(self.stream.execute(dict(version=2, action="stop")), 200)
+            self.assertEqual(self.stream.snapshot()["remaining"], 0)
             clock.return_value = 2000
             self.stream.execute()
             self.assertEqual([c.args[0] for c in emit.call_args_list], ["R-001", "R-003", "R-001"])
@@ -101,15 +114,14 @@ class LabTests(unittest.TestCase):
                                                       interval=interval)), 400)
         self.assertEqual(self.stream.execute(dict(version=0, action="once", scene="../")), 400)
         with patch.object(self.stream, "emit", side_effect=OSError()):
-            self.assertEqual(self.stream.execute(), 500)
+            self.assertEqual(self.stream.execute(dict(version=0, action="start", scene="test",
+                                                      interval=5)), 500)
             self.assertTrue(self.stream.error)
             self.assertIsNone(self.stream.scene)
-            self.assertFalse(self.stream.background)
 
     def test_access(self):
         server = Server(("127.0.0.1", 0), Handler)
         server.stream = self.stream
-        server.stream.stop()
         server.auth = b"Basic " + base64.b64encode(b"lab:fixture")
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -135,7 +147,10 @@ class LabTests(unittest.TestCase):
         with client.getresponse() as response:
             self.assertEqual(response.status, 200)
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
-            self.assertEqual(json.load(response)["version"], 0)
+            state = json.load(response)
+            self.assertEqual(state["version"], 0)
+            self.assertIsNone(state["scene"])
+            self.assertEqual(state["records"], [])
         for origin, expected in [("http://example.org", 403), (f"http://127.0.0.1:{server.server_port}", 200)]:
             headers["Origin"] = origin
             client.request("POST", "/control", json.dumps(dict(version=0, action="stop")), headers)

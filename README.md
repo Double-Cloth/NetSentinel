@@ -126,7 +126,7 @@ docker compose -f compose.yml -f deploy/compose.sources.yml ps -a
 
 ### 独立演练
 
-**仅生成日志**时运行 `.\start.cmd test` 或以下命令。确认 Docker 内网段 `172.30.139.0/24` 可用。`lab-ssh` 在 `172.30.139.10:2222` 提供只读 SFTP，不对宿主机开放 SSH 端口。重复执行时复用配置和镜像未变的运行中容器。模拟台进程重新启动时会恢复默认演练计划，保留[模拟台密码](deploy/lab/README.md#模拟台)、密钥和日志。
+**仅启动模拟主机**时运行 `.\start.cmd test` 或以下命令。确认 Docker 内网段 `172.30.139.0/24` 可用。`lab-ssh` 在 `172.30.139.10:2222` 提供只读 SFTP，不对宿主机开放 SSH 端口。模拟台进程每次启动都关闭自动写入，保留[模拟台密码](deploy/lab/README.md#模拟台)、密钥和日志。重复执行启动命令可能复用运行中的容器，已手动开启的计划会继续执行。
 
 ```sh
 docker compose -p netsentinel-lab -f deploy/lab/compose.yml up --build -d --wait
@@ -230,7 +230,7 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 
 ## 独立模拟主机
 
-要持续演练采集、自动分析和工作台告警，请按[模拟主机操作说明](deploy/lab/README.md)启动独立的只读 SFTP 来源。主机每隔 8 至 20 秒模拟一次日常登录，启动时和之后每 15 分钟演练四条 SSH 规则，也可在模拟台选择具体场景和生成间隔。
+按[模拟主机操作说明](deploy/lab/README.md)启动独立的只读 SFTP 来源。登录模拟台后选择场景，点「单次生成」写入一轮，或点「持续生成」启动定时写入。首次采集会从头读取已有日志，旧版积累的演练记录也可能触发告警。
 
 ## 接入授权日志源
 

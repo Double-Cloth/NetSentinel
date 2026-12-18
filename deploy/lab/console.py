@@ -3,7 +3,6 @@
 import base64
 import json
 import os
-import random
 import re
 import secrets
 import subprocess
@@ -34,10 +33,9 @@ class Stream:
     def __init__(self):
         self.lock = threading.Lock()
         self.version = 0
-        self.scene = "test"
-        self.interval = 900
-        self.background = True
-        self.next_run = self.next_login = 0
+        self.scene = None
+        self.interval = 0
+        self.next_run = 0
         self.records = []
         self.error = ""
 
@@ -54,13 +52,11 @@ class Stream:
         if self.scene and now >= self.next_run:
             self.emit(self.scene)
             self.next_run = now + self.interval
-        if self.background and now >= self.next_login:
-            self.emit("normal")
-            self.next_login = now + random.randint(8, 20)
 
     def stop(self):
         self.scene = None
-        self.background = False
+        self.interval = 0
+        self.next_run = 0
 
     def update(self, data):
         if not isinstance(data, dict):
@@ -80,7 +76,6 @@ class Stream:
             self.scene = scene
             self.interval = interval
             self.next_run = time.monotonic() + interval
-            self.background = False
         else:
             return 400
         self.error = ""
@@ -104,7 +99,7 @@ class Stream:
 
     def snapshot(self):
         with self.lock:
-            return dict(scene=self.scene, interval=self.interval, background=self.background,
+            return dict(scene=self.scene, interval=self.interval, background=False,
                         records=self.records, version=self.version, error=self.error,
                         remaining=max(0, round(self.next_run - time.monotonic())))
 
@@ -179,5 +174,4 @@ if __name__ == "__main__":
     password = console_password(Path("/run/lab/password"))
     server.auth = b"Basic " + base64.b64encode(("lab:" + password).encode())
     server.stream = Stream()
-    server.stream.execute()
     server.serve_forever()
