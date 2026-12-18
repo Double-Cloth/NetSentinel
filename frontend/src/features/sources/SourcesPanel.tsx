@@ -358,7 +358,11 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
       {options.data?.length === 0 && <small>暂无可用条目。请联系部署者更新 sources.json 并重启 API 服务。</small>}
       <small>{selectedRef ? '保存后无法更换绑定，请核对目标主机。' : '可先保存主机，之后在详情页绑定授权条目，再测试连接或启用采集。'}</small>
     </div>}
-    <Checkbox key={selectedRef} disabled={canBind && !selectedRef} id="source-enabled" name="enabled" defaultChecked={source?.enabled ?? false}>启用定时采集</Checkbox>
+    <div className="field full">
+      <Checkbox key={selectedRef} disabled={canBind && !selectedRef} id="source-enabled" name="enabled"
+        aria-describedby={source?.generation ? undefined : 'source-first-read'} defaultChecked={source?.enabled ?? false}>启用定时采集</Checkbox>
+      {!source?.generation && <small id="source-first-read">首次采集会从头读取已有日志，历史记录也可能触发告警。</small>}
+    </div>
     <Button htmlType="submit" type="primary" disabled={pending || stale || conflict}>{pending ? '正在保存…' : source ? '保存日志源' : '保存主机'}</Button>
     <p id={title + '-error'} ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
     {conflict && source && <Button disabled={pending} onClick={async () => {

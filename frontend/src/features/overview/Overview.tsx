@@ -1,4 +1,4 @@
-import { Button } from 'antd'
+import { Button, Space } from 'antd'
 import { TimeRange } from '../../shared/ui/FilterPanel'
 import { useRef, useState } from 'react'
 import { datetimeValue, filterParams, formatTime, useAPI } from '../../shared/api/business'
@@ -51,15 +51,16 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
     <div className="overview-header">
       <div><h1 id="page-heading" tabIndex={-1}>工作台</h1><span className="muted">安全监测与分析</span></div>
       {session.user.role === 'auditor' && <span className="muted">只读访问</span>}
-      <div className="actions">
+      <Space.Compact className="stats-actions" role="group" aria-label="统计操作">
         <Button ref={toggle} aria-expanded={expanded} aria-controls="metrics-range"
+          onKeyDown={event => { if (event.key === 'Escape') setExpanded(false) }}
           onClick={() => setExpanded(value => !value)}>
           <Icon name="calendar" />{from || to ? '自定义时间' : '全部时间'}<Icon name="down" size={16} />
         </Button>
-        <Button type="primary" loading={query.loading} onClick={query.reload}>
-          <Icon name="refresh" />刷新统计
+        <Button type="primary" icon={<Icon name="refresh" />} loading={query.loading} onClick={query.reload}>
+          刷新统计
         </Button>
-      </div>
+      </Space.Compact>
     </div>
     <div onKeyDown={event => {
       if (event.key === 'Escape') { setExpanded(false); toggle.current?.focus() }

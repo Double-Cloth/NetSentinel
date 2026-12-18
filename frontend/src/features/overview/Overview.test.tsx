@@ -27,6 +27,7 @@ it('没有告警和计时样本时省略分布条并明确显示缺失的指标'
   expect(html).not.toContain('severity-bar')
   expect(html.match(/<dd>—<\/dd>/g)).toHaveLength(2)
   expect(html).toContain('只读访问')
+  expect(html).toMatch(/aria-label="统计操作".*全部时间.*刷新统计/)
 })
 
 it('严重性占比以全部告警为分母，缺失级别显示零', () => {

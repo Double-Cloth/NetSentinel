@@ -2,12 +2,12 @@ import { settingsPath } from '../features/notifications/delivery'
 
 export const modules = [
   { path: '/', label: '工作台', icon: 'home' },
-  { path: '/sources', label: '日志源主机', icon: 'server' },
+  { path: '/alerts', label: '告警', icon: 'bell' },
+  { path: '/sources', label: '日志源主机', icon: 'server', groupStart: true },
   { path: '/datasets', label: '数据集', icon: 'database' },
   { path: '/rules', label: '规则库', icon: 'layers' },
   { path: '/tasks', label: '分析任务', icon: 'task' },
-  { path: '/alerts', label: '告警', icon: 'bell' },
-  { path: '/audit', label: '审计', icon: 'audit' },
+  { path: '/audit', label: '审计', icon: 'audit', groupStart: true },
   { path: '/settings', label: '系统设置', icon: 'settings' },
 ] as const
 

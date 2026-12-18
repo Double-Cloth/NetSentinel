@@ -10,6 +10,10 @@
 #navigation { flex: 1; min-width: 0; gap: 12px; }
 #navigation nav { flex: 1; min-width: 0; }
 #navigation .nav-link { gap: 8px; color: inherit; text-decoration: none; }
+#navigation .nav-group-start { margin-inline-start: 16px; overflow: visible; }
+#navigation .nav-group-start::before {
+  content: ''; position: absolute; inset: 22px auto 22px -8px; width: 1px; background: #405177;
+}
 .nav-link[aria-current]::after { content: ''; position: absolute; inset: auto 0 0; height: 3px; background: #85a5ff; }
 .account-controls { gap: 12px; }
 .account-controls > div { display: grid; max-width: 105px; line-height: 1.4; }
@@ -41,6 +45,8 @@
   .brand-row .menu-toggle { display: inline-flex; }
   #navigation { display: none; }
   #navigation.is-open { display: block; padding-bottom: 16px; }
+  #navigation .nav-group-start { margin: 16px 4px 4px; }
+  #navigation .nav-group-start::before { inset: -8px 16px auto; width: auto; height: 1px; }
   .account-controls { padding: 14px 16px 0; border-top: 1px solid #334468; }
   .account-controls button { margin-left: auto; }
   .account-controls > div { max-width: none; }

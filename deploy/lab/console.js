@@ -106,15 +106,14 @@ function renderPlan(data, status) {
   if (!active) {
     deadline = null
     byId('countdown').textContent = ''
-    byId('plan').textContent = ''
+    byId('plan').textContent = data ? '可单次生成一轮日志。首次采集也会读取已保存的历史日志。' : ''
     return
   }
   // 服务端按整秒取近似值，保留秒内相位，避免每次轮询都推迟下一跳。
   const target = performance.now() + data.remaining * 1000
   if (deadline == null || Math.abs(target - deadline) >= 1000) deadline = target
   countdown()
-  byId('plan').textContent = scenes[data.scene][0] + ' · 每 ' + data.interval + ' 秒' +
-    (data.background ? ' · 含日常登录' : '')
+  byId('plan').textContent = scenes[data.scene][0] + ' · 每 ' + data.interval + ' 秒'
 }
 
 function render(data) {
