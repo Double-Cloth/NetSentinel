@@ -23,7 +23,7 @@ var builtinSpec []byte
 
 var (
 	ErrInput              = errors.New("分析参数无效，请选择就绪数据集及来源匹配的已发布规则版本")
-	ErrNoMatchingRules    = errors.New("该数据集的来源没有匹配的已启用发布规则")
+	ErrNoMatchingRules    = errors.New("这台主机没有启用适合该日志的规则。请指定规则版本，或请管理员在规则库中启用规则。")
 	ErrEngineVersion      = errors.New("当前引擎不支持快照中的规则语义版本")
 	ErrPermission         = errors.New("当前角色无权创建分析任务")
 	ErrNotFound           = errors.New("任务、规则或告警不存在")
@@ -169,7 +169,7 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 			return err
 		}
 	}
-	selected, err := selectRules(ctx, tx, d.Format, nil)
+	selected, err := selectRules(ctx, tx, d.Format, d.SourceHost, nil)
 	if err != nil || len(selected) == 0 {
 		return err
 	}
@@ -297,7 +297,7 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 		}
 	} else {
 		var d dataset.Dataset
-		err := tx.QueryRowContext(ctx, `SELECT id,digest,parser_version,format,status,valid_lines FROM active_datasets WHERE id=?`, datasetID).Scan(&d.ID, &d.Digest, &d.ParserVersion, &d.Format, &d.Status, &d.ValidLines)
+		err := tx.QueryRowContext(ctx, `SELECT id,digest,parser_version,format,source_host,status,valid_lines FROM active_datasets WHERE id=?`, datasetID).Scan(&d.ID, &d.Digest, &d.ParserVersion, &d.Format, &d.SourceHost, &d.Status, &d.ValidLines)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Task{}, ErrNotFound
 		}
@@ -311,7 +311,7 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 		if scopeErr != nil && !errors.Is(scopeErr, sql.ErrNoRows) {
 			return Task{}, scopeErr
 		}
-		selected, err := selectRules(ctx, tx, d.Format, refs)
+		selected, err := selectRules(ctx, tx, d.Format, d.SourceHost, refs)
 		if err != nil {
 			return Task{}, err
 		}

@@ -11,7 +11,7 @@ export function appliedCount(params: URLSearchParams) {
   return Array.from(params).filter(([key, value]) => !viewKeys.has(key) && value).length
 }
 
-export function FilterPanel({ params, children }: { params: URLSearchParams; children: ReactNode }) {
+export function FilterPanel({ params, children, summary }: { params: URLSearchParams; children: ReactNode; summary?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const toggle = useRef<HTMLButtonElement>(null)
@@ -27,18 +27,20 @@ export function FilterPanel({ params, children }: { params: URLSearchParams; chi
     event.stopPropagation()
     collapse()
   }}>
-    <Button ref={toggle} className="filter-toggle" aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      筛选条件{count > 0 && ` · 已应用 ${count} 项`}<Icon name="down" />
-    </Button>
-    <div id={id}>{children}</div>
-    {count > 0 && <small className="applied-count">已应用 {count} 项筛选条件</small>}
+    <div className="filter-toolbar">
+      <Button ref={toggle} className="filter-toggle" aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
+        <Icon name="filter" size={16} />筛选条件{count > 0 && ` · 已应用 ${count} 项`}<Icon name="down" />
+      </Button>
+      {!open && summary}
+    </div>
+    <div id={id} hidden={!open}>{children}</div>
   </search>
 }
 
-type Field = { name: string; label: string; options?: Record<string, string>; placeholder?: string }
+type Field = { advanced?: boolean; name: string; label: string; options?: Record<string, string>; placeholder?: string }
 
 export const sourceField = { name: 'source', label: '日志来源', options: { ssh: 'SSH', nginx: 'Nginx' } }
-export const datasetField = { name: 'dataset_id', label: '数据集 ID' }
+export const datasetField = { advanced: true, name: 'dataset_id', label: '数据集 ID' }
 
 type FilterFormProps = Pick<Navigation, 'go'> & {
   path: string; params: URLSearchParams; label: string; children?: ReactNode; view?: string; button?: string
@@ -56,7 +58,7 @@ export function FilterForm({ path, params, label, children, fields = [], time, i
     go(withSearch(path, next))
   }
   const prefix = useId()
-  const inputs = fields.map(({ name, label, options, placeholder }) => {
+  function field({ name, label, options, placeholder }: Field) {
     const id = prefix + '-' + name
     const value = params.get(name) ?? ''
     return <div className="field" key={name}>
@@ -65,7 +67,9 @@ export function FilterForm({ path, params, label, children, fields = [], time, i
         options={[{ value: '', label: placeholder ?? '全部' }, ...Object.entries(options).map(([value, label]) => ({ value, label }))]} />
         : <Input type="search" id={id} name={name} placeholder={placeholder} defaultValue={value} spellCheck={false} />}
     </div>
-  })
+  }
+  const inputs = fields.filter(item => !item.advanced).map(field)
+  const advanced = fields.filter(item => item.advanced)
   const form = (
     <form key={params.toString() + ':' + reset} className="filter-form" method="get" action={path} aria-label={label}
       onReset={event => {
@@ -83,6 +87,10 @@ export function FilterForm({ path, params, label, children, fields = [], time, i
         apply(next)
       }}>
       {fields.length > 3 || (time && fields.length > 0) ? <div className="filter-fields">{inputs}</div> : inputs}
+      {!!advanced.length && <details className="advanced-filters" open={advanced.some(item => params.has(item.name))}>
+        <summary>按编号筛选</summary>
+        <div className="filter-fields">{advanced.map(field)}</div>
+      </details>}
       {time && <TimeRange prefix={prefix} params={params} />}
       {children}
       <div className="filter-actions">
@@ -92,7 +100,25 @@ export function FilterForm({ path, params, label, children, fields = [], time, i
       </div>
     </form>
   )
-  return inline ? form : <FilterPanel params={params}>{form}</FilterPanel>
+  if (inline) return form
+  const conditions = [...fields, ...(time ? [{ name: 'from_us', label: '从' }, { name: 'to_us', label: '到' }] : [])]
+  const summary = conditions.map(({ name, label, options }: Field) => {
+    const value = params.get(name)
+    if (!value) return null
+    const text = name.endsWith('_us') ? datetimeValue(value).replace('T', ' ') + ' UTC'
+      : options && Object.hasOwn(options, value) ? options[value] : value
+    const caption = label + ' ' + text
+    return <Button key={name} type="text" className="filter-chip" title={caption} aria-label={'移除筛选 ' + caption}
+      onClick={event => {
+        const next = new URLSearchParams(params)
+        next.delete(name); next.delete('offset'); next.delete('line')
+        event.currentTarget.closest('search')?.querySelector<HTMLButtonElement>('.filter-toggle')?.focus()
+        apply(next)
+      }}>
+      <span>{caption}</span><Icon name="close" size={14} />
+    </Button>
+  })
+  return <FilterPanel params={params} summary={summary}>{form}</FilterPanel>
 }
 
 export function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams }) {

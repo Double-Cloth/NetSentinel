@@ -1,5 +1,5 @@
 import { decodeExactJSON } from '../../shared/api/client'
-import { Alert, AutoComplete, Button, Empty, Radio, Select, Table } from 'antd'
+import { Alert, Button, Empty, Radio, Select, Table } from 'antd'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -10,19 +10,23 @@ import type { Navigation } from '../../shared/ui/navigation'
 import { buildTaskRequest, type RuleSelection, type RuleSelectionMode } from './taskRequest'
 import type { PublishedRule, Task } from './types'
 
-export function CreateTask({ session, datasetID, go }: { session: Session; datasetID: string; go: Navigation['go'] }) {
-  const datasets = useAPI<Page<Dataset>>('/datasets?limit=100')
-  // 只在进入页面时使用深链接预填。之后筛选任务列表不能覆盖正在编辑的复核表单。
+export function CreateTask({ session, datasetID, go, close }: { close?: () => void; session: Session; datasetID: string; go: Navigation['go'] }) {
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search.trim()), 250)
+    return () => window.clearTimeout(timer)
+  }, [search])
+  const datasets = useAPI<Page<Dataset>>('/datasets?limit=100&status=ready&q=' + encodeURIComponent(query))
   const initialDataset = useRef(datasetID)
   const [value, setValue] = useState(datasetID)
-  const [lookup, setLookup] = useState(datasetID.trim())
-  const selected = value.trim()
-  useEffect(() => {
-    if (selected === lookup) return
-    const timer = window.setTimeout(() => setLookup(selected), 250)
-    return () => window.clearTimeout(timer)
-  }, [selected, lookup])
-  const input = useAPI<Dataset>('/datasets/' + encodeURIComponent(lookup), { enabled: !!lookup && selected === lookup })
+  const input = useAPI<Dataset>('/datasets/' + encodeURIComponent(value), { enabled: !!value })
+  const options = datasets.data?.items.map(dataset => ({
+    value: dataset.id, label: [dataset.display_name, dataset.source_host, formatTime(dataset.created_at_us)].filter(Boolean).join(' · '),
+  })) ?? []
+  if (!query && input.data && !options.some(item => item.value === value)) {
+    options.unshift({ value, label: [input.data.source_host, formatTime(input.data.created_at_us)].join(' · ') })
+  }
   const [mode, setMode] = useState<RuleSelectionMode>('default')
   const [selection, setSelection] = useState<RuleSelection[]>([])
   const [pending, setPending] = useState(false)
@@ -53,18 +57,17 @@ export function CreateTask({ session, datasetID, go }: { session: Session; datas
     } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
 
-  return <section className="panel" aria-labelledby="create-task-heading">
-    <h2 id="create-task-heading" tabIndex={-1}>手动复核</h2>
-    <p>选择就绪数据集，使用当前启用规则，或指定已发布的历史版本。创建后规则快照固定。</p>
-    <form data-unsaved={value !== initialDataset.current || mode !== 'default' || !!selection.length} className="business-form" method="post" aria-labelledby="create-task-heading" onSubmit={submit}>
+  return <>
+    <p>选择要重新检查的日志。可以使用该主机的规则，也可以为这一次复核指定版本。</p>
+    <form data-unsaved={value !== initialDataset.current || mode !== 'default' || !!selection.length} className="business-form" method="post" aria-label="手动复核" aria-busy={pending} onSubmit={submit}>
       <div className="field">
-        <label htmlFor="analysis-dataset">待分析数据集 ID（必填）</label>
-        <AutoComplete id="analysis-dataset" value={value} onChange={changeDataset} disabled={pending}
-          placeholder="输入数据集 ID，或选择就绪数据集"
-          showSearch={{ filterOption: (text, option) => String(option?.label).toLowerCase().includes(text.toLowerCase()) }}
-          options={datasets.data?.items.filter(dataset => dataset.status === 'ready' && !dataset.deleted).map(dataset => ({
-            value: dataset.id, label: dataset.source_host + ' · ' + formatTime(dataset.created_at_us) + ' · ' + dataset.id,
-          }))} />
+        <label htmlFor="analysis-dataset">数据集（必填）</label>
+        <Select id="analysis-dataset" value={value || undefined} onChange={changeDataset} disabled={pending}
+          placeholder="按主机、名称或数据集 ID 查找"
+          showSearch={{ filterOption: false, onSearch: setSearch }} onOpenChange={open => { if (!open) setSearch('') }}
+          loading={datasets.loading} options={options}
+          notFoundContent={datasets.loading ? '正在查找…' : '没有可复核的数据集'} />
+        {datasets.data?.has_more && <small>仅显示最近 100 条，请输入主机名、名称或编号缩小范围。</small>}
       </div>
       <QueryState {...datasets} retry={datasets.reload} />
       {!!value.trim() && <QueryState {...input} retry={input.reload} />}
@@ -76,20 +79,20 @@ export function CreateTask({ session, datasetID, go }: { session: Session; datas
           setMode(event.target.value); setError('')
         }} options={[{ value: 'default', label: '当前启用规则' }, { value: 'explicit', label: '指定规则版本' }]} />
       </div>
-      {mode === 'default' ? <p>提交时由服务端选择与来源匹配、当前启用的最新发布版本。</p> : <>
-        <p>每条规则可指定一个版本，最多 100 条；可复核已停用规则。切换数据集会清空所选版本。</p>
+      {mode === 'default' ? <p>按这台主机的设置，使用适合该日志格式的最新规则。</p> : <>
+        <p>每条规则选一个版本，最多选 100 条。也可以临时使用已停用的规则。切换数据集后需重新选择。</p>
         {ready && input.data ? <TaskRulePicker key={input.data.id} source={input.data.format.split('_')[0]} selection={selection}
           disabled={pending} onChange={changeSelection} /> : <p>请先选择并读取就绪数据集，再指定规则版本。</p>}
       </>}
       <div className="form-actions">
-        <a href="#tasks-heading">返回任务列表</a>
+        <Button onClick={close} disabled={pending}>取消</Button>
         <Button htmlType="submit" type="primary" loading={pending} disabled={!ready || (mode === 'explicit' && !selection.length)}>
           {pending ? '正在排队…' : '创建复核任务'}
         </Button>
       </div>
       {error && <Alert type="error" showIcon title={error} />}
     </form>
-  </section>
+  </>
 }
 
 function TaskRulePicker({ source, selection, disabled, onChange }: {
@@ -110,7 +113,7 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
       <label htmlFor="task-rule-id">已发布规则</label>
       <Select id="task-rule-id" value={ruleID || undefined} disabled={disabled || rules.loading || !!rules.error} placeholder="选择要复核的规则"
         showSearch={{ optionFilterProp: 'label' }} onChange={next => { setRuleID(next); setOffset(0); setVersion(undefined) }}
-        options={rules.data?.map(entry => ({ value: entry.rule_id, label: `${entry.rule_id} · ${entry.name}${entry.enabled ? '' : '（当前已停用）'}` }))} />
+        options={rules.data?.map(entry => ({ value: entry.rule_id, label: `${entry.rule_id} · ${entry.name}` }))} />
     </div>
     <QueryState {...rules} retry={rules.reload} />
     {rules.data?.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已发布规则。请管理员先发布规则。" />}

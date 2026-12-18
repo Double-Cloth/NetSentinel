@@ -21,7 +21,8 @@ type Filter struct {
 }
 
 func (f Filter) valid() bool {
-	return pagination.Valid(f.Limit, f.Offset) && len(f.AssigneeID) <= 128 && len(f.DatasetID) <= 128 && len(f.TaskID) <= 128 && len(f.RuleID) <= 128 && len(f.Status) <= 32 && len(f.Severity) <= 32 && len(f.IP) <= 64 && (f.FromUS == nil || f.ToUS == nil || *f.FromUS <= *f.ToUS)
+	return len(f.SourceHost) <= 8192 && utf8.ValidString(f.SourceHost) && !strings.ContainsAny(f.SourceHost, "\x00\r\n") &&
+		pagination.Valid(f.Limit, f.Offset) && len(f.AssigneeID) <= 128 && len(f.DatasetID) <= 128 && len(f.TaskID) <= 128 && len(f.RuleID) <= 128 && len(f.Status) <= 32 && len(f.Severity) <= 32 && len(f.IP) <= 64 && (f.FromUS == nil || f.ToUS == nil || *f.FromUS <= *f.ToUS)
 }
 
 func (s *Service) Task(ctx context.Context, id string) (Task, error) {
@@ -30,7 +31,7 @@ func (s *Service) Task(ctx context.Context, id string) (Task, error) {
 
 func (s *Service) Tasks(ctx context.Context, f Filter) (pagination.Page[Task], error) {
 	page := pagination.New[Task](f.Limit, f.Offset)
-	if !f.valid() || len(f.SourceHost) > 8192 || !utf8.ValidString(f.SourceHost) || strings.ContainsAny(f.SourceHost, "\x00\r\n") {
+	if !f.valid() {
 		return page, ErrInput
 	}
 	where, args := []string{"deleted=0"}, []any{}
@@ -81,7 +82,9 @@ func (s *Service) Tasks(ctx context.Context, f Filter) (pagination.Page[Task], e
 type Alert = AlertRecord[finding.Finding]
 
 type AlertRecord[T any] struct {
+	RuleName         string `json:"rule_name"`
 	ID               string `json:"id"`
+	SourceHost       string `json:"source_host"`
 	Finding          T      `json:"finding"`
 	Status           string `json:"status"`
 	AssigneeID       string `json:"assignee_id"`
@@ -103,7 +106,8 @@ const summaryPayload = `json_object('rule_id',a.rule_id,'rule_version',a.rule_ve
     'severity',a.severity,'trigger_time_us',a.trigger_time_us,'group_values',a.payload_json->'$.group_values')`
 
 const alertColumns = `a.id,a.payload_json,` + alertMetadata
-const alertMetadata = `a.status,COALESCE(a.assignee_id,''),COALESCE((SELECT username FROM users WHERE id=a.assignee_id),''),a.row_version,a.created_at`
+const alertMetadata = `a.status,COALESCE(a.assignee_id,''),COALESCE((SELECT username FROM users WHERE id=a.assignee_id),''),a.row_version,a.created_at,(SELECT source_host FROM datasets WHERE id=a.dataset_id),
+ COALESCE((SELECT json_extract(v.spec_json,'$.name') FROM rule_versions v WHERE v.rule_id=a.rule_id AND v.version=a.rule_version),'')`
 
 // 引擎字段可含完整 int64，接口重新编码时须保留原始数字。
 func decodeStoredJSON(raw string, dest any) error {
@@ -119,7 +123,7 @@ func scanAlert(row scanner) (Alert, error) {
 func scanAlertRecord[T any](row scanner) (AlertRecord[T], error) {
 	var alert AlertRecord[T]
 	var raw string
-	if err := row.Scan(&alert.ID, &raw, &alert.Status, &alert.AssigneeID, &alert.AssigneeUsername, &alert.RowVersion, &alert.CreatedAt); err != nil {
+	if err := row.Scan(&alert.ID, &raw, &alert.Status, &alert.AssigneeID, &alert.AssigneeUsername, &alert.RowVersion, &alert.CreatedAt, &alert.SourceHost, &alert.RuleName); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return alert, ErrNotFound
 		}
@@ -164,6 +168,10 @@ func listAlerts[T any](ctx context.Context, db *sql.DB, f Filter, columns string
 			where = append(where, item.column+"=?")
 			args = append(args, item.value)
 		}
+	}
+	if host := strings.TrimSpace(f.SourceHost); host != "" {
+		where = append(where, "a.dataset_id IN (SELECT id FROM datasets WHERE instr(lower(source_host), lower(?)) > 0)")
+		args = append(args, host)
 	}
 	if f.IP != "" {
 		where = append(where, `EXISTS(SELECT 1 FROM alert_evidence ae JOIN events e ON e.id=ae.event_id WHERE ae.alert_id=a.id AND e.src_ip=?)`)

@@ -1,7 +1,8 @@
+import { diagnostic } from '../../shared/api/diagnostics'
 import { Alert, Button, Empty, Select } from 'antd'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useRef, useState, type FormEvent } from 'react'
-import { ApiError, decodeExactJSON } from '../../shared/api/client'
+import { decodeExactJSON } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { Pagination, PageControls, QueryState } from '../../shared/ui/QueryState'
@@ -43,8 +44,7 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
       }, session.csrf_token, decodeExactJSON)
       setID(task.id); attempt.current = undefined
     } catch (failure) {
-      const path = failure instanceof ApiError ? failure.details?.[0]?.path : undefined
-      setError((path ? path + ' · ' : '') + errorMessage(failure))
+      setError(errorMessage(failure))
     } finally { setPending(false) }
   }
 
@@ -60,10 +60,10 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
             setSelected(datasets.data?.items.find(item => item.id === value)); setError('')
           }} placeholder="请选择来源匹配的就绪数据集"
           options={[
-              ...(selected && !datasets.data?.items.some(item => item.id === selected.id) ? [{ value: selected.id, label: selected.source_host + ' · ' + selected.id }] : []),
+              ...(selected && !datasets.data?.items.some(item => item.id === selected.id) ? [{ value: selected.id, label: selected.source_host + ' · ' + formatTime(selected.created_at_us) }] : []),
               ...(datasets.data?.items ?? []).map(item => ({ value: item.id,
                 disabled: item.status !== 'ready' || item.valid_lines < 1 || item.valid_lines > 10000,
-                label: <>{item.source_host} · {item.valid_lines} 条事件 · {item.id}{item.status !== 'ready' ? '（未就绪）' : item.valid_lines > 10000 ? '（超过试跑上限）' : ''}</> })),
+                label: <>{item.source_host} · {item.valid_lines} 条事件 · {formatTime(item.created_at_us)}{item.status !== 'ready' ? '（未就绪）' : item.valid_lines > 10000 ? '（超过试跑上限）' : ''}</> })),
             ]} />
         </div>
         {datasets.data && !datasets.data.items.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无该来源的数据集，请先补录或等待采集。</>} />}
@@ -93,10 +93,10 @@ function SandboxResult({ task, onNavigate }: { task: SandboxTask } & Pick<Naviga
   const total = task.stats.input_events ?? 0
   return <div>
     <p role="status">{taskStatus[task.status]} · 到期时间：{formatTime(task.expires_at_us)}</p>
-    <p>固定候选规则 {task.snapshot.rule?.spec.rule_id} · 数据集 <code>{task.dataset_id}</code>。修改编辑框后请重新试跑。</p>
-    {task.status === 'failed' && <p className="error-message" role="alert">试跑失败：{task.error_code}。未保留部分命中；请检查输入或缩小数据集后重新运行。</p>}
+    <p>本次试跑使用「{task.snapshot.rule?.spec.name}」。修改编辑框后请重新试跑。</p>
+    {task.status === 'failed' && <p className="error-message" role="alert">{diagnostic(task.error_code)} 未保存本次试跑结果。</p>}
     {task.status === 'succeeded' && <>
-      <p>输入 {total} 条 · 谓词匹配 {matched} 条 · 未匹配 {total - matched} 条 · 命中 {task.findings.length} 个 · 证据引用 {task.stats.evidence_refs ?? 0} 条 · 引擎耗时 {((task.stats.engine_elapsed_ns ?? 0) / 1000000).toFixed(2)} ms</p>
+      <p>输入 {total} 条 · 符合条件 {matched} 条 · 未匹配 {total - matched} 条 · 命中 {task.findings.length} 个 · 证据引用 {task.stats.evidence_refs ?? 0} 条 · 引擎耗时 {((task.stats.engine_elapsed_ns ?? 0) / 1000000).toFixed(2)} ms</p>
       {!task.findings.length && <p>候选规则未产生命中。请结合规则、输入和匹配统计判断。</p>}
       {task.findings.slice(page * 5, page * 5 + 5).map(finding => <section className="sandbox-finding" key={finding.fingerprint}>
         <FindingSummary finding={finding} />

@@ -127,21 +127,24 @@ func (s *Service) snapshot(d dataset.Dataset, selected []rule.Snapshot) Snapshot
 }
 
 // selectRules 在输入或任务的写事务内选定版本；显式复核可以指定已停用规则的历史版本。
-func selectRules(ctx context.Context, tx *sql.Tx, format string, refs []RuleRef) ([]rule.Snapshot, error) {
+func selectRules(ctx context.Context, tx *sql.Tx, format, host string, refs []RuleRef) ([]rule.Snapshot, error) {
 	source, _, _ := strings.Cut(format, "_")
 	query := `SELECT v.spec_json,v.version,v.spec_hash,v.engine_semantics_version FROM rule_versions v `
 	args := []any{}
 	if refs == nil {
-		query += `JOIN rule_states s ON s.rule_id=v.rule_id AND s.latest_version=v.version AND s.enabled=1 `
+		query += `JOIN rule_states s ON s.rule_id=v.rule_id AND s.latest_version=v.version AND s.deleted=0
+            LEFT JOIN host_rules h ON h.source_host=? AND h.source=?
+            WHERE ` + effectiveRule + ` AND `
+		args = append(args, host, source)
 	} else {
 		raw, err := json.Marshal(refs)
 		if err != nil {
 			return nil, err
 		}
-		query += `JOIN json_each(?) wanted ON json_extract(wanted.value,'$.rule_id')=v.rule_id AND json_extract(wanted.value,'$.version')=v.version `
+		query += `JOIN json_each(?) wanted ON json_extract(wanted.value,'$.rule_id')=v.rule_id AND json_extract(wanted.value,'$.version')=v.version WHERE `
 		args = append(args, string(raw))
 	}
-	query += `WHERE json_extract(v.spec_json,'$.source')=? ORDER BY v.rule_id LIMIT ?`
+	query += `json_extract(v.spec_json,'$.source')=? ORDER BY v.rule_id LIMIT ?`
 	rows, err := tx.QueryContext(ctx, query, append(args, source, engine.MaxRulesPerRun+1)...)
 	if err != nil {
 		return nil, err

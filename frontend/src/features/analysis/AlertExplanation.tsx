@@ -20,7 +20,7 @@ export function AlertExplanation({ finding, onNavigate }: { finding: Finding } &
       {finding.group_fields.map((field, index) => <div key={field}><dt>{fieldName(field)}</dt><dd>{displayValue(field, finding.group_values[index])}</dd></div>)}
       <div><dt>触发原因</dt><dd>{reason}</dd></div>
       <div><dt>可能影响</dt><dd>{impact}</dd></div>
-      {trigger && <div><dt>触发位置</dt><dd>证据 {index + 1} · 原始第 {trigger.raw_ref.line_no} 行 · 文件 <code>{trigger.raw_ref.file_id}</code></dd></div>}
+      {trigger && <div><dt>触发位置</dt><dd>证据 {index + 1} · 原始第 {trigger.raw_ref.line_no} 行</dd></div>}
     </dl>
   </>
 }

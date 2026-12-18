@@ -14,7 +14,7 @@ export interface PublishedRule {
   snapshot: { version: number; spec_hash: string; engine_semantics_version: string; spec: RuleSpec }
 }
 export type RuleKind = 'count' | 'distinct' | 'sequence'
-export const ruleKinds: Record<RuleKind, string> = { count: 'Count', distinct: 'Distinct', sequence: 'Sequence' }
+export const ruleKinds: Record<RuleKind, string> = { count: '按次数统计', distinct: '按不同值统计', sequence: '按事件顺序检测' }
 export interface RuleSpec {
   schema_version: number
   rule_id: string
@@ -55,6 +55,8 @@ export interface Task {
   stats: { input_events?: number; findings?: number; evidence_refs?: number; engine_elapsed_ns?: number }
 }
 export interface Alert {
+  source_host: string
+  rule_name: string
   id: string
   status: string
   row_version: number
@@ -75,7 +77,7 @@ export interface AlertAction {
 export interface Assignee { id: string; username: string; role: 'admin' | 'analyst' }
 export interface Evidence { ordinal: number; stage_id: string; event: LogEvent }
 export const taskStatus: Record<string, string> = { queued: '排队中', running: '运行中', committing: '正在发布', succeeded: '已完成', failed: '失败' }
-export const phases: Record<string, string> = { queued: '等待执行', reading: '读取输入', detecting: '引擎检测', writing: '暂存结果', committing: '事务发布', completed: '完成', initializing: '初始化' }
+export const phases: Record<string, string> = { queued: '等待执行', reading: '读取日志', detecting: '检查规则', writing: '整理结果', committing: '保存结果', completed: '完成', initializing: '初始化' }
 export const severityNames: Record<string, string> = { low: '低', medium: '中', high: '高', critical: '严重' }
 export const alertStatus: Record<string, string> = { open: '待处置', acknowledged: '已认领', closed: '已关闭', false_positive: '误报' }
 export const isActive = (task: Task) => !['succeeded', 'failed'].includes(task.status)

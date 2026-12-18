@@ -343,12 +343,26 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	read("auditor", "/alerts?unknown=1", 422)
 	for _, query := range []string{"source_host=a&source_host=b", "source_host=%ff", "source_host=%00", "source_host=" + strings.Repeat("a", 8193)} {
 		read("auditor", "/tasks?"+query, 422)
+		read("auditor", "/alerts?"+query, 422)
 	}
-	read("auditor", "/alerts?source_host=node", 422)
+	read("auditor", "/rules/hosts/list?limit=1", 200)
+	const hostPath = "/rules/hosts/selection?source_host=server-node-01&source=ssh"
+	read("auditor", hostPath+"&source=ssh", 422)
+	read("auditor", hostPath, 200)
+	request("analyst", "PUT", hostPath, []byte("{}"), "application/json", "", true, 403)
+	request("admin", "PUT", hostPath, []byte("{}"), "application/json", "", false, 403)
+	request("admin", "PUT", hostPath, []byte("{}"), "application/json", "", true, 422)
 	for _, tc := range []struct {
 		host string
 		want int
 	}{{"NoDe", 1}, {"server-node-01", 1}, {"web", 0}, {"%25", 0}, {"_", 0}} {
+		hostAlerts := read("auditor", "/alerts?view=summary&source_host="+tc.host, 200)
+		var resultAlerts struct {
+			Data analysis.AlertList[analysis.FindingSummary]
+		}
+		if err := json.Unmarshal(hostAlerts.Body.Bytes(), &resultAlerts); err != nil || resultAlerts.Data.Total != tc.want || (tc.want == 1 && resultAlerts.Data.Items[0].SourceHost != "server-node-01") {
+			t.Fatal("告警主机筛选错误", tc, err)
+		}
 		response := read("auditor", "/tasks?status=succeeded&limit=1&dataset_id="+manual.DatasetID+"&source_host="+tc.host, 200)
 		var result struct {
 			Data pagination.Page[analysis.Task]

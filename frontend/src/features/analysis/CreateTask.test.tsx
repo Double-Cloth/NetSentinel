@@ -10,7 +10,7 @@ const session = { user: { id: 'analyst', username: 'analyst', role: 'analyst' },
 
 it('默认模式继续使用当前启用规则，并提供显式版本入口', () => {
   vi.spyOn(business, 'useAPI').mockImplementation(path => ({
-    data: path === '/datasets/input-a' ? { id: 'input-a', source_host: 'fixture', format: 'ssh_rfc3339', status: 'ready', valid_lines: 5 }
+    data: path === '/datasets/input-a' ? { id: 'input-a', source_host: 'fixture', created_at_us: 0, format: 'ssh_rfc3339', status: 'ready', valid_lines: 5 }
       : { items: [], limit: 100, offset: 0, has_more: false },
     loading: false, error: undefined, reload: vi.fn(),
   }))

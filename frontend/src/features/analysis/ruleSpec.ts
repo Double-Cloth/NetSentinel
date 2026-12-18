@@ -1,5 +1,6 @@
+import { condition, fieldName } from './explainFinding'
 import { ruleKinds, severityNames, type RuleKind, type RuleSpec } from './types'
-import { exactJSON } from '../../shared/api/client'
+import { decodeExactJSON, exactJSON } from '../../shared/api/client'
 
 export function draftTemplate(type: RuleKind): RuleSpec {
   const failed = { field: 'kind', op: 'eq', value: 'ssh.auth_failed' }
@@ -33,7 +34,14 @@ export function ruleDifferences(before: RuleSpec, after: RuleSpec) {
     ['开始阶段谓词', s => s.stages?.[0]?.where], ['开始阶段阈值', s => s.stages?.[0]?.min_count],
     ['完成阶段谓词', s => s.stages?.[1]?.where], ['完成阶段阈值', s => s.stages?.[1]?.min_count],
   ]
+  function explain(label: string, value?: string) {
+    if (value === undefined) return '（未设置）'
+    if (label === '分组') return (JSON.parse(value) as string[]).map(fieldName).join('、')
+    if (label === '去重字段') return fieldName(value)
+    if (label.endsWith('谓词')) return condition(decodeExactJSON(value) as Parameters<typeof condition>[0])
+    return value
+  }
   return fields.map(([label, read]) => ({ label, before: formatValue(read(before)), after: formatValue(read(after)) }))
     .filter(change => change.before !== change.after)
-    .map(change => ({ ...change, before: change.before ?? '（未设置）', after: change.after ?? '（未设置）' }))
+    .map(change => ({ ...change, before: explain(change.label, change.before), after: explain(change.label, change.after) }))
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { explainFinding, matchedSpec } from './explainFinding'
+import { describeRule, explainFinding, matchedSpec } from './explainFinding'
 import { draftTemplate } from './ruleSpec'
 import type { Finding } from './types'
 
@@ -53,4 +53,10 @@ describe('告警解释', () => {
     expect(reason).toContain('响应状态码至少为「500」')
     expect(impact).toContain('网站')
   })
+})
+
+it('用主机、来源和阈值解释已发布的规则', () => {
+  expect(describeRule(draftTemplate('count'))).toContain('5 分钟内，「SSH 登录失败」达到 5 次')
+  expect(describeRule(draftTemplate('distinct'))).toContain('3 个不同的账户')
+  expect(describeRule(draftTemplate('sequence'))).toContain('随后出现「SSH 登录成功」')
 })

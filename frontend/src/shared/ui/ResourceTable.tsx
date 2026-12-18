@@ -1,3 +1,4 @@
+import { Icon } from './Icon'
 import { Alert, App, Button, Checkbox, Input, Modal, Table, type TableColumnsType } from 'antd'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
@@ -20,6 +21,8 @@ interface Props<T extends object> {
   items: T[]
   columns: TableColumnsType<T>
   identify: (item: T) => string
+  groupBy?: (item: T) => string
+  groupMode?: 'host' | 'date'
   describe?: (item: T) => string
   actions?: (item: T) => ReactNode
   commands?: RowCommand<T>[]
@@ -30,8 +33,16 @@ interface Props<T extends object> {
 }
 
 // 选择仅属于当前页，调用方以查询字符串为 key。轮询换页时不把选择转给新行。
-export function ResourceTable<T extends object>({ label, items, identify, describe = identify, columns, actions,
+export function ResourceTable<T extends object>({ label, items, identify, groupBy, groupMode = 'host', describe = identify, columns, actions,
   commands = [], disabled, responsive = true, reload, onPageEmptied }: Props<T>) {
+  const [collapsed, setCollapsed] = useState(new Set<string>())
+  const groups = new Map<string, T[]>()
+  if (groupBy) for (const item of items) {
+    const key = groupBy(item) || '未知主机'
+    const rows = groups.get(key)
+    if (rows) rows.push(item)
+    else groups.set(key, [item])
+  }
   const [selection, setSelection] = useState<string[]>([])
   const [pending, setPending] = useState('')
   const [failures, setFailures] = useState<string[]>([])
@@ -121,11 +132,22 @@ export function ResourceTable<T extends object>({ label, items, identify, descri
       {actions?.(item)}{buttons([item], false)}
     </div>,
   }
+  function table(rows: T[], name: string) {
+    return <div className="table-scroll" role="region" aria-label={name} tabIndex={0}>
+      <Table<T> className={'data-table' + (responsive ? ' responsive-table' : '')} pagination={false}
+        rowKey={identify} dataSource={rows} rowClassName={item => ids.has(identify(item)) ? 'ant-table-row-selected' : ''}
+        columns={[selectionColumn, ...columns, ...((actions || commands.length) ? [actionColumn] : [])]} />
+    </div>
+  }
   return <>
     <div className="selection-bar actions" role="group" aria-label={label + '批量操作'}>
       <Checkbox indeterminate={!all && !!selected.length} checked={all} disabled={!!pending}
         onChange={() => setSelection(all ? [] : items.map(identify))}>全选本页</Checkbox>
       <span className="muted" role="status">{pending ? '正在' + pending + '…' : '已选 ' + selected.length + ' 项'}</span>
+      {groupBy && groupMode === 'host' && groups.size > 1 && <Button className="toggle-groups" type="text"
+        onClick={() => setCollapsed(collapsed.size ? new Set() : new Set(groups.keys()))}>
+        {collapsed.size ? '展开全部主机' : '收起全部主机'}
+      </Button>}
       {!!selected.length && <>
         <Button type="text" disabled={!!pending} onClick={() => setSelection([])}>取消选择</Button>
         <Button onClick={copy}>复制标识</Button>
@@ -134,11 +156,25 @@ export function ResourceTable<T extends object>({ label, items, identify, descri
     </div>
     {!!failures.length && <Alert type="error" showIcon closable onClose={() => setFailures([])} title={failures[0]}
       description={<ul>{failures.slice(1).map((error, index) => <li key={index}>{error}</li>)}</ul>} />}
-    <div className="table-scroll" role="region" aria-label={label} tabIndex={0}>
-      <Table<T> className={'data-table' + (responsive ? ' responsive-table' : '')} pagination={false}
-        rowKey={identify} dataSource={items} rowClassName={item => ids.has(identify(item)) ? 'ant-table-row-selected' : ''}
-        columns={[selectionColumn, ...columns, ...((actions || commands.length) ? [actionColumn] : [])]} />
-    </div>
+    {!groupBy ? table(items, label) : Array.from(groups, ([name, rows]) => {
+      const date = groupMode === 'date'
+      const open = date || !collapsed.has(name)
+      const checked = rows.filter(row => ids.has(identify(row))).length
+      return <div key={name} className="table-group">
+        {date ? <h3 className="day-divider"><Icon name="calendar" size={16} />{name} UTC</h3> :
+          <Button type="text" className="host-toggle" aria-expanded={open} onClick={() => {
+            const next = new Set(collapsed)
+            if (open) next.add(name)
+            else next.delete(name)
+            setCollapsed(next)
+          }}>
+            <Icon name={open ? 'down' : 'right'} size={16} /><Icon name="server" />
+            <strong>{name}</strong>
+            <span className="muted">本页 {rows.length} 条{checked > 0 && ' · 已选 ' + checked + ' 条'}</span>
+          </Button>}
+        {open && table(rows, name + ' · ' + label)}
+      </div>
+    })}
   </>
 }
 

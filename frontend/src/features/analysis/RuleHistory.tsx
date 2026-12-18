@@ -5,6 +5,7 @@ import { Button, Input, Table } from 'antd'
 import { formatTime, useAPI, type Page } from '../../shared/api/business'
 import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { pageURL, withSearch, type Navigation } from '../../shared/ui/navigation'
+import { describeRule } from './explainFinding'
 import { ruleDifferences } from './ruleSpec'
 import type { PublishedRule } from './types'
 
@@ -24,10 +25,11 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
       <h2 id="version-heading">{id} · 发布版本 v{version}</h2>
       <QueryState {...current} retry={current.reload} />
       {current.data && <>
-        <p>{current.data.name} · {current.data.source.toUpperCase()} · 引擎语义 {current.data.snapshot.engine_semantics_version}</p>
+        <p>{current.data.name} · {current.data.source.toUpperCase()}</p>
+        <p>{describeRule(current.data.snapshot.spec)}</p>
         <p>发布者 {current.data.published_by_username ?? current.data.published_by ?? '系统内置'} · {formatTime(current.data.published_at_us)}
           {current.data.draft_revision != null && ' · 草稿修订 ' + current.data.draft_revision}</p>
-        <details><summary>查看固定配置与摘要</summary><pre>{JSON.stringify(current.data.snapshot.spec, null, 2)}</pre>
+        <details><summary>查看规则原文与校验信息</summary>引擎版本 {current.data.snapshot.engine_semantics_version}<pre>{JSON.stringify(current.data.snapshot.spec, null, 2)}</pre>
           <p className="rule-validation">SHA-256 <code>{current.data.snapshot.spec_hash}</code></p></details>
       </>}
     </section>
@@ -48,11 +50,11 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
             <Table className="data-table" pagination={false} rowKey="label" dataSource={changes}
               columns={[
                 { title: '变更字段', key: '变更字段', rowScope: 'row',
-                  render: (_, change) => change.label },
+                  render: (_, change) => change.label.replace('谓词', '匹配条件') },
                 { title: <>v{compare}</>, key: 'before',
-                  render: (_, change) => <pre>{change.before}</pre> },
+                  render: (_, change) => {change.before} },
                 { title: <>v{version}</>, key: 'after',
-                  render: (_, change) => <pre>{change.after}</pre> },
+                  render: (_, change) => {change.after} },
               ]} />
           </div> : <p role="status">两个版本的配置一致。</p>)}
         </>}

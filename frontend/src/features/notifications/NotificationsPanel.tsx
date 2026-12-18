@@ -1,3 +1,4 @@
+import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable } from '../../shared/ui/ResourceTable'
 import { column } from '../../shared/ui/column'
 import { useConfirm } from '../../shared/ui/useConfirm'
@@ -29,7 +30,7 @@ function Attempts({ item }: { item: Delivery }) {
       {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>尚未开始投递。</>} /> : <ol className="action-history">
         {page.items.map(attempt => <li key={attempt.attempt_no}>
           第 {attempt.attempt_no} 次 · {formatTime(attempt.started_at_us)} · {attempt.finished_at_us === null
-            ? '发送中' : <>{attempt.error_code || '已发送'} · 结束于 {formatTime(attempt.finished_at_us)}</>}
+            ? '发送中' : <>{attempt.error_code ? diagnostic(attempt.error_code) : '已发送'} · 结束于 {formatTime(attempt.finished_at_us)}</>}
         </li>)}
       </ol>}
       {(page.has_more || page.offset > 0) && <PageControls page={page} onPage={setOffset} />}

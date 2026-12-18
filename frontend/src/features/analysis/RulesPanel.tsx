@@ -1,3 +1,6 @@
+import { describeRule } from './explainFinding'
+import { decodeExactJSON } from '../../shared/api/client'
+import { HostRules } from './HostRules'
 import { Empty } from 'antd'
 import { FilterForm, sourceField } from '../../shared/ui/FilterPanel'
 import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
@@ -21,22 +24,21 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
     draft.forEach((value, name) => next.set('draft_' + name, value))
     go(withSearch('/rules', next))
   }
-  const query = useAPI<PublishedRule[]>(withSearch('/rules', params), { retainOnRefresh: true })
+  const query = useAPI<PublishedRule[]>(withSearch('/rules', params), { retainOnRefresh: true, decode: decodeExactJSON })
   const canDraft = session.permissions.includes('rules.draft')
   const drafts = useAPI<Page<DraftSummary>>(withSearch('/rules/drafts', draftParams), { enabled: canDraft, retainOnRefresh: true })
   const deleted = params.get('deleted') === 'true'
   const commands: RowCommand<PublishedRule>[] = []
   if (session.permissions.includes('rules.enable')) {
-    for (const enabled of [true, false]) commands.push({
-      label: enabled ? (deleted ? '恢复并启用' : '启用') : '停用', danger: !enabled,
-      impact: enabled ? '后续任务可使用该版本。' : '停止自动匹配，已排队的快照不受影响。',
-      available: rule => rule.enabled !== enabled,
+    if (deleted) commands.push({
+      label: '恢复规则', removes: true,
+      impact: '恢复后，使用默认设置的主机和之前勾选过此规则的主机会重新启用它。',
       run: rule => requestAPI('/rules/' + rule.rule_id + '/enabled',
-        jsonRequest('PATCH', { enabled, row_version: rule.row_version }), session.csrf_token),
+        jsonRequest('PATCH', { enabled: true, row_version: rule.row_version }), session.csrf_token),
     })
     if (!deleted) commands.push({
       label: '删除规则', danger: true, removes: true,
-      impact: '停用并移出当前列表。保留草稿、历史版本及指定版本复核，可从已删除列表恢复。',
+      impact: '所有主机都将停用这条规则。只想对某台主机停用时，请在「主机规则」中取消勾选。保留草稿、历史版本及指定版本复核，可从已删除列表恢复。',
       run: rule => requestAPI('/rules/' + rule.rule_id + '/published',
         jsonRequest('DELETE', { row_version: rule.row_version }), session.csrf_token),
     })
@@ -47,7 +49,7 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
   }
 
   return <>
-    <p className="page-description">新任务使用已启用且来源匹配的发布版本，已排队任务保留原快照。</p>
+    <HostRules session={session} />
     <section className="panel" aria-labelledby="published-heading">
       <div className="section-heading"><h2 id="published-heading">已发布规则</h2>
         <RefreshButton loading={query.loading} onClick={query.reload}>刷新规则</RefreshButton>
@@ -56,12 +58,12 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
         label="筛选规则" fields={[
           { name: 'q', label: '规则名称或 ID' }, { name: 'type', label: '类型', options: ruleKinds }, sourceField,
           { name: 'severity', label: '严重性', options: severityNames },
-          { name: 'enabled', label: '启用状态', options: { true: '已启用', false: '已停用' } },
+          { name: 'enabled', label: '默认设置', options: { true: '已启用', false: '已停用' } },
           { name: 'deleted', label: '范围', placeholder: '当前规则', options: { true: '已删除' } },
         ]} />
       <QueryState {...query} retry={query.reload} />
       {query.data && (query.data.length ? <ResourceTable key={params.toString()} label="已发布规则" items={query.data}
-          identify={rule => rule.rule_id} commands={commands} disabled={!!query.error || query.loading} reload={query.reload}
+          identify={rule => rule.rule_id} describe={rule => rule.name} commands={commands} disabled={!!query.error || query.loading} reload={query.reload}
           actions={rule => {
             const history = '/rules/' + rule.rule_id + '/versions/' + rule.snapshot.version
             return <>
@@ -71,11 +73,11 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
           }}
           columns={[
             { ...column('规则'), rowScope: 'row',
-              render: (_, rule) => <>{rule.name}<br /><code>{rule.rule_id}</code></> },
+              render: (_, rule) => <>{rule.name} <small>{rule.rule_id}</small><details><summary>触发条件</summary>{describeRule(rule.snapshot.spec)}</details></> },
             { ...column('类型 / 来源'),
               render: (_, rule) => <>{ruleKinds[rule.type]} / {rule.source.toUpperCase()}</> },
             { ...column('最新版本'), render: (_, rule) => 'v' + rule.snapshot.version },
-            { ...column('状态'), render: (_, rule) => <span className="state" data-tone={rule.enabled ? 'success' : undefined}>
+            { ...column('默认设置'), render: (_, rule) => <span className="state" data-tone={rule.enabled ? 'success' : undefined}>
               {deleted ? '已删除' : rule.enabled ? '已启用' : '已停用'}</span> },
           ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={params.size ? '没有符合筛选条件的规则。' : '暂无已发布规则。'} />)}
     </section>
