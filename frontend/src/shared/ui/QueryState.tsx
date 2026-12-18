@@ -2,7 +2,7 @@ import { Alert, Button, Spin } from 'antd'
 import { Icon } from './Icon'
 
 export function QueryState({ loading, error, retry, data }: { loading: boolean; data?: unknown; error?: string; retry: () => void }) {
-  if (loading && data === undefined) return <p className="loading" role="status"><Spin size="small" />正在加载…</p>
+  if (loading && data === undefined) return <div className="loading" role="status"><Spin size="small" />正在加载…</div>
   if (error) return <Alert className="query-error" type="error" showIcon title={error}
     action={<Button onClick={retry} icon={<Icon name="refresh" size={16} />}>重新加载</Button>} />
   return null
