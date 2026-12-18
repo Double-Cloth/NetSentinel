@@ -23,6 +23,17 @@ it('管理员可在列表直接增删，审计员只能查看主机', () => {
   expect(reader).toContain('href="/sources/S1"')
 })
 
+it.each([undefined, 'g1'])('仅在尚无采集断点时提示历史告警风险，代次为 %s', generation => {
+  vi.spyOn(business, 'useAPI').mockImplementation(path => ({
+    data: path === '/log-sources/S1' ? { ...source, health: 'disabled', generation }
+      : path === '/log-sources/options' ? undefined : { ...page, items: [] },
+    loading: false, error: undefined, reload: vi.fn(),
+  }))
+  const html = renderToStaticMarkup(<SourceDetail {...props} id="S1" />)
+  expect(html.includes('历史记录也可能触发告警')).toBe(!generation)
+  expect(html.includes('aria-describedby="source-first-read"')).toBe(!generation)
+})
+
 it('已删除主机的历史链接不再提供管理操作', () => {
   vi.spyOn(business, 'useAPI').mockImplementation(path => ({
     data: path === '/log-sources/S1' ? { ...source, health: 'deleted' } : { ...page, items: [] },
