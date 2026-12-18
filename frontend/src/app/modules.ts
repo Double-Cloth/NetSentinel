@@ -2,6 +2,7 @@ import { settingsPath } from '../features/notifications/delivery'
 
 export const modules = [
   { path: '/', label: '工作台', icon: 'home' },
+  { path: '/sources', label: '日志源主机', icon: 'server' },
   { path: '/datasets', label: '数据集', icon: 'database' },
   { path: '/rules', label: '规则库', icon: 'layers' },
   { path: '/tasks', label: '分析任务', icon: 'task' },
@@ -12,7 +13,6 @@ export const modules = [
 
 export const settingsLinks = [
   { path: '/settings', label: '账号与权限', icon: 'users', short: '账号权限' },
-  { path: '/settings/sources', label: '日志源与采集设置', icon: 'database', short: '日志源' },
   { path: settingsPath, label: '飞书通知与投递记录', icon: 'bell', short: '飞书通知' },
 ] as const
 
@@ -20,7 +20,7 @@ const details = [
   ['dataset', /^\/datasets\/([\w-]+)$/, '/datasets', '数据集详情'],
   ['task', /^\/tasks\/([\w-]+)$/, '/tasks', '任务详情'],
   ['alert', /^\/alerts\/([\w-]+)$/, '/alerts', '告警详情'],
-  ['source', /^\/settings\/sources\/([\w-]+)$/, '/settings/sources', '日志源详情'],
+  ['source', /^\/sources\/([\w-]+)$/, '/sources', '日志源详情'],
   ['new', /^\/rules\/new$/, '/rules', '新建规则'],
   ['edit', /^\/rules\/([\w-]+)\/edit$/, '/rules', '编辑规则'],
   ['version', /^\/rules\/([\w-]+)\/versions\/([1-9]\d*)$/, '/rules', '规则版本'],
@@ -35,7 +35,7 @@ const filters: Record<string, string> = {
   '/datasets': 'limit offset source log_source_id',
   '/audit': 'limit offset actor_id action object_type object_id from_us to_us',
   '/settings': 'offset',
-  '/settings/sources': 'offset',
+  '/sources': 'offset',
   [settingsPath]: 'limit offset status alert_id',
   dataset: 'limit offset view line source src_ip username classification from_us to_us',
   source: 'offset attempt',
@@ -62,7 +62,7 @@ function validSearch(kind: string, search: string) {
 
 export function matchRoute(url: string) {
   const separator = url.indexOf('?')
-  const path = separator < 0 ? url : url.slice(0, separator)
+  const path = (separator < 0 ? url : url.slice(0, separator)).replace(/^\/settings\/sources(?=\/|$)/, '/sources')
   const search = separator < 0 ? '' : url.slice(separator + 1)
   const detail = details.find(([, pattern]) => pattern.test(path))
   const match = detail?.[1].exec(path)
@@ -77,7 +77,7 @@ export function matchRoute(url: string) {
 
 const labels: Record<string, string> = {
   '/alerts': '告警列表', '/datasets': '数据集列表', '/rules': '规则库', '/tasks': '任务列表',
-  '/settings/sources': '日志源列表', [settingsPath]: '投递记录', '/': '工作台',
+  '/sources': '日志源列表', [settingsPath]: '投递记录', '/': '工作台',
 }
 
 export function detailReturn(parent: string, from: unknown, search: string) {

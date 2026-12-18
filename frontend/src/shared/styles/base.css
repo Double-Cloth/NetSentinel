@@ -231,7 +231,7 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .business-form.split > :not(.field), .business-form.split > .full { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
-  .settings-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .settings-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
   .settings-nav a { font-size: 13px; text-align: center; justify-content: center; }
   .settings-nav svg, .settings-nav .wide-label { display: none; }
   .settings-nav .short-label { display: inline; }

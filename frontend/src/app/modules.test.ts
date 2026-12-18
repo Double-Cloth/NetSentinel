@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { detailReturn, matchRoute } from './modules'
+import { detailReturn, matchRoute, settingsLinks } from './modules'
 
 it('列表上下文只在所属模块内沿用', () => {
   expect(detailReturn('/tasks', '/tasks?status=failed&offset=25', '').href).toBe('/tasks?status=failed&offset=25')
@@ -24,7 +24,6 @@ it.each(['//example.org', '/alerts?a=1', '/alerts?offset=-1', '/alerts?limit=200
 it('详情、设置别名、保留字和非法路径使用同一套页面匹配', () => {
   expect(matchRoute('/rules/sandbox/edit')).toMatchObject({ kind: 'edit', id: 'sandbox', title: '编辑规则' })
   expect(matchRoute('/settings/users').title).toBe('账号与权限')
-  expect(matchRoute('/settings/sources/S1?attempt=A1').page?.path).toBe('/settings')
   expect(matchRoute('/tasks/%2F').page).toBeUndefined()
   expect(matchRoute('/datasets/D1?view=lines&line=1').valid).toBe(true)
   expect(matchRoute('/datasets/D1?line=1&line=2').valid).toBe(false)
@@ -36,4 +35,15 @@ it('无效视图不能改变当前数据范围', () => {
   expect(matchRoute('/alerts?view=full').valid).toBe(false)
   expect(matchRoute('/rules?draft_offset=25&source=ssh').valid).toBe(true)
   expect(matchRoute('/rules?draft_offset=1000001').valid).toBe(false)
+})
+
+it('日志源主机独立于系统设置，旧链接仍保留分页及执行记录', () => {
+  expect(settingsLinks.map(item => item.path)).toEqual(['/settings', '/settings/notifications'])
+  for (const path of ['/sources', '/settings/sources']) {
+    const list = path + '?offset=25'
+    expect(matchRoute(list)).toMatchObject({ kind: '/sources', page: { path: '/sources' }, tab: undefined, valid: true })
+    expect(matchRoute(path + '/S1?attempt=A1')).toMatchObject({ id: 'S1', kind: 'source', page: { path: '/sources' }, valid: true })
+    expect(detailReturn('/sources', list, '')).toEqual({ href: list, label: '日志源列表' })
+    expect(matchRoute(path + '?offset=1&offset=2').valid).toBe(false)
+  }
 })

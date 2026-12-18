@@ -158,7 +158,7 @@ type Option struct {
 }
 
 func (s *Service) Options(ctx context.Context) ([]Option, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT source_ref FROM log_sources WHERE source_ref NOT LIKE 'pending:%'")
+	rows, err := s.db.QueryContext(ctx, "SELECT source_ref FROM log_sources WHERE instr(source_ref, ':')=0")
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +206,8 @@ func scanSource(row scanner, now int64) (Source, error) {
 		s.LastSuccessAge = &age
 	}
 	switch {
+	case strings.HasPrefix(s.ref, deletedPrefix):
+		s.Health = "deleted"
 	case strings.HasPrefix(s.ref, pendingPrefix):
 		s.Health = "pending"
 	case !s.Enabled:
@@ -241,7 +243,7 @@ func (s *Service) List(ctx context.Context, limit, offset int, attentionFirst bo
 			WHEN last_success_at IS NULL THEN 2 ELSE 3 END, name,id`
 		args = append(args, now)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+sourceColumns+` FROM log_sources ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit+1, offset)...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE source_ref NOT GLOB '`+deletedPrefix+`*' ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit+1, offset)...)
 	if err != nil {
 		return page, err
 	}
@@ -256,8 +258,11 @@ func (s *Service) List(ctx context.Context, limit, offset int, attentionFirst bo
 	return page, rows.Err()
 }
 
-// 冒号不属于部署授权 ID 的字符集，待授权占位值无法命中真实目标。
-const pendingPrefix = "pending:"
+// 冒号不属于部署授权 ID 的字符集。占位值保留来源 ID，且不占用真实授权。
+const (
+	pendingPrefix = "pending:"
+	deletedPrefix = "deleted:"
+)
 
 func (s *Service) Create(ctx context.Context, ref string, input Input, actor, requestID, key string) (Source, error) {
 	identity := struct {
@@ -324,6 +329,9 @@ func (s *Service) Update(ctx context.Context, id, ref string, input Input, versi
 	if err != nil {
 		return Source{}, err
 	}
+	if current.Health == "deleted" {
+		return Source{}, ErrNotFound
+	}
 	if current.Version != version {
 		return Source{}, ErrVersion
 	}
@@ -366,6 +374,43 @@ func (s *Service) Update(ctx context.Context, id, ref string, input Input, versi
 	return updated, nil
 }
 
+// Delete 保留历史批次和尝试的外键。活动尝试结束前不释放绑定，避免重复拉取。
+func (s *Service) Delete(ctx context.Context, id string, version int64, actor, requestID string) error {
+	if version < 1 {
+		return &InputError{"/row_version"}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := requireAdmin(ctx, tx, actor); err != nil {
+		return err
+	}
+	current, err := scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), s.now().UnixMicro())
+	if err != nil || current.Health == "deleted" {
+		return err
+	}
+	if current.Version != version {
+		return ErrVersion
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE log_sources SET enabled=0,next_at=NULL,source_ref=?,row_version=row_version+1
+		WHERE id=? AND NOT EXISTS (SELECT 1 FROM collection_attempts WHERE source_id=? AND status IN ('queued','running'))`,
+		deletedPrefix+id, id, id)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrBusy
+	}
+	if err := audit(ctx, tx, actor, requestID, "source.delete", id, "success", map[string]any{"row_version": version + 1, "was_enabled": current.Enabled}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 type Accepted struct {
 	ID string `json:"attempt_id"`
 }
@@ -379,6 +424,9 @@ func (s *Service) Submit(ctx context.Context, id, kind string, version int64, ac
 		source, err := scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
 		if err != nil {
 			return Accepted{}, err
+		}
+		if source.Health == "deleted" {
+			return Accepted{}, ErrNotFound
 		}
 		if source.Version != version {
 			return Accepted{}, ErrVersion

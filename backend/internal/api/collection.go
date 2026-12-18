@@ -22,7 +22,7 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 	case len(parts) == 1 && parts[0] == "options":
 		path, expected = "options", "GET"
 	case len(parts) == 1 && parts[0] != "":
-		path, expected = "source", "GET, PATCH"
+		path, expected = "source", "GET, PATCH, DELETE"
 	case len(parts) == 2 && parts[0] != "" && (parts[1] == "test" || parts[1] == "retry"):
 		path, expected = parts[1], "POST"
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "attempts":
@@ -30,7 +30,7 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "attempts" && parts[2] != "":
 		path, expected = "attempt", "GET"
 	}
-	write := r.Method == post || r.Method == patch
+	write := r.Method == post || r.Method == patch || r.Method == http.MethodDelete
 	session, status := businessSession(r, deps, result, write || path == "options", write)
 	if status != 0 {
 		return status
@@ -81,6 +81,15 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 		}
 		if err = readJSON(w, r, &input); err == nil {
 			result.Data, err = svc.Update(ctx, parts[0], input.Ref, input.Input, input.Version, session.User.ID, result.RequestID)
+		}
+	case path == "source" && r.Method == http.MethodDelete:
+		var input struct {
+			Version int64 `json:"row_version"`
+		}
+		if err = readJSON(w, r, &input); err == nil {
+			if err = svc.Delete(ctx, parts[0], input.Version, session.User.ID, result.RequestID); err == nil {
+				result.Data = map[string]bool{"deleted": true}
+			}
 		}
 	case path == "test" || path == "retry":
 		var input struct {
