@@ -1,3 +1,5 @@
+import { column } from '../../shared/ui/column'
+import { Alert, Button, Checkbox, Empty, Input, Select, Table } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
@@ -92,16 +94,22 @@ export function RecentSources({ session, onNavigate }: Pick<DatasetNavigation, '
 function SourcesTable({ data, error, loading, reload, onNavigate }: ReturnType<typeof useAPI<Page<Source>>> & Pick<DatasetNavigation, 'onNavigate'>) {
   return <>
     <QueryState loading={loading && !data} error={error} retry={reload} />
-    {data && (data.items.length === 0 ? <p>暂无已配置的日志源。</p> : <div className="table-scroll" role="region" aria-label="日志源状态表" tabIndex={0}>
-      <table className="data-table responsive-table"><thead><tr><th scope="col">日志源</th><th scope="col">状态</th><th scope="col">最近成功</th><th scope="col">下次采集</th></tr></thead>
-        <tbody>{data.items.map(source => {
-          const url = sourcePath + '/' + source.id
-          return <tr key={source.id}><th scope="row" data-label="日志源"><a href={url} onClick={event => onNavigate(event, url)}>{source.name}</a></th>
-            <td data-label="状态"><SourceHealth health={source.health} />
-              {source.enabled && source.last_error && <><br />{source.last_error.message}</>}</td>
-            <td data-label="最近成功">{utcTime(source.last_success_at_us)}</td><td data-label="下次采集">{utcTime(source.next_collection_at_us)}</td></tr>
-        })}</tbody>
-      </table>
+    {data && (data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已配置的日志源。" /> : <div className="table-scroll" role="region" aria-label="日志源状态表" tabIndex={0}>
+      <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={data.items}
+        columns={[
+          { ...column('日志源'), rowScope: 'row',
+            render: (_, source) => {
+              const url = sourcePath + '/' + source.id
+              return <a href={url} onClick={event => onNavigate(event, url)}>{source.name}</a>
+            } },
+          { ...column('状态'),
+            render: (_, source) => <><SourceHealth health={source.health} />
+            {source.enabled && source.last_error && <><br />{source.last_error.message}</>}</> },
+          { ...column('最近成功'),
+            render: (_, source) => utcTime(source.last_success_at_us) },
+          { ...column('下次采集'),
+            render: (_, source) => utcTime(source.next_collection_at_us) },
+        ]} />
     </div>)}
   </>
 }
@@ -115,11 +123,11 @@ export function SourcesPanel({ session, onNavigate, go }: DatasetNavigation & { 
     <section className="panel" aria-labelledby="sources-heading">
       <div className="section-heading"><h2 id="sources-heading">日志源主机</h2>
         <div className="actions">
-          {session.permissions.includes('sources.manage') && <button type="button" aria-expanded={adding} onClick={() => {
+          {session.permissions.includes('sources.manage') && <Button type={adding ? 'default' : 'primary'} aria-expanded={adding} onClick={() => {
             setAdding(!adding)
             if (!adding) window.requestAnimationFrame(() => document.getElementById('source-name')?.focus())
-          }}>{adding ? '取消添加' : '添加主机'}</button>}
-          <button type="button" onClick={query.reload}>刷新状态</button>
+          }}>{adding ? '取消添加' : '添加主机'}</Button>}
+          <Button onClick={query.reload}>刷新状态</Button>
         </div></div>
       {adding && session.permissions.includes('sources.manage') && <>
         <h3 id="create-source-heading">添加主机</h3>
@@ -168,15 +176,15 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
   return <>
     <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
     {query.data && <section className="panel" aria-labelledby="source-heading">
-      <div className="section-heading"><h2 id="source-heading">{query.data.name}</h2><button type="button" onClick={() => { query.reload(); attempts.reload() }}>刷新状态</button></div>
+      <div className="section-heading"><h2 id="source-heading">{query.data.name}</h2><Button onClick={() => { query.reload(); attempts.reload() }}>刷新状态</Button></div>
       <p>{formats[query.data.format]} · {healthLabels[query.data.health]} · 每 {query.data.interval_seconds} 秒</p>
       <p>最近成功 {utcTime(query.data.last_success_at_us)}<br />下次采集 {utcTime(query.data.next_collection_at_us)}</p>
       {query.data.last_error && <p className="error-message">{query.data.last_error.message} <code>{query.data.last_error.code}</code></p>}
       <p>已提交断点 {query.data.next_offset} 字节 · 下次读取第 {query.data.next_line} 行{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
       <p><a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次</a></p>
       {managed ? <div className="actions">
-        <button type="button" disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</button>
-        <button type="button" disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</button>
+        <Button disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</Button>
+        <Button disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</Button>
       </div> : <p className="muted">当前为只读访问。</p>}
       <p ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
     </section>}
@@ -185,15 +193,19 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
       <h2 id="attempts-heading">采集与测试记录</h2>
       <QueryState loading={attempts.loading && !attempts.data} error={attempts.error} retry={attempts.reload} />
       {attempts.data && <>
-        {attempts.data.items.length ? <div className="table-scroll" role="region" aria-label="采集与测试记录表" tabIndex={0}><table className="data-table responsive-table">
-          <thead><tr><th scope="col">类型 / 创建时间</th><th scope="col">结果</th><th scope="col">详情</th></tr></thead><tbody>
-            {attempts.data.items.map(item => {
-              const target = url + '?attempt=' + item.id
-              return <tr key={item.id}><th scope="row" data-label="类型 / 创建时间">{attemptKinds[item.kind]}<br />{formatTime(item.created_at_us)}</th>
-                <td data-label="结果">{attemptLabels[item.status]}{item.error && <><br />{item.error.message}</>}</td>
-                <td data-label="详情"><a href={target} onClick={event => onNavigate(event, target)}>查看记录</a></td></tr>
-            })}
-          </tbody></table></div> : <p>暂无采集或测试记录。</p>}
+        {attempts.data.items.length ? <div className="table-scroll" role="region" aria-label="采集与测试记录表" tabIndex={0}>
+          <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={attempts.data.items}
+            columns={[
+              { ...column('类型 / 创建时间'), rowScope: 'row',
+                render: (_, item) => <>{attemptKinds[item.kind]}<br />{formatTime(item.created_at_us)}</> },
+              { ...column('结果'),
+                render: (_, item) => <>{attemptLabels[item.status]}{item.error && <><br />{item.error.message}</>}</> },
+              { ...column('详情'),
+                render: (_, item) => {
+                  const target = url + '?attempt=' + item.id
+                  return <a href={target} onClick={event => onNavigate(event, target)}>查看记录</a>
+                } },
+            ]} /></div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无采集或测试记录。" />}
         <Pagination offset={offset} count={attempts.data.items.length} hasMore={attempts.data.has_more} onPage={setOffset} />
       </>}
     </section>
@@ -273,39 +285,37 @@ function SourceForm({ session, source, onSaved, stale }: { session: Session; sta
 
   return <form inert={pending} aria-busy={pending} className="business-form split" method="post" action="/api/v1/log-sources" aria-labelledby={title} onSubmit={submit} onInput={() => { setInvalid(''); setNotice('') }}>
     <div className="field"><label htmlFor="source-name">来源主机名（必填）</label>
-      <input id="source-name" name="name" required maxLength={128} defaultValue={source?.name} spellCheck={false} {...field('/name')} />
+      <Input id="source-name" name="name" required maxLength={128} defaultValue={source?.name} spellCheck={false} {...field('/name')} />
       <small>SSH 须与日志中的主机名一致，Nginx 使用稳定的来源标识。</small></div>
-    <div className="field"><label htmlFor="source-format">解析格式（必填）</label><select id="source-format" name="format" value={format} required onChange={event => setFormat(event.target.value)} {...field('/format')}>
-      {Object.entries(formats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+    <div className="field"><label htmlFor="source-format">解析格式（必填）</label><Select id="source-format" value={format} onChange={value => { setFormat(value); setInvalid(''); setNotice('') }} {...field('/format')}
+          options={Object.entries(formats).map(([value, label]) => ({ value, label }))} /></div>
     {format === 'ssh_rfc3164' && <>
-      <div className="field"><label htmlFor="source-year">日志年份（必填）</label><input id="source-year" name="year" type="number" min={1} max={9999} defaultValue={source?.year} required {...field('/year')} /></div>
-      <div className="field"><label htmlFor="source-timezone">日志时区（必填）</label><input id="source-timezone" name="timezone" defaultValue={source?.timezone} required {...field('/timezone')} /><small>例如 Asia/Shanghai。</small></div>
+      <div className="field"><label htmlFor="source-year">日志年份（必填）</label><Input id="source-year" name="year" type="number" min={1} max={9999} defaultValue={source?.year} required {...field('/year')} /></div>
+      <div className="field"><label htmlFor="source-timezone">日志时区（必填）</label><Input id="source-timezone" name="timezone" defaultValue={source?.timezone} required {...field('/timezone')} /><small>例如 Asia/Shanghai。</small></div>
     </>}
     <div className="field"><label htmlFor="source-interval">间隔秒数（30–3600，必填）</label>
-      <input id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /></div>
+      <Input id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /></div>
     {canBind && <div className="field">
       <label htmlFor="source-ref">部署授权条目</label>
-      <select id="source-ref" name="source_ref" value={selectedRef} disabled={!options.data?.length}
-        onChange={event => setRef(event.target.value)} {...field('/source_ref')}>
-        <option value="">暂不绑定</option>
-        {options.data?.map(option => <option key={option.source_ref} value={option.source_ref}>{option.label}</option>)}
-      </select>
+      <Select id="source-ref" value={selectedRef} disabled={!options.data?.length}
+        onChange={value => { setRef(value); setInvalid(''); setNotice('') }} {...field('/source_ref')}
+          options={[{ value: '', label: '暂不绑定' }, ...(options.data ?? []).map(option => ({ value: option.source_ref, label: option.label }))]} />
       <QueryState {...options} retry={options.reload} />
       {options.data?.length === 0 && <small>暂无可用条目。请联系部署者更新 sources.json 并重启 API 服务。</small>}
       <small>{selectedRef ? '保存后无法更换绑定，请核对目标主机。' : '可先保存主机，之后在详情页绑定授权条目，再测试连接或启用采集。'}</small>
-      <button type="button" disabled={options.loading} onClick={options.reload}>刷新授权条目</button>
+      <Button disabled={options.loading} onClick={options.reload}>刷新授权条目</Button>
     </div>}
-    <div className="choice"><input key={selectedRef} disabled={canBind && !selectedRef} id="source-enabled" name="enabled" type="checkbox" defaultChecked={source?.enabled ?? false} /><label htmlFor="source-enabled">启用定时采集</label></div>
-    <button type="submit" disabled={pending || stale || conflict}>{pending ? '正在保存…' : source ? '保存日志源' : '保存主机'}</button>
+    <Checkbox key={selectedRef} disabled={canBind && !selectedRef} id="source-enabled" name="enabled" defaultChecked={source?.enabled ?? false}>启用定时采集</Checkbox>
+    <Button htmlType="submit" type="primary" disabled={pending || stale || conflict}>{pending ? '正在保存…' : source ? '保存日志源' : '保存主机'}</Button>
     <p id={title + '-error'} ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
-    {conflict && source && <button type="button" disabled={pending} onClick={async () => {
+    {conflict && source && <Button disabled={pending} onClick={async () => {
       setPending(true)
       try {
         const current = await requestAPI<Source>('/log-sources/' + source.id)
         setVersion(current.row_version); setConflict(false); setError(''); setNotice('已读取最新版本，原输入已保留。核对后可再次保存。')
       } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
-    }}>读取最新版本并保留输入</button>}
+    }}>读取最新版本并保留输入</Button>}
     {stale && <p className="muted">请先重新加载日志源，核对状态后再保存。</p>}
-    {notice && <p role="status">{notice}</p>}
+    {notice && <Alert showIcon type="info" title={notice} />}
   </form>
 }

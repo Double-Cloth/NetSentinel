@@ -2,9 +2,37 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
-  plugins: [react()],
-  // Nginx 只允许同源字体，小于 4 KiB 的中文分片也须保留为独立文件。
-  build: { assetsInlineLimit: 0 },
+  plugins: [
+    react(),
+    {
+      // 滚动条测量及弹窗锁屏未读取 ConfigProvider.csp。只为这两个调用补传入口的样式随机数。
+      name: 'netsentinel-scroll-style-nonce',
+      apply: 'build',
+      transform(code, id) {
+        const file = id.replaceAll('\\', '/')
+        const key = file.endsWith('/@rc-component/util/es/getScrollBarSize.js') ? 'randomId'
+          : file.endsWith('/@rc-component/portal/es/useScrollLocker.js') ? 'id' : null
+        if (!key) return
+        const call = '`, ' + key + ');'
+        if (!code.includes(call)) this.error('请重新核对滚动样式的 CSP 兼容处理')
+        return code.replace(call, '`, ' + key + ", { csp: { nonce: document.querySelector('meta[name=style-nonce]')?.content } });")
+      },
+    },
+  ],
+  build: {
+    // Nginx 只允许同源字体，小于 4 KiB 的中文分片也须保留为独立文件。
+    assetsInlineLimit: 0,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

@@ -1,3 +1,4 @@
+import { Alert, Button, Empty, Select } from 'antd'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
@@ -55,20 +56,20 @@ export function SandboxPanel({ raw, session, onNavigate }: { raw: string; sessio
       <QueryState {...datasets} retry={datasets.reload} />
       <form className="business-form" onSubmit={submit}>
         <div className="field"><label htmlFor="sandbox-dataset">试跑数据集（必选）</label>
-          <select id="sandbox-dataset" required disabled={busy} value={selected?.id ?? ''} onChange={event => {
-            setSelected(datasets.data?.items.find(item => item.id === event.target.value)); setError('')
-          }}>
-            <option value="">请选择来源匹配的就绪数据集</option>
-            {selected && !datasets.data?.items.some(item => item.id === selected.id) && <option value={selected.id}>{selected.source_host} · {selected.id}</option>}
-            {datasets.data?.items.map(item => <option key={item.id} value={item.id} disabled={item.status !== 'ready' || item.valid_lines < 1 || item.valid_lines > 10000}>
-              {item.source_host} · {item.valid_lines} 条事件 · {item.id}{item.status !== 'ready' ? '（未就绪）' : item.valid_lines > 10000 ? '（超过试跑上限）' : ''}
-            </option>)}
-          </select>
+          <Select id="sandbox-dataset" disabled={busy} value={selected?.id} onChange={value => {
+            setSelected(datasets.data?.items.find(item => item.id === value)); setError('')
+          }} placeholder="请选择来源匹配的就绪数据集"
+          options={[
+              ...(selected && !datasets.data?.items.some(item => item.id === selected.id) ? [{ value: selected.id, label: selected.source_host + ' · ' + selected.id }] : []),
+              ...(datasets.data?.items ?? []).map(item => ({ value: item.id,
+                disabled: item.status !== 'ready' || item.valid_lines < 1 || item.valid_lines > 10000,
+                label: <>{item.source_host} · {item.valid_lines} 条事件 · {item.id}{item.status !== 'ready' ? '（未就绪）' : item.valid_lines > 10000 ? '（超过试跑上限）' : ''}</> })),
+            ]} />
         </div>
-        {datasets.data && !datasets.data.items.length && <p>暂无该来源的数据集，请先补录或等待采集。</p>}
+        {datasets.data && !datasets.data.items.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无该来源的数据集，请先补录或等待采集。</>} />}
         {selected && selected.format.split('_')[0] !== source && <p role="alert">规则来源已变化，请重新选择匹配的数据集。</p>}
-        <button type="submit" disabled={busy || !selected || selected.format.split('_')[0] !== source}>{busy ? '正在试跑…' : '运行候选规则'}</button>
-        {error && <p className="error-message" role="alert">{error}</p>}
+        <Button htmlType="submit" type="primary" disabled={busy || !selected || selected.format.split('_')[0] !== source}>{busy ? '正在试跑…' : '运行候选规则'}</Button>
+        {error && <Alert showIcon type="error" title={error} />}
       </form>
       {datasets.data && <Pagination offset={offset} pageSize={datasets.data.limit} count={datasets.data.items.length} hasMore={datasets.data.has_more} onPage={setOffset} />}
     </>}

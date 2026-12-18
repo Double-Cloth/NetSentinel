@@ -1,3 +1,4 @@
+import { Button, Input, Table } from 'antd'
 import { useState } from 'react'
 import { formatTime, useAPI, type Page } from '../../shared/api/business'
 import { Pagination, QueryState } from '../../shared/ui/QueryState'
@@ -34,15 +35,21 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
         const value = String(new FormData(event.currentTarget).get('compare'))
         go(path + '/' + version + '?compare=' + encodeURIComponent(value))
       }}><div className="field"><label htmlFor="compare-version">与哪个版本比较</label>
-        <input id="compare-version" name="compare" type="number" min="1" step="1" required defaultValue={compare} /></div>
-        <button type="submit">比较版本</button>
+        <Input id="compare-version" name="compare" type="number" min="1" step="1" required defaultValue={compare} /></div>
+        <Button htmlType="submit" type="primary">比较版本</Button>
       </form>
       {!compare ? <p>输入版本号，可与 v{version} 比较。</p> : compare === version ? <p role="status">选择了相同版本，配置一致。</p> :
         <><QueryState {...previous} retry={previous.reload} />
           {changes && (changes.length ? <div className="table-scroll" role="region" aria-labelledby="compare-heading" tabIndex={0}>
-            <table className="data-table"><thead><tr><th scope="col">变更字段</th><th scope="col">v{compare}</th><th scope="col">v{version}</th></tr></thead>
-              <tbody>{changes.map(change => <tr key={change.label}><th scope="row">{change.label}</th>
-                <td><pre>{change.before}</pre></td><td><pre>{change.after}</pre></td></tr>)}</tbody></table>
+            <Table className="data-table" pagination={false} rowKey="label" dataSource={changes}
+              columns={[
+                { title: '变更字段', key: '变更字段', rowScope: 'row',
+                  render: (_, change) => change.label },
+                { title: <>v{compare}</>, key: 'before',
+                  render: (_, change) => <pre>{change.before}</pre> },
+                { title: <>v{version}</>, key: 'after',
+                  render: (_, change) => <pre>{change.after}</pre> },
+              ]} />
           </div> : <p role="status">两个版本的配置一致。</p>)}
         </>}
     </section>

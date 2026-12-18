@@ -1,5 +1,7 @@
+import { Alert, Avatar, Button, Menu } from 'antd'
+import { useMedia } from './DesignProvider'
 import { SandboxDetail } from '../features/analysis/SandboxPanel'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { lazy, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
 import { Brand, Icon } from '../shared/ui/Icon'
 import { detailReturn, modules, settingsLinks } from './modules'
@@ -9,13 +11,17 @@ import { Overview } from '../features/overview/Overview'
 import { UsersPanel, roleNames } from '../features/users/UsersPanel'
 import { AuditPanel } from '../features/audit/AuditPanel'
 import type { Session } from '../shared/api/session'
-import { DatasetsPanel } from '../features/datasets/DatasetsPanel'
 import { DatasetDetail } from '../features/datasets/DatasetDetail'
 import { RuleEditor } from '../features/analysis/RuleEditor'
 import { RuleHistory } from '../features/analysis/RuleHistory'
 import { RulesPanel } from '../features/analysis/RulesPanel'
 import { TasksPanel, TaskDetail } from '../features/analysis/TasksPanel'
 import { AlertsPanel, AlertDetail } from '../features/analysis/AlertsPanel'
+
+const DatasetsPanel = lazy(() => import('../features/datasets/DatasetsPanel')
+  .then(module => ({ default: module.DatasetsPanel }))
+  .catch(() => ({ default: () => <Alert showIcon type="error" title="数据集页面加载失败"
+    action={<Button onClick={() => window.location.reload()}>重新加载</Button>} /> })))
 
 interface AppProps {
   session: Session
@@ -30,6 +36,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
   const path = separator === -1 ? url : url.slice(0, separator)
   const search = separator === -1 ? '' : url.slice(separator + 1)
   const [menuOpen, setMenuOpen] = useState(false)
+  const compact = useMedia('(max-width: 1160px)')
   const menuButton = useRef<HTMLButtonElement>(null)
   const datasetID = /^\/datasets\/([^/]+)$/.exec(path)?.[1]
   const taskID = /^\/tasks\/([^/]+)$/.exec(path)?.[1]
@@ -63,7 +70,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
 
   useEffect(() => { document.title = `NetSentinel · ${title}` }, [title])
 
-  function navigate(event: MouseEvent<HTMLAnchorElement>, target: string) {
+  function navigate(event: MouseEvent<HTMLElement>, target: string) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     go(target, true)
@@ -122,45 +129,47 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
       }
     }}>
       <a className="skip-link" href="#main" onClick={() => setMenuOpen(false)}>跳到主要内容</a>
-      <header className="sidebar">
+      <header className="masthead"><div className="topbar">
         <div className="brand-row">
           <a href="/" onClick={event => navigate(event, '/')}><Brand /></a>
-          <button className="menu-toggle" ref={menuButton} type="button" aria-expanded={menuOpen}
+          <Button ghost className="menu-toggle" ref={menuButton} aria-expanded={menuOpen}
             aria-controls="navigation" onClick={() => setMenuOpen(value => !value)}>
             <Icon name={menuOpen ? 'close' : 'menu'} />菜单
-          </button>
+          </Button>
         </div>
         <div id="navigation" className={menuOpen ? 'is-open' : undefined}>
           <nav aria-label="主要导航">
-            {modules.map(item => <a key={item.path} href={item.path} aria-current={page === item ? 'page' : undefined}
-              onClick={event => navigate(event, item.path)}>
-              <Icon name={item.icon} size={21} />{item.label}
-            </a>)}
+            <Menu mode={compact ? 'inline' : 'horizontal'} theme="dark" selectedKeys={page ? [page.path] : []}
+              items={modules.map(item => ({
+                key: item.path,
+                label: <a className="nav-link" href={item.path} aria-current={page === item ? 'page' : undefined}
+                  onClick={event => navigate(event, item.path)}><Icon name={item.icon} size={18} />{item.label}</a>,
+              }))} />
           </nav>
           <div className="account-controls">
-            <span className="avatar" aria-hidden="true">{session.user.username[0].toUpperCase()}</span>
+            <Avatar className="avatar">{session.user.username[0].toUpperCase()}</Avatar>
             <div><strong>{session.user.username}</strong><span>{roleNames[session.user.role]}</span></div>
-            <button type="button" disabled={logoutPending} onClick={onLogout} title="退出登录"
-              aria-label={logoutPending ? '正在退出…' : '退出登录'}><Icon name="logout" size={21} /></button>
+            <Button ghost loading={logoutPending} onClick={onLogout} title="退出登录"
+              aria-label={logoutPending ? '正在退出…' : '退出登录'}><Icon name="logout" />退出</Button>
           </div>
         </div>
-      </header>
+      </div></header>
       <main id="main" tabIndex={-1}>
         <div key={modulePath} className="content">
-          {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
+          {logoutError && <Alert type="error" showIcon title={logoutError} />}
           {back && <a className="back-link" href={back.href} onClick={event => navigate(event, back.href)}>
             <Icon name="arrow" size={16} />返回{back.label}
           </a>}
           {path !== '/' && <div className="page-heading">
             <h1 id="page-heading" tabIndex={-1}>{title}</h1>
-            {shortcut && <button type="button" className="primary" onClick={() => {
+            {shortcut && <Button type="primary" onClick={() => {
               const heading = document.getElementById(shortcut[0])
               heading?.focus({ preventScroll: true })
               heading?.scrollIntoView({ block: 'start' })
-            }}><Icon name="plus" />{shortcut[1]}</button>}
-            {path === '/rules' && can('rules.validate') && <a className="primary" href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
+            }}><Icon name="plus" />{shortcut[1]}</Button>}
+            {path === '/rules' && can('rules.validate') && <Button type="primary" href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
               <Icon name="plus" />{can('rules.draft') ? '新建草稿' : '校验并试跑'}
-            </a>}
+            </Button>}
           </div>}
           {page?.path === '/settings' && <nav className="view-links settings-nav" aria-label="设置分类">
             {settingsLinks.map(item => <a key={item.path} href={item.path} aria-label={item.label}

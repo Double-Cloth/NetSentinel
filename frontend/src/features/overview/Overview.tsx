@@ -1,3 +1,4 @@
+import { Button } from 'antd'
 import { TimeRange } from '../../shared/ui/FilterPanel'
 import { useRef, useState } from 'react'
 import { datetimeValue, filterParams, formatTime, useAPI } from '../../shared/api/business'
@@ -48,16 +49,16 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
 
   return <div className="overview">
     <div className="overview-header">
-      <h1 id="page-heading" tabIndex={-1}>工作台</h1>
+      <div><h1 id="page-heading" tabIndex={-1}>工作台</h1><span className="muted">安全监测与分析</span></div>
       {session.user.role === 'auditor' && <span className="muted">只读访问</span>}
       <div className="actions">
-        <button ref={toggle} type="button" aria-expanded={expanded} aria-controls="metrics-range"
+        <Button ref={toggle} aria-expanded={expanded} aria-controls="metrics-range"
           onClick={() => setExpanded(value => !value)}>
           <Icon name="calendar" />{from || to ? '自定义时间' : '全部时间'}<Icon name="down" size={16} />
-        </button>
-        <button type="button" className="refresh-metrics" disabled={query.loading} onClick={query.reload}>
+        </Button>
+        <Button type="primary" loading={query.loading} onClick={query.reload}>
           <Icon name="refresh" />刷新统计
-        </button>
+        </Button>
       </div>
     </div>
     <div onKeyDown={event => {
@@ -68,8 +69,8 @@ export function Overview({ session, search, go, onNavigate }: DatasetNavigation 
         applyRange(filterParams(event.currentTarget).toString())
       }}>
         <TimeRange prefix="metrics" params={params} />
-        <button type="submit">应用范围</button>
-        <button type="reset" onClick={() => applyRange('')}>全部时间</button>
+        <Button htmlType="submit" type="primary">应用范围</Button>
+        <Button htmlType="reset" onClick={() => applyRange('')}>全部时间</Button>
       </form>
       <small>按记录创建时间筛选，仅影响统计数字和分析概览。</small>
     </div>

@@ -1,10 +1,11 @@
+import { Tag } from 'antd'
 import type { ReactNode } from 'react'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
 import { formatTime } from '../../shared/api/business'
 import { severityNames, type Finding } from './types'
 
 export function Severity({ level }: { level: string }) {
-  return <span className="severity" data-level={level}>{level === 'critical' ? '严重' : severityNames[level] + '危'}</span>
+  return <Tag variant="filled" color={level === 'critical' ? '#b11a40' : level === 'high' ? 'error' : level === 'medium' ? 'orange' : 'blue'}>{level === 'critical' ? '严重' : severityNames[level] + '危'}</Tag>
 }
 
 export function FindingSummary({ finding, children }: { finding: Finding; children?: ReactNode }) {

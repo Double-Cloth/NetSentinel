@@ -1,3 +1,4 @@
+import { DesignProvider } from './app/DesignProvider'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource/geist/latin-400.css'
@@ -10,5 +11,5 @@ import './shared/styles/shell.css'
 import './shared/styles/overview.css'
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><AuthGate /></StrictMode>,
+  <StrictMode><DesignProvider><AuthGate /></DesignProvider></StrictMode>,
 )

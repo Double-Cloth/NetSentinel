@@ -1,3 +1,5 @@
+import { Alert, Button, Input, Select } from 'antd'
+import { useConfirm } from '../../shared/ui/useConfirm'
 import { SandboxPanel } from './SandboxPanel'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
@@ -57,6 +59,7 @@ export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
 const prettyJSON = (value: unknown) => JSON.stringify(value, null, 2)
 
 function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'> & { initial?: EditableDraft }) {
+  const confirm = useConfirm()
   const [saved, setSaved] = useState(initial)
   const [template, setTemplate] = useState<RuleKind>('count')
   const baseline = useMemo(() => prettyJSON(saved?.spec ?? draftTemplate(template)), [saved, template])
@@ -77,12 +80,18 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
   useEffect(() => {
     if (!dirty) return
     const guardUnload = (event: BeforeUnloadEvent) => event.preventDefault()
-    const guardLink = (event: MouseEvent) => {
+    // 确认后只重放本次点击，让原链接继续处理历史记录与焦点。
+    let approved: HTMLAnchorElement | undefined
+    const guardLink = async (event: MouseEvent) => {
       const link = event.target instanceof Element && event.target.closest('a[href]')
       if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.getAttribute('href')?.startsWith('#')) return
-      if (!window.confirm('草稿有未保存的修改，确定离开？')) {
-        event.preventDefault()
-        event.stopPropagation()
+      if (approved === link || !(link instanceof HTMLAnchorElement)) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (await confirm('草稿有未保存的修改，确定离开？') && link.isConnected) {
+        approved = link
+        link.click()
+        approved = undefined
       }
     }
     window.addEventListener('beforeunload', guardUnload)
@@ -91,7 +100,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       window.removeEventListener('beforeunload', guardUnload)
       document.removeEventListener('click', guardLink, true)
     }
-  }, [dirty])
+  }, [dirty, confirm])
 
   async function act(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -103,7 +112,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     try {
       if (action === 'publish') {
         if (!canPublish || !saved?.draft_revision || dirty || conflictID || publishedRevision) return
-        if (!window.confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？')) return
+        if (!await confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？')) return
         const result = await requestAPI<PublishedRule>('/rules/' + id + '/publish',
           jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeRuleJSON)
         setSaved({ ...saved, row_version: result.row_version }); setPublished(result)
@@ -151,36 +160,37 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     <h2 id="draft-heading">{saved ? saved.rule_id + (canSave ? ' · 编辑草稿' : ' · 候选规则') : canSave ? '新建规则草稿' : '校验规则 JSON'}</h2>
     <form className="business-form" method="post" action="/api/v1/rules/validate" onSubmit={act}>
       {!saved && <div className="field"><label htmlFor="rule-kind">起始模板</label>
-        <select id="rule-kind" disabled={pending} value={template} onChange={event => {
-          const kind = event.target.value as RuleKind
-          if (dirty && !window.confirm('使用新模板会替换当前 JSON，确定继续？')) return
+        <Select id="rule-kind" disabled={pending} value={template} onChange={async value => {
+          const kind = value as RuleKind
+          if (dirty && !await confirm('使用新模板会替换当前 JSON，确定继续？')) return
           setTemplate(kind); setRaw(prettyJSON(draftTemplate(kind))); setInvalid(false); setError(''); setMessage(''); setConflictID('')
-        }}>{Object.entries(ruleKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+        }}
+          options={Object.entries(ruleKinds).map(([value, label]) => ({ value, label }))} />
         <small>填写规则 ID 和名称，再按日志来源调整模板。</small>
       </div>}
       {saved && <p>当前草稿修订 {saved.draft_revision || '尚未保存'}。</p>}
       <div className="field">
         <div className="overview-row"><label htmlFor="rule-json">规则 JSON（必填）</label>
-          {dirty && <button type="button" disabled={pending} onClick={() => {
-            if (!window.confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？')) return
+          {dirty && <Button disabled={pending} onClick={async () => {
+            if (!await confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？')) return
             setRaw(baseline); setInvalid(false); setError(''); setMessage('')
-          }}>{saved ? '恢复原稿' : '恢复模板'}</button>}
+          }}>{saved ? '恢复原稿' : '恢复模板'}</Button>}
         </div>
-        <textarea id="rule-json" name="spec" rows={16} required disabled={pending} spellCheck={false} value={raw}
+        <Input.TextArea id="rule-json" name="spec" rows={16} required disabled={pending} spellCheck={false} value={raw}
           aria-invalid={invalid || undefined} aria-describedby={invalid ? 'draft-error' : undefined}
           onChange={event => { setRaw(event.target.value); setInvalid(false); setMessage(''); if (!conflictID) setError('') }} />
       </div>
       <div className="actions">
-        <button type="submit" className={canSave ? 'secondary' : undefined} value="validate" disabled={pending}>校验规则</button>
-        {canSave && <button type="submit" value="save" disabled={pending || !!conflictID}>保存草稿</button>}
-        {canPublish && !!saved?.draft_revision && <button type="submit" className="secondary" value="publish" disabled={pending || dirty || !!conflictID || publishedRevision}>
-          发布修订 {saved.draft_revision}</button>}
+        <Button htmlType="submit" type={canSave ? 'default' : 'primary'} value="validate" disabled={pending}>校验规则</Button>
+        {canSave && <Button htmlType="submit" type="primary" value="save" disabled={pending || !!conflictID}>保存草稿</Button>}
+        {canPublish && !!saved?.draft_revision && <Button htmlType="submit" value="publish" disabled={pending || dirty || !!conflictID || publishedRevision}>
+          发布修订 {saved.draft_revision}</Button>}
       </div>
       {canPublish && saved && dirty && <span className="muted">先保存修改，再发布对应修订。</span>}
       <p id="draft-error" ref={errorRef} tabIndex={-1} role="alert" className="error-message">{error}</p>
-      {conflictID && <button type="button" disabled={pending} onClick={() => void refreshConflict()}>读取最新修订并保留输入</button>}
+      {conflictID && <Button disabled={pending} onClick={() => void refreshConflict()}>读取最新修订并保留输入</Button>}
       {saved && dirty && <details><summary>核对服务器版本</summary><pre>{baseline}</pre></details>}
-      {message && <p role="status" className="rule-validation">{message}</p>}
+      {message && <Alert showIcon type="success" title={message} />}
       {latestURL && <a href={latestURL} onClick={event => onNavigate(event, latestURL)}>查看已发布版本 v{published.snapshot.version}</a>}
     </form>
   </section>
