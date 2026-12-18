@@ -55,11 +55,12 @@ flowchart TB
 
 ## Compose 启动
 
-Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.cmd) 和 [stop.cmd](stop.cmd)。双击默认操作常规工作台。要让工作台采集独立测试主机 `lab-ssh` 的模拟日志，请在 PowerShell 运行 `.\start.cmd all`。
+Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.cmd) 和 [stop.cmd](stop.cmd)。双击只操作工作台。首次接入独立测试主机 `lab-ssh` 时，请在 PowerShell 运行 `.\start.cmd all`。之后双击启动会保留现有 API 容器的演练接入。
 
 | 服务 | 启动 | 停止 |
 | --- | --- | --- |
-| 常规工作台 | `.\start.cmd` | `.\stop.cmd` |
+| 仅操作工作台，保留已有演练接入 | `.\start.cmd` | `.\stop.cmd` |
+| 显式切回常规工作台 | `.\start.cmd project` | `.\stop.cmd project` |
 | 仅启动或停止日志生成主机 `lab-ssh` | `.\start.cmd test` | `.\stop.cmd test` |
 | 工作台接入 `lab-ssh` | `.\start.cmd all` | `.\stop.cmd all` |
 | 授权采集工作台 | `.\start.cmd sources` | `.\stop.cmd sources` |
@@ -140,7 +141,9 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml ps -a
 docker compose -f compose.yml -f deploy/compose.lab.yml up --build -d --wait
 ```
 
-此模式沿用项目账号和数据卷，API 只读挂载模拟主机授权配置。切换到该模式会替换真实来源挂载，演练记录和告警会保存在项目中。请在适合演练的环境使用，提前检查外部通知。空库按[首次启动](#首次启动)创建管理员，登录工作台后按[模拟主机手册](deploy/lab/README.md#登记主机并确认首次采集)绑定 `lab-ssh` 并启用采集。恢复普通配置时运行 `.\start.cmd`。
+此模式沿用项目账号和数据卷，API 只读挂载模拟主机授权配置。切换到该模式会替换真实来源挂载，演练记录和告警会保存在项目中。请在适合演练的环境使用，提前检查外部通知。空库按[首次启动](#首次启动)创建管理员，登录工作台后按[模拟主机手册](deploy/lab/README.md#登记主机并确认首次采集)绑定 `lab-ssh` 并启用采集。
+
+演练期间，`.\stop.cmd` 会停止工作台并保留容器，`.\start.cmd` 会沿用 API 的演练授权卷。两者都不启停模拟主机。执行 `.\stop.cmd all` 或 `docker compose down` 移除工作台容器后，需用 `.\start.cmd all` 重新接入。若要退出演练，先停用 `lab-ssh` 定时采集，再运行 `.\start.cmd project`。真实授权采集仍需每次使用 `.\start.cmd sources`。
 
 ## 本地启动
 
