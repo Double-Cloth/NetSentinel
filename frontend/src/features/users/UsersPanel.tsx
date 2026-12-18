@@ -10,6 +10,11 @@ import { roleNames, validPassword, type Session } from '../../shared/api/session
 import { CreateButton, QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
 
 type Role = Session['user']['role']
+const roleSummary: Record<Role, string> = {
+  admin: '管理账号、采集、规则与通知，可转派告警、删除记录和清除全部日志。',
+  analyst: '可校验并试跑规则、创建复核任务、重跑快照、认领告警和处置本人负责的告警。',
+  auditor: '只读访问日志原文、规则版本、任务、告警证据、处置历史、审计与投递记录。',
+}
 interface ManagedUser { id: string; username: string; role: Role; enabled: boolean; registration_pending: boolean; row_version: number; created_at_us: number }
 interface RegistrationSettings { require_approval: boolean; row_version: number }
 
@@ -18,7 +23,7 @@ type UsersProps = Pick<Navigation, 'go'> & { session: Session; search: string }
 export function UsersPanel({ session, search, go }: UsersProps) {
   if (!session.permissions.includes('users.manage')) return <section className="panel">
     <h2>当前账号</h2><p>{session.user.username} · {roleNames[session.user.role]}（{session.user.role}）</p>
-    <p>当前角色可以查看数据集、事件、原文和审计记录。用户管理仅向管理员开放。</p>
+    <p>{roleSummary[session.user.role]}</p>
   </section>
   return <UserAdministration session={session} search={search} go={go} />
 }
@@ -184,9 +189,9 @@ function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty,
     {user && <p>{user.registration_pending ? `这是访客申请的${roleNames[user.role]}账号。核对申请后勾选允许登录并保存；待审核期间不可调整角色。` : '并发修改冲突时保留当前输入。可先刷新用户列表核对最新状态，再点击对应“编辑”载入最新版本。提交前请核对角色和启用状态。'}</p>}
     <form data-unsaved={dirty} className="business-form split" onChange={onDirty} inert={pending} aria-busy={pending} method="post" action="/api/v1/users" aria-labelledby="user-form-heading" onSubmit={submit}>
       {!user && <div className="field"><label htmlFor="new-username">用户名（必填）</label><Input id="new-username" name="username" required pattern="[a-z0-9_]{3,32}" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="username-help" /><small id="username-help">3—32 位小写字母、数字或下划线。</small></div>}
-      <fieldset><legend>角色（必填）</legend><Radio.Group name="role" defaultValue={user?.role ?? 'analyst'}
-        options={Object.entries(roleNames).map(([role, label]) => ({
-          value: role, label: label + '（' + role + '）', disabled: user?.registration_pending && role !== user.role,
+      <fieldset className="full"><legend>角色（必填）</legend><Radio.Group className="role-options" name="role" defaultValue={user?.role ?? 'analyst'}
+        options={(Object.keys(roleNames) as Role[]).map(role => ({
+          value: role, label: <>{roleNames[role]}（{role}）<small>{roleSummary[role]}</small></>, disabled: user?.registration_pending && role !== user.role,
         }))} /></fieldset>
       {user && <Checkbox id="user-enabled" name="enabled" defaultChecked={user.enabled}>允许该账号登录</Checkbox>}
       <div className="field"><label htmlFor="user-password">{user ? '重置密码（留空保留原密码）' : '初始密码（必填）'}</label><Input.Password value={secret} onChange={event => setSecret(event.target.value)} id="user-password" name="password" autoComplete="new-password" required={!user} aria-describedby="password-help" /><small id="password-help">至少 12 个字符，最多 72 个 UTF-8 字节。请通过安全渠道告知成员。</small></div>

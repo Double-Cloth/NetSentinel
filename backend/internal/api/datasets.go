@@ -21,7 +21,18 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	remove := detail && r.Method == http.MethodDelete
 	rename := detail && r.Method == http.MethodPatch
 	write := rename || upload || remove || (purge && r.Method == http.MethodPost)
-	session, status := businessSession(r, deps, result, purge || write, write)
+	permission := "datasets.read"
+	switch {
+	case purge:
+		permission = "datasets.purge"
+	case upload:
+		permission = "datasets.import"
+	case remove:
+		permission = "datasets.delete"
+	case rename:
+		permission = "datasets.edit"
+	}
+	session, status := businessSession(r, deps, result, permission, write)
 	if status != 0 {
 		return status
 	}

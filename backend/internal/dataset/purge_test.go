@@ -7,6 +7,46 @@ import (
 	"testing"
 )
 
+func TestPurgeRemainingTasks(t *testing.T) {
+	s, store := setup(t)
+	ctx := t.Context()
+	// 仅在临时库模拟历史清理不完整、输入已不存在的情况。
+	if _, err := store.DB.Exec(`PRAGMA foreign_keys=OFF;
+INSERT INTO analysis_tasks(id,dataset_id,origin,created_at,request_id,snapshot_json,snapshot_hash,total_events,status,finished_at)
+VALUES('old','missing','manual',1,'test','{}',hex(zeroblob(32)),1,'failed',2);
+PRAGMA foreign_keys=ON;`); err != nil {
+		t.Fatal(err)
+	}
+	scope, err := s.PreviewPurge(ctx, "admin")
+	if err != nil || scope.Tasks != 1 || scope.Datasets != 0 || scope.Attempts != 0 {
+		t.Fatal(scope, err)
+	}
+	// 模拟触发器遗漏任务，不能提交成功审计或返回假成功。
+	if _, err := store.DB.Exec("CREATE TRIGGER skip_task BEFORE DELETE ON analysis_tasks BEGIN SELECT RAISE(IGNORE); END"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Purge(ctx, scope.Revision, "admin", "incomplete"); err == nil || errors.Is(err, ErrPurgeChanged) {
+		t.Fatal("未检出任务残留", err)
+	}
+	var audits int
+	if err := store.DB.QueryRow("SELECT count(*) FROM audit_logs WHERE action='dataset.purge'").Scan(&audits); err != nil || audits != 0 {
+		t.Fatal(audits, err)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER skip_task"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Purge(ctx, scope.Revision, "admin", "purge"); err != nil {
+		t.Fatal(err)
+	}
+	empty, err := s.PreviewPurge(ctx, "admin")
+	if err != nil || empty.Tasks != 0 {
+		t.Fatal(empty, err)
+	}
+	if _, err := s.Purge(ctx, empty.Revision, "admin", "empty"); !errors.Is(err, ErrPurgeChanged) {
+		t.Fatal(err)
+	}
+}
+
 func TestPurgeGuardsAndRawRecovery(t *testing.T) {
 	s, store := setup(t)
 	ctx := t.Context()

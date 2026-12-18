@@ -8,6 +8,22 @@ import { TasksPanel } from './TasksPanel'
 afterEach(() => vi.restoreAllMocks())
 const session = { user: { id: 'analyst', username: 'analyst', role: 'analyst' }, permissions: ['tasks.create'], csrf_token: 'synthetic' } as Session
 
+it('任务行按独立权限提供重跑、改名与删除，不从旧的管理标识推断权限', () => {
+  const items = [{ id: 't1', source_host: 'fixture', created_at_us: 0, status: 'succeeded', origin: 'manual' }]
+  vi.spyOn(business, 'useAPI').mockReturnValue({
+    data: { items, limit: 25, offset: 0, has_more: false }, loading: false, error: undefined, reload: vi.fn(),
+  })
+  const render = (permissions: string[]) => renderToStaticMarkup(
+    <TasksPanel session={{ ...session, permissions }} search="" go={vi.fn()} onNavigate={vi.fn()} />)
+  expect(render(['tasks.create', 'tasks.manage'])).not.toMatch(/aria-label="重跑 |编辑名称|管理任务/)
+  const analyst = render(['tasks.create', 'tasks.rerun'])
+  expect(analyst).toContain('aria-label="重跑 fixture')
+  expect(analyst).not.toMatch(/编辑名称|管理任务/)
+  const admin = render(['tasks.edit', 'tasks.delete'])
+  expect(admin).toContain('编辑名称 t1')
+  expect(admin).toContain('管理任务')
+})
+
 it('默认模式继续使用当前启用规则，并提供显式版本入口', () => {
   vi.spyOn(business, 'useAPI').mockImplementation(path => ({
     data: path === '/datasets/input-a' ? { id: 'input-a', source_host: 'fixture', created_at_us: 0, format: 'ssh_rfc3339', status: 'ready', valid_lines: 5 }

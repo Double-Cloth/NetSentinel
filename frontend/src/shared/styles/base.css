@@ -290,7 +290,14 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .data-table .row-actions { gap: 4px 12px; min-width: 100px; }
 .row-actions .ant-btn-link { font-weight: 600; padding-inline: 0; }
 .row-actions a, .row-actions .ant-btn-link { display: inline-flex; align-items: center; white-space: nowrap; }
+.row-actions summary { white-space: nowrap; }
+.business-form .role-options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.role-options .ant-radio-wrapper { align-items: baseline; margin: 0; }
+.role-options small { display: block; margin-top: 4px; }
 @media (max-width: 760px) {
+  .table-scroll .responsive-table td[data-label="操作"]:has(.row-actions) { padding-left: 4px; }
+  .responsive-table td[data-label="操作"]:has(.row-actions)::before { display: none; }
+  .table-scroll .responsive-table td[data-label="操作"]:has(.row-actions > .wide-evidence:only-child) { display: none; }
   .row-actions a, .row-actions .ant-btn-link, .selection-bar .ant-checkbox-wrapper,
   .responsive-table .ant-checkbox-wrapper { min-height: 44px; align-items: center; }
   .selection-bar .muted { margin-right: auto; }
@@ -318,7 +325,9 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .day-divider { display: flex; gap: 10px; align-items: center; color: var(--accent); margin: 22px 0 10px; font-size: 14px; }
 .day-divider::after { content: ""; height: 1px; flex: 1; background: var(--control); }
 .table-group .data-table table { table-layout: fixed; }
-.table-group .data-table th:last-child { width: 22%; }
+@media (min-width: 761px) {
+  .table-group .data-table:has(.row-actions) th:last-child { width: 22%; }
+}
 @media (max-width: 760px) {
   .filter-toolbar .filter-toggle { width: 100%; justify-content: flex-start; }
   .filter-toggle svg:last-child { margin-left: auto; }
@@ -326,7 +335,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .filter-actions button[value="mine"] { order: 1; }
   .table-group .host-toggle { gap: 6px; padding-inline: 8px; }
   .host-toggle span.muted { max-width: 95px; text-align: right; }
-  .table-group .data-table th:last-child { width: auto; }
   .selection-bar .toggle-groups { flex: none; padding-inline: 0; }
 }
 

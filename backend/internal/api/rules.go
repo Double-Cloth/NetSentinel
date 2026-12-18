@@ -19,7 +19,20 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		return handleDrafts(w, r, deps, result, path)
 	}
 	write := r.Method != http.MethodGet
-	session, status := businessSession(r, deps, result, write, write)
+	permission := "rules.read"
+	if write {
+		switch {
+		case path == "rules/hosts/selection":
+			permission = "rules.hosts"
+		case len(parts) == 3 && parts[2] == "enabled":
+			permission = "rules.enable"
+		case len(parts) == 3 && parts[2] == "published":
+			permission = "rules.delete"
+		default:
+			permission = "rules.publish"
+		}
+	}
+	session, status := businessSession(r, deps, result, permission, write)
 	if status != 0 {
 		return status
 	}

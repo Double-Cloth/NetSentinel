@@ -10,7 +10,7 @@ func handleRegistrationSettings(w http.ResponseWriter, r *http.Request, deps Dep
 	if r.Method != http.MethodGet && r.Method != http.MethodPatch {
 		return methodNotAllowed(w, result, "GET, PATCH")
 	}
-	session, status := businessSession(r, deps, result, true, r.Method == http.MethodPatch)
+	session, status := businessSession(r, deps, result, "users.manage", r.Method == http.MethodPatch)
 	if status != 0 {
 		return status
 	}

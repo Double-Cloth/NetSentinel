@@ -14,7 +14,7 @@ import { pageURL, type Navigation } from '../../shared/ui/navigation'
 export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Dataset>>(`/datasets?${params}`, { retainOnRefresh: true })
+  const query = useAPI<Page<Dataset>>(`/datasets?${params}`, { retainOnRefresh: true, refreshAfterPurge: true })
   return <>
     <ListHeading title="数据集" action="补录授权日志" icon="upload">
       {session.permissions.includes('datasets.import') && (close => <UploadForm session={session} onImported={query.reload} onNavigate={onNavigate} close={close} />)}
@@ -35,9 +35,9 @@ export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & 
             reload={query.reload} disabled={!!query.error || query.loading}
             actions={item => <>
               <a href={'/datasets/' + item.id} onClick={event => onNavigate(event, '/datasets/' + item.id)}>查看详情</a>
-              {session.permissions.includes('datasets.edit') && <EditName path="/datasets" item={item} csrf={session.csrf_token} reload={query.reload} />}
               {item.status === 'ready' && <a href={'/tasks?dataset_id=' + item.id}
                 onClick={event => onNavigate(event, '/tasks?dataset_id=' + item.id)}>分析任务</a>}
+              {session.permissions.includes('datasets.edit') && <EditName path="/datasets" item={item} csrf={session.csrf_token} reload={query.reload} />}
             </>}
             commands={session.permissions.includes('datasets.delete') ? [{
               label: '删除数据集', group: '管理数据集', danger: true, removes: true,

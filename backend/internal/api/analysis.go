@@ -20,15 +20,27 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return handleAlertActions(w, r, deps, result, parts)
 	}
 	write := r.Method != http.MethodGet && path != "metrics/summary"
-	session, status := businessSession(r, deps, result, false, write)
+	permission := "tasks.read"
+	switch {
+	case path == "metrics/summary":
+		permission = "metrics.read"
+	case parts[0] == "tasks" && r.Method == http.MethodDelete:
+		permission = "tasks.delete"
+	case parts[0] == "tasks" && r.Method == http.MethodPatch:
+		permission = "tasks.edit"
+	case write && len(parts) == 3 && parts[2] == "rerun":
+		permission = "tasks.rerun"
+	case write:
+		permission = "tasks.create"
+	case parts[0] == "alerts" || len(parts) == 3 && parts[2] == "alerts":
+		permission = "alerts.read"
+	}
+	session, status := businessSession(r, deps, result, permission, write)
 	if status != 0 {
 		return status
 	}
 	if path == "metrics/summary" && r.Method != http.MethodGet {
 		return methodNotAllowed(w, result, "GET")
-	}
-	if write && session.User.Role == auth.Auditor {
-		return businessError(result, 403, "PERMISSION_DENIED", "审计者仅可查看分析与告警")
 	}
 	if deps.Analysis == nil {
 		return businessError(result, 503, "ANALYSIS_UNAVAILABLE", "分析服务暂不可用")
@@ -36,9 +48,6 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	var err error
 	status = http.StatusOK
 	if parts[0] == "tasks" && len(parts) == 2 && parts[1] != "" && (r.Method == http.MethodDelete || r.Method == http.MethodPatch) {
-		if session.User.Role != auth.Admin {
-			return businessError(result, 403, "PERMISSION_DENIED", "仅管理员可管理任务列表")
-		}
 		remove := r.Method == http.MethodDelete
 		var name string
 		var input struct {

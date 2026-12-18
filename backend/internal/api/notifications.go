@@ -14,9 +14,14 @@ const notificationsPath = "/api/v1/notifications"
 func handleNotifications(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
 	path := strings.TrimPrefix(r.URL.Path, notificationsPath+"/")
 	parts := strings.Split(path, "/")
-	adminOnly := path == "config" || path == "test" || len(parts) == 3 && parts[0] == "deliveries" && parts[2] == "retry"
+	permission := "notifications.read"
+	if path == "config" || path == "test" {
+		permission = "notifications.manage"
+	} else if len(parts) == 3 && parts[0] == "deliveries" && parts[2] == "retry" {
+		permission = "notifications.retry"
+	}
 	write := r.Method != http.MethodGet
-	session, status := businessSession(r, deps, result, adminOnly, write)
+	session, status := businessSession(r, deps, result, permission, write)
 	if status != 0 {
 		return status
 	}

@@ -46,6 +46,20 @@
 
 账号返回 `id,username,role,enabled,registration_pending,row_version,created_at_us`。用户名为 3–32 位小写英文字母、数字或下划线，新密码至少 12 字符且 UTF-8 最多 72 字节。角色或启用状态变化、重置密码都会撤销目标账号的会话。过期版本返回 409 `VERSION_CONFLICT`，停用或降级最后一个启用的管理员返回 409 `LAST_ADMIN_REQUIRED`。
 
+### 会话权限与按钮
+
+后端按[角色权限清单](../../backend/internal/auth/role.go)生成会话，逐个业务接口检查权限，前端用同名权限控制入口。告警归属、任务状态、版本与幂等要求仍按各接口校验。部署时先更新 API 再更新 Web，新 Web 缺少对应权限时隐藏该操作。
+
+| 适用角色 | 权限 |
+| --- | --- |
+| 全部 | `metrics.read`、`datasets.read`、`sources.read`、`rules.read`、`tasks.read`、`alerts.read`、`audit.read`、`notifications.read` |
+| 分析 | `tasks.create`、`tasks.rerun`、`rules.validate`、`rules.sandbox`、`alerts.claim`、`alerts.act` |
+| 管理 | `users.manage`、`datasets.import`、`datasets.edit`、`datasets.delete`、`datasets.purge`、`tasks.edit`、`tasks.delete`、`alerts.assign` |
+| 管理 | `sources.manage`、`sources.test`、`sources.retry`、`sources.delete`、`notifications.manage`、`notifications.retry` |
+| 管理 | `rules.draft`、`rules.draft.delete`、`rules.publish`、`rules.hosts`、`rules.enable`、`rules.delete` |
+
+管理员会话保留 `tasks.manage` 兼容旧客户端。审计按创建时间倒序，同一微秒按 ID 升序。前端在当前页内按 UTC 日期分隔。
+
 ## 授权日志源与采集
 
 格式 `format` 支持 `ssh_rfc3339`、`ssh_rfc3164`、`nginx_combined` 和 `nginx_json_v1`。仅 `ssh_rfc3164` 需要 `year`（1–9999）和 `timezone`（例如 `Asia/Shanghai` 或 `+08:00`），其余格式省略这两项。补录与采集共用此约束。
@@ -132,8 +146,8 @@
 | `POST /api/v1/tasks` | 分析，需键 | `dataset_id` 指向 `ready` 数据集。可传 `rules` 数组，每项含 `rule_id,version`，202 返回任务 |
 | `GET /api/v1/tasks` | 全部 | 任务分页，按创建时间倒序，支持组合 `source_host,dataset_id,status,origin,q,from_us,to_us`。`q` 查显示名称或任务 ID。`origin` 取 `automatic,manual,rerun`，时间按创建时间。来源主机名去除首尾空白后按字面子串匹配，ASCII 字母忽略大小写，空值不限，最多 8192 字节，先筛选再分页 |
 | `GET /api/v1/metrics/summary` | 全部 | 按创建时间汇总数据集、解析错误行、正式告警及分析任务。可选 `from_us,to_us`，不接受分页参数。口径见[工作台指标](../Implementation/WP-16_工作台指标与来源状态.md) |
-| `PATCH /api/v1/tasks/{id}` | 管理 | `tasks.manage`，提交 `display_name,row_version`，返回 `deleted=false` 和递增后的版本。初始版本 1 |
-| `DELETE /api/v1/tasks/{id}` | 管理 | `tasks.manage`，提交 `row_version`，仅限已结束任务，保留统计、历史详情与原快照重跑，返回 `deleted=true` 和新版本 |
+| `PATCH /api/v1/tasks/{id}` | 管理 | `tasks.edit`，提交 `display_name,row_version`，返回 `deleted=false` 和递增后的版本。初始版本 1 |
+| `DELETE /api/v1/tasks/{id}` | 管理 | `tasks.delete`，提交 `row_version`，仅限已结束任务，保留统计、历史详情与原快照重跑，返回 `deleted=true` 和新版本 |
 | `GET /api/v1/tasks/{id}` | 全部 | 返回任务、冻结的输入和运行统计 |
 | `POST /api/v1/tasks/{id}/rerun` | 分析，需键 | 正文为 `{}`，仅对 `succeeded` 或 `failed` 的任务按原快照重跑，202 返回新任务 |
 | `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，可选 `view=summary`，`total` 返回当前筛选的总条数，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |

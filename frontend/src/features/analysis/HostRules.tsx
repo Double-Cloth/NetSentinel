@@ -24,7 +24,7 @@ export function HostRules({ session }: { session: Session }) {
   const [error, setError] = useState('')
   const confirm = useConfirm()
   const { message } = App.useApp()
-  const editable = session.permissions.includes('rules.enable')
+  const editable = session.permissions.includes('rules.hosts')
   const hosts = useAPI<Page<Host>>('/rules/hosts/list?' + new URLSearchParams({ q: search, offset: String(offset), limit: '100' }))
   const path = '/rules/hosts/selection?' + (host ? hostKey(host) : '')
   const selection = useAPI<Selection>(path, { enabled: !!host })
@@ -76,12 +76,12 @@ export function HostRules({ session }: { session: Session }) {
       <span className="muted">{host ? '只影响该主机此类日志的新任务。' : '可搜索已登记的主机和补录过日志的主机。'}</span>
     </div>
     <QueryState {...hosts} retry={hosts.reload} />
-    {hosts.data && !hosts.data.items.length && !search && !offset && <p>请先添加日志源主机，或在数据集页面补录日志。</p>}
+    {hosts.data && !hosts.data.items.length && !search && !offset && <p>{editable ? '请先添加日志源主机，或在数据集页面补录日志。' : '暂无可查看的主机规则。'}</p>}
     <QueryState {...selection} retry={selection.reload} />
     {host && <form data-unsaved={!!draft} className="host-options" onSubmit={event => { event.preventDefault(); void save() }}>
       {current && <>
-        <p>{current.row_version ? '仅运行已勾选规则的最新版本。' : '目前沿用默认规则。保存后只运行勾选的规则，新发布的其他规则需单独勾选。'}{!editable && '仅管理员可以修改。'}</p>
-        {!current.rules.length && <p>没有适合这类日志的规则，请先发布规则。</p>}
+        <p>{current.row_version ? '仅运行已勾选规则的最新版本。' : '目前沿用默认规则。'}{!editable ? '仅管理员可以修改。' : !current.row_version && '保存后只运行勾选的规则，新发布的其他规则需单独勾选。'}</p>
+        {!current.rules.length && <p>没有适合这类日志的规则。{editable && '请先发布规则。'}</p>}
         <div className="host-choices">
           {current.rules.map(rule => <Checkbox key={rule.rule_id} checked={ids.includes(rule.rule_id)}
             disabled={!editable || pending || changed || (!ids.includes(rule.rule_id) && ids.length >= 100)}

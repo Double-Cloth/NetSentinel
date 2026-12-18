@@ -61,19 +61,20 @@ func purgeScope(ctx context.Context, tx *sql.Tx, actorID string) (PurgeScope, er
 	}
 
 	// 包含单项逻辑删除的数据集。用新记录的随机标识区分两次清除前后数量相等的数据。
-	var lastDataset, lastAttempt, lastSandbox string
+	var lastDataset, lastAttempt, lastTask, lastSandbox string
 	err = tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(total_lines),0),
  (SELECT count(*) FROM collection_attempts),(SELECT count(*) FROM analysis_tasks),
  (SELECT count(*) FROM sandbox_tasks),(SELECT count(*) FROM alerts),
  (SELECT count(*) FROM alert_actions),(SELECT count(*) FROM notification_deliveries WHERE alert_id IS NOT NULL),
  COALESCE((SELECT id FROM datasets ORDER BY rowid DESC LIMIT 1),''),
  COALESCE((SELECT id FROM collection_attempts ORDER BY rowid DESC LIMIT 1),''),
+ COALESCE((SELECT id FROM analysis_tasks ORDER BY rowid DESC LIMIT 1),''),
  COALESCE((SELECT id FROM sandbox_tasks ORDER BY rowid DESC LIMIT 1),'')
- FROM datasets`).Scan(&scope.Datasets, &scope.Lines, &scope.Attempts, &scope.Tasks, &scope.Sandboxes, &scope.Alerts, &scope.Actions, &scope.Deliveries, &lastDataset, &lastAttempt, &lastSandbox)
+ FROM datasets`).Scan(&scope.Datasets, &scope.Lines, &scope.Attempts, &scope.Tasks, &scope.Sandboxes, &scope.Alerts, &scope.Actions, &scope.Deliveries, &lastDataset, &lastAttempt, &lastTask, &lastSandbox)
 	if err != nil {
 		return scope, err
 	}
-	raw, err := json.Marshal([]any{actorID, scope, lastDataset, lastAttempt, lastSandbox})
+	raw, err := json.Marshal([]any{actorID, scope, lastDataset, lastAttempt, lastTask, lastSandbox})
 	if err != nil {
 		return scope, err
 	}
@@ -97,7 +98,7 @@ func (s *Service) Purge(ctx context.Context, revision, actorID, requestID string
 	if err != nil {
 		return result, err
 	}
-	if scope.Revision != revision || (scope.Datasets == 0 && scope.Attempts == 0) {
+	if scope.Revision != revision || scope == (PurgeScope{Revision: revision}) {
 		return result, ErrPurgeChanged
 	}
 	names, err := purgeFiles(ctx, tx)
@@ -120,6 +121,11 @@ func (s *Service) Purge(ctx context.Context, revision, actorID, requestID string
 	var remaining bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM log_purge_commands)
 		OR EXISTS(SELECT 1 FROM datasets) OR EXISTS(SELECT 1 FROM source_files)
+		OR EXISTS(SELECT 1 FROM analysis_tasks) OR EXISTS(SELECT 1 FROM analysis_intents)
+		OR EXISTS(SELECT 1 FROM task_findings) OR EXISTS(SELECT 1 FROM task_alerts)
+		OR EXISTS(SELECT 1 FROM idempotency_records) OR EXISTS(SELECT 1 FROM sandbox_tasks)
+		OR EXISTS(SELECT 1 FROM alerts) OR EXISTS(SELECT 1 FROM alert_actions) OR EXISTS(SELECT 1 FROM alert_evidence)
+		OR EXISTS(SELECT 1 FROM notification_deliveries WHERE alert_id IS NOT NULL)
 		OR EXISTS(SELECT 1 FROM collection_attempts)`).Scan(&remaining); err != nil {
 		return result, err
 	}

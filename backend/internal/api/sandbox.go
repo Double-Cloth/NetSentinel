@@ -10,12 +10,9 @@ import (
 )
 
 func handleSandbox(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response, parts []string) int {
-	session, status := businessSession(r, deps, result, false, r.Method != http.MethodGet)
+	session, status := businessSession(r, deps, result, "rules.sandbox", r.Method != http.MethodGet)
 	if status != 0 {
 		return status
-	}
-	if session.User.Role == auth.Auditor {
-		return businessError(result, 403, "PERMISSION_DENIED", "审计者不能执行或查看沙箱")
 	}
 	if deps.Analysis == nil {
 		return businessError(result, 503, "ANALYSIS_UNAVAILABLE", "分析服务暂不可用")

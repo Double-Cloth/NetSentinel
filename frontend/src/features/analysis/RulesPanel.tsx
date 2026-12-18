@@ -29,20 +29,18 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
   const drafts = useAPI<Page<DraftSummary>>(withSearch('/rules/drafts', draftParams), { enabled: canDraft, retainOnRefresh: true })
   const deleted = params.get('deleted') === 'true'
   const commands: RowCommand<PublishedRule>[] = []
-  if (session.permissions.includes('rules.enable')) {
-    if (deleted) commands.push({
-      label: '恢复规则', removes: true,
-      impact: '恢复后，使用默认设置的主机和之前勾选过此规则的主机会重新启用它。',
-      run: rule => requestAPI('/rules/' + rule.rule_id + '/enabled',
-        jsonRequest('PATCH', { enabled: true, row_version: rule.row_version }), session.csrf_token),
-    })
-    if (!deleted) commands.push({
-      label: '删除规则', danger: true, removes: true,
-      impact: '所有主机都将停用这条规则。只想对某台主机停用时，请在「主机规则」中取消勾选。保留草稿、历史版本及指定版本复核，可从已删除列表恢复。',
-      run: rule => requestAPI('/rules/' + rule.rule_id + '/published',
-        jsonRequest('DELETE', { row_version: rule.row_version }), session.csrf_token),
-    })
-  }
+  if (deleted && session.permissions.includes('rules.enable')) commands.push({
+    label: '恢复规则', removes: true,
+    impact: '恢复后，使用默认设置的主机和之前勾选过此规则的主机会重新启用它。',
+    run: rule => requestAPI('/rules/' + rule.rule_id + '/enabled',
+      jsonRequest('PATCH', { enabled: true, row_version: rule.row_version }), session.csrf_token),
+  })
+  if (!deleted && session.permissions.includes('rules.delete')) commands.push({
+    label: '删除规则', danger: true, removes: true,
+    impact: '所有主机都将停用这条规则。只想对某台主机停用时，请在「主机规则」中取消勾选。保留草稿、历史版本及指定版本复核，可从已删除列表恢复。',
+    run: rule => requestAPI('/rules/' + rule.rule_id + '/published',
+      jsonRequest('DELETE', { row_version: rule.row_version }), session.csrf_token),
+  })
   function editor(id: string, label: string) {
     const edit = '/rules/' + id + '/edit'
     return <a href={edit} aria-label={label + ' ' + id} onClick={event => onNavigate(event, edit)}>{label}</a>
@@ -94,11 +92,11 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
           {drafts.data.items.length ? <ResourceTable key={draftParams.toString()} label="规则草稿" items={drafts.data.items}
             identify={draft => draft.rule_id} reload={drafts.reload} disabled={!!drafts.error || drafts.loading}
             actions={draft => editor(draft.rule_id, '编辑草稿')}
-            commands={[{
+            commands={session.permissions.includes('rules.draft.delete') ? [{
               label: '删除草稿', danger: true, removes: true, impact: '丢弃当前草稿，已发布版本不变。',
               run: draft => requestAPI('/rules/' + draft.rule_id + '/draft',
                 jsonRequest('DELETE', { draft_revision: draft.draft_revision }), session.csrf_token),
-            }]}
+            }] : []}
             columns={[
               { ...column('规则 ID'), rowScope: 'row', render: (_, draft) => draft.rule_id },
               { ...column('草稿修订'), render: (_, draft) => draft.draft_revision },

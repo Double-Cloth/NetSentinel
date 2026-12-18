@@ -85,7 +85,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
   const [notice, setNotice] = useState('')
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '10')
-  const query = useAPI<Page<Delivery>>(`${deliveryPath}?${params}`, { pollWhen: page => page.items.some(isActive) })
+  const query = useAPI<Page<Delivery>>(`${deliveryPath}?${params}`, { pollWhen: page => page.items.some(isActive), refreshAfterPurge: true })
   const page = query.data
   function queued(item: Delivery) {
     setNotice(`已受理投递 ${item.id}，提交时状态为“${statusNames[item.status]}”。请在全部记录中核对最终结果。`)
@@ -124,7 +124,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
               ]}
               actions={item => <>
                 <History item={item} />
-                {manager && item.status === 'dead' && (config.data?.key_available && config.data.enabled
+                {session.permissions.includes('notifications.retry') && item.status === 'dead' && (config.data?.key_available && config.data.enabled
                   ? <Retry key={item.row_version} item={item} csrf={session.csrf_token} onQueued={queued} />
                   : <p>请先确认密钥可用并启用飞书通知，再重投。</p>)}
               </>} />}

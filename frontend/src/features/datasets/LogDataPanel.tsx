@@ -1,6 +1,6 @@
 import { Alert, Button, Empty, Input, Modal } from 'antd'
 import { useRef, useState } from 'react'
-import { errorMessage, jsonRequest, requestAPI, useAPI } from '../../shared/api/business'
+import { errorMessage, jsonRequest, notifyLogPurge, requestAPI, useAPI } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { QueryState, RefreshButton } from '../../shared/ui/QueryState'
 
@@ -13,11 +13,10 @@ type Result = Scope & { cleanup_pending: boolean }
 const path = '/datasets/purge'
 const phrase = '清除全部日志'
 
+const counts = Object.keys(labels) as (keyof typeof labels)[]
+
 function describe(scope: Scope) {
-  const attempts = scope.attempts ? `、${scope.attempts} 条采集与测试记录` : ''
-  return scope.datasets
-    ? `${scope.datasets} 个数据集、${scope.lines} 行日志、${scope.alerts} 条告警${attempts}及关联记录`
-    : `${scope.attempts} 条采集与测试记录`
+  return counts.filter(key => scope[key] > 0).map(key => labels[key] + ' × ' + scope[key].toLocaleString('zh-CN')).join('、')
 }
 
 export function LogDataPanel({ session }: { session: Session }) {
@@ -40,6 +39,7 @@ export function LogDataPanel({ session }: { session: Session }) {
     setPending(true)
     try {
       setResult(await requestAPI<Result>(path, jsonRequest('POST', { revision: scope.revision, confirmation }), session.csrf_token))
+      notifyLogPurge()
     } catch (failure) {
       setError(errorMessage(failure))
     } finally {
@@ -63,14 +63,14 @@ export function LogDataPanel({ session }: { session: Session }) {
       title={`已清除 ${describe(result)}。`}
       description={result.cleanup_pending ? '部分本地原文清理尚未确认，请检查存储权限并重启 API，核验原文清理结果。' : undefined} />}
     <QueryState {...query} retry={query.reload} />
-    {scope && (scope.datasets === 0 && scope.attempts === 0
+    {scope && (counts.every(key => scope[key] === 0)
       ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前没有可清除的日志数据" />
       : <>
         <dl className="purge-scope">
-          {(Object.keys(labels) as (keyof typeof labels)[]).map(key =>
+          {counts.map(key =>
             <div key={key}><dt>{labels[key]}</dt><dd>{scope[key].toLocaleString('zh-CN')}</dd></div>)}
         </dl>
-        <p>清除所有来源的采集和补录数据，包括已从列表删除的数据集、原文、解析事件和告警证据。待发送的告警通知将取消。</p>
+        <p>清除所有来源的采集和补录数据、原文、解析事件、分析任务和告警证据，包括已从列表删除的数据集与任务。待发送的告警通知将取消。</p>
         <p><strong>不会修改源服务器上的日志。</strong>平台保留账号、规则、审计记录、通知配置和日志源主机。已启用的采集会从原断点继续。</p>
         <div className="management-actions">
           <span>此操作无法撤销。需要留存数据时，请先备份。</span>

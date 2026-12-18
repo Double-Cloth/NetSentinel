@@ -1,7 +1,7 @@
 .overview { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
 .overview-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .overview-header h1 { margin-bottom: 0; }
-.overview-header .stats-actions { margin-left: auto; }
+.role-shortcuts { display: flex; gap: 8px; margin-left: auto; }
 .overview-header button:first-child svg:last-child { margin-left: 6px; }
 .overview-header button[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
 .overview .panel { padding: var(--gap) var(--inset); margin-bottom: 0; }
@@ -112,6 +112,7 @@
   .overview-empty a { min-height: 44px; }
   .overview .panel { padding: 14px; }
   .overview-header .stats-actions { width: 100%; }
+  .role-shortcuts .ant-btn { padding-inline: 9px; font-size: 13px; gap: 5px; }
   .overview-header button { flex: 1 1 auto; font-size: 13px; padding-inline: 9px; gap: 6px; }
   .overview-header button:first-child svg:last-child { margin-left: 0; }
   .metric-values > div, .execution-status > div { padding-inline: 10px 0; }

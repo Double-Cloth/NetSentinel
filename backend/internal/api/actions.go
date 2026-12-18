@@ -12,13 +12,18 @@ import (
 func handleAlertActions(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response, parts []string) int {
 	assignees := len(parts) == 2
 	write := r.Method != http.MethodGet
-	adminOnly := assignees || (!assignees && parts[2] == "assign")
-	session, status := businessSession(r, deps, result, adminOnly, write)
+	permission := "alerts.read"
+	switch {
+	case assignees || parts[2] == "assign":
+		permission = "alerts.assign"
+	case write && parts[2] == "claim":
+		permission = "alerts.claim"
+	case write:
+		permission = "alerts.act"
+	}
+	session, status := businessSession(r, deps, result, permission, write)
 	if status != 0 {
 		return status
-	}
-	if write && session.User.Role == auth.Auditor {
-		return businessError(result, 403, "PERMISSION_DENIED", "审计者只能查看告警和处置历史")
 	}
 	if deps.Analysis == nil {
 		return businessError(result, 503, "ANALYSIS_UNAVAILABLE", "分析服务暂不可用")

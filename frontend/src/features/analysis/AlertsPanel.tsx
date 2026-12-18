@@ -23,16 +23,17 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
   params.delete('view')
-  const mine = params.get('assignee_id') === session.user.id
-  const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', retainOnRefresh: true, decode: decodeExactJSON })
+  const canAct = session.permissions.includes('alerts.act')
+  const mine = canAct && params.get('assignee_id') === session.user.id
+  const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', retainOnRefresh: true, refreshAfterPurge: true, decode: decodeExactJSON })
   return <>
-    <p className="page-description">按主机查看本页告警。打开证据可核对触发原因、认领告警或记录处理结果。</p>
+    <p className="page-description">按主机查看本页告警。{canAct ? '打开证据可核对触发原因、认领告警或记录处理结果。' : '打开证据可核对触发原因和处置历史。'}</p>
     <section className="panel" aria-labelledby="alerts-heading">
       <div className="section-heading"><h2 id="alerts-heading">站内告警</h2>
         {query.data && <span role="status" className="result-count">{mine ? '我负责的告警' : '符合条件的告警'}共 {query.data.total} 条</span>}
         <RefreshButton loading={query.loading} onClick={query.reload}>刷新告警</RefreshButton></div>
       <FilterForm path="/alerts" params={params} go={go} label="筛选告警"
-        extra={<Button htmlType="submit" value="mine" aria-pressed={mine}>只看我负责的</Button>}
+        extra={canAct && <Button htmlType="submit" value="mine" aria-pressed={mine}>只看我负责的</Button>}
         adjust={(next, action) => {
           if (action !== 'mine') return
           if (mine) next.delete('assignee_id')
@@ -88,7 +89,7 @@ function AlertTable({ alerts, onNavigate, returnTo, session, reload, disabled }:
 }
 
 export function AlertDetail({ id, session, search, onNavigate, go }: Navigation & { id: string; session: Session; search: string }) {
-  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeExactJSON, retainOnRefresh: true })
+  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeExactJSON, retainOnRefresh: true, refreshAfterPurge: true })
   const current = query.data
   const params = new URLSearchParams(search)
   const evidenceParams = new URLSearchParams(params)
