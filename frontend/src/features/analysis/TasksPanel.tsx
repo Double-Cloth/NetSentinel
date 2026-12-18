@@ -35,14 +35,14 @@ const pollTasks = (page: Page<Task>) => page.items.some(isActive)
 export function TasksPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeExactJSON })
+  const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeExactJSON, refreshAfterPurge: true })
   const commands: RowCommand<Task>[] = []
-  if (session.permissions.includes('tasks.create')) commands.push({
+  if (session.permissions.includes('tasks.rerun')) commands.push({
     label: '重跑', impact: '按原快照创建新任务。', available: task => !isActive(task),
     run: (task, key) => requestAPI('/tasks/' + task.id + '/rerun', jsonRequest('POST', {}, key), session.csrf_token),
   })
-  if (session.permissions.includes('tasks.manage')) commands.push({
-    label: '删除任务', danger: true, removes: true, available: task => !isActive(task),
+  if (session.permissions.includes('tasks.delete')) commands.push({
+    label: '删除任务', group: '管理任务', danger: true, removes: true, available: task => !isActive(task),
     impact: '从任务列表移除，保留历史快照、统计与关联告警。',
     run: task => requestAPI('/tasks/' + task.id, jsonRequest('DELETE', { row_version: task.row_version }), session.csrf_token),
   })
@@ -62,10 +62,10 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
       {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请检查筛选条件、日志是否就绪，以及这台主机是否启用了规则。" /> : (
         <ResourceTable key={search} label="分析任务列表" groupBy={task => formatTime(task.created_at_us).slice(0, 10)} groupMode="date" items={query.data.items} identify={item => item.id}
             describe={task => (task.display_name || task.source_host) + ' · ' + formatTime(task.created_at_us)}
-            reload={query.reload} disabled={!!query.error}
+            reload={query.reload} disabled={!!query.error || query.loading}
             actions={item => <>
               <a href={'/tasks/' + item.id} onClick={event => onNavigate(event, '/tasks/' + item.id)}>查看详情</a>
-              {session.permissions.includes('tasks.manage') && <EditName path="/tasks" item={item} csrf={session.csrf_token} reload={query.reload} />}
+              {session.permissions.includes('tasks.edit') && <EditName path="/tasks" item={item} csrf={session.csrf_token} reload={query.reload} />}
             </>}
             commands={commands}
             columns={[
@@ -97,7 +97,7 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
 }
 
 export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: string; session: Session }) {
-  const query = useAPI<Task>(`/tasks/${id}`, { pollWhen: isActive, decode: decodeExactJSON })
+  const query = useAPI<Task>(`/tasks/${id}`, { pollWhen: isActive, decode: decodeExactJSON, refreshAfterPurge: true })
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [key] = useState(() => crypto.randomUUID())
@@ -137,7 +137,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
           <a href={`/datasets/${task.dataset_id}`} onClick={event => onNavigate(event, `/datasets/${task.dataset_id}`)}>查看输入与原文</a>
           {sourceLink && <a href={sourceLink} onClick={event => onNavigate(event, sourceLink)}>查看日志源与采集记录</a>}
         </div>
-        {session.permissions.includes('tasks.create') && <Button type={task.status === 'failed' ? 'primary' : 'default'} disabled={pending || isActive(task) || !!query.error || query.loading} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</Button>}
+        {session.permissions.includes('tasks.rerun') && !isActive(task) && <Button type={task.status === 'failed' ? 'primary' : 'default'} disabled={pending || !!query.error || query.loading} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</Button>}
       </div>
       <p className="error-message" role="alert">{error}</p><JSONDetails title="固定快照、摘要与指标" value={{ error_code: task.error_code, snapshot_hash: task.snapshot_hash, snapshot: task.snapshot, stats: task.stats }} />
     </section>}

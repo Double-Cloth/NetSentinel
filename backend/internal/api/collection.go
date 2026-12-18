@@ -31,7 +31,16 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 		path, expected = "attempt", "GET"
 	}
 	write := r.Method == post || r.Method == patch || r.Method == http.MethodDelete
-	session, status := businessSession(r, deps, result, write || path == "options", write)
+	permission := "sources.read"
+	switch {
+	case path == "test" || path == "retry":
+		permission = "sources." + path
+	case r.Method == http.MethodDelete:
+		permission = "sources.delete"
+	case write || path == "options":
+		permission = "sources.manage"
+	}
+	session, status := businessSession(r, deps, result, permission, write)
 	if status != 0 {
 		return status
 	}

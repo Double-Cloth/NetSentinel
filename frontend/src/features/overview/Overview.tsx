@@ -7,6 +7,7 @@ import { Icon } from '../../shared/ui/Icon'
 import { RecentAlerts } from '../analysis/AlertsPanel'
 import { RecentSources } from '../sources/SourcesPanel'
 import { DeliverySummary } from '../notifications/DeliverySummary'
+import { settingsPath } from '../notifications/delivery'
 import { RecentDatasets } from './RecentDatasets'
 import { HealthPanel } from './HealthPanel'
 import { QueryState } from '../../shared/ui/QueryState'
@@ -32,8 +33,29 @@ interface Summary {
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 const levels = ['critical', 'high', 'medium', 'low']
 
+function Shortcuts({ session, onNavigate }: Pick<Navigation, 'onNavigate'> & { session: Session }) {
+  const links = {
+    admin: [
+      ['sources.manage', '/sources?health=failed', '采集失败', 'server'],
+      ['users.manage', '/settings?status=pending', '待审账号', 'users'],
+    ],
+    analyst: [
+      ['alerts.claim', '/alerts?status=open', '待认领', 'bell'],
+      ['alerts.act', '/alerts?status=acknowledged&assignee_id=' + encodeURIComponent(session.user.id), '我负责的', 'task'],
+    ],
+    auditor: [
+      ['audit.read', '/audit', '审计记录', 'audit'],
+      ['notifications.read', settingsPath, '投递记录', 'bell'],
+    ],
+  } as const
+  return <nav className="role-shortcuts" aria-label="常用操作">
+    {links[session.user.role].map(([permission, href, label, icon]) => session.permissions.includes(permission) &&
+      <Button key={href} href={href} icon={<Icon name={icon} size={16} />} onClick={event => onNavigate(event, href)}>{label}</Button>)}
+  </nav>
+}
+
 export function Overview({ session, search, go, onNavigate }: Navigation & { session: Session; search: string }) {
-  const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''), { retainOnRefresh: true })
+  const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''), { retainOnRefresh: true, refreshAfterPurge: true })
   const summary = query.data
   const params = new URLSearchParams(search)
   const from = datetimeValue(params.get('from_us'))
@@ -49,8 +71,8 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
 
   return <div className="overview">
     <div className="overview-header">
-      <div><h1 id="page-heading" tabIndex={-1}>工作台</h1><span className="muted">安全监测与分析</span></div>
-      {session.user.role === 'auditor' && <span className="muted">只读访问</span>}
+      <div><h1 id="page-heading" tabIndex={-1}>工作台</h1><span className="muted">{session.user.role === 'auditor' ? '只读访问' : '安全监测与分析'}</span></div>
+      <Shortcuts session={session} onNavigate={onNavigate} />
       <Space.Compact className="stats-actions" role="group" aria-label="统计操作">
         <Button ref={toggle} aria-expanded={expanded} aria-controls="metrics-range"
           onKeyDown={event => { if (event.key === 'Escape') setExpanded(false) }}

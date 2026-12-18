@@ -75,25 +75,25 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   }
 
   return <section className="panel" aria-labelledby="disposition-heading">
-    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><RefreshButton disabled={pending} loading={loading} onClick={refresh}>刷新状态并保留输入</RefreshButton></div>
+    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><RefreshButton disabled={pending} loading={loading} onClick={canAct || recovery ? refresh : onRefresh}>{canAct || recovery ? '刷新状态并保留输入' : '刷新状态'}</RefreshButton></div>
     <p>状态：{alertStatus[alert.status]} · 负责人：{alert.assignee_username || '未认领'}</p>
     {claimable && <Button type="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</Button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}
     {session.permissions.includes('alerts.act') && !canAct && <p>{claimable ? '请先认领，再添加备注、关闭或标记误报。' : '仅管理员或当前负责人可处置此告警。'}</p>}
     {canAct && <form data-unsaved={!!reason.trim() || !!target} className="business-form" onSubmit={submit}>
-      <div className="field"><label htmlFor="alert-action">处置操作</label><Select id="alert-action" value={action} disabled={pending} onChange={setAction}
+      {(active || action !== 'comment') && <div className="field"><label htmlFor="alert-action">处置操作</label><Select id="alert-action" value={action} disabled={pending} onChange={setAction}
           options={[
           { value: 'comment', label: '追加备注' },
           { value: 'close', label: '关闭告警', disabled: !active },
           { value: 'false_positive', label: '标记误报', disabled: !active },
           ...(admin ? [{ value: 'assign', label: '转派负责人', disabled: !active }] : []),
-        ]} /></div>
+        ]} /></div>}
       {action === 'assign' && admin && <AssigneeSelector selected={target} current={alert.assignee_id} disabled={pending} onSelect={setTarget} />}
       <div className="field"><label htmlFor="alert-reason">{action === 'comment' ? '备注内容' : '处置理由'}（必填，最多 2000 字符）</label>
         <Input.TextArea id="alert-reason" rows={4} required maxLength={2000} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
       </div>
       {!active && <p className="muted">{alert.status === 'open' ? '认领后可关闭、标记误报或转派。' : '该告警已进入终态，管理员或原负责人仍可追加备注。'}</p>}
-      <Button htmlType="submit" type={claimable ? 'default' : 'primary'} danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button>
+      <div className="form-actions"><Button htmlType="submit" type={claimable ? 'default' : 'primary'} danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button></div>
     </form>}
     {error && <p ref={errorRef} className="error-message" role="alert" tabIndex={-1}>{error}</p>}
     {recovery === 'permission' && <p>请点击“刷新状态并保留输入”，核对当前负责人和处置权限。只有管理员或当前负责人可以继续处置。</p>}

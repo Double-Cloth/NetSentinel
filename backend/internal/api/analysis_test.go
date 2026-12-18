@@ -136,6 +136,8 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 			{"POST", "/users", []string{"admin"}},
 			{"PATCH", "/users/fixture", []string{"admin"}},
 			{"POST", "/datasets", []string{"admin"}},
+			{"POST", "/datasets/purge", []string{"admin"}},
+			{"DELETE", "/datasets/fixture", []string{"admin"}},
 			{"PATCH", "/datasets/fixture", []string{"admin"}},
 			{"PATCH", "/tasks/fixture", []string{"admin"}},
 			{"DELETE", "/tasks/fixture", []string{"admin"}},
@@ -150,6 +152,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 			{"PUT", "/rules/R-001/draft", []string{"admin"}},
 			{"POST", "/rules/R-001/publish", []string{"admin"}},
 			{"PATCH", "/rules/R-001/enabled", []string{"admin"}},
+			{"PUT", "/rules/hosts/selection", []string{"admin"}},
 			{"POST", "/alerts/fixture/assign", []string{"admin"}},
 			{"POST", "/rules/validate", []string{"admin", "analyst"}},
 			{"POST", "/rules/sandbox", []string{"admin", "analyst"}},
@@ -178,7 +181,10 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 					continue
 				}
 				check(role, false, 403, "CSRF_INVALID")
-				if endpoint.path != "/auth/logout" {
+				if endpoint.method == "DELETE" && endpoint.path == "/datasets/fixture" {
+					// 单项数据集删除无需正文，通过授权后检查对象是否存在。
+					check(role, true, 404, "NOT_FOUND")
+				} else if endpoint.path != "/auth/logout" {
 					// 空请求体在通过授权后进入输入校验，不产生业务变更。
 					check(role, true, 422, "")
 				}
@@ -653,6 +659,26 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 			t.Fatal(audits, err)
 		}
 	})
+	t.Run("全量清除移除手动复核、已隐藏任务与重跑结果", func(t *testing.T) {
+		var preview struct{ Data dataset.PurgeScope }
+		res := read("admin", "/datasets/purge", 200)
+		if err := json.Unmarshal(res.Body.Bytes(), &preview); err != nil || preview.Data.Tasks < 3 {
+			t.Fatal(res.Body, err)
+		}
+		write("admin", "/datasets/purge", fmt.Sprintf(`{"revision":%q,"confirmation":"清除全部日志"}`, preview.Data.Revision), "", 200)
+		for _, role := range []string{"admin", "analyst", "auditor"} {
+			if page := read(role, "/tasks", 200); !bytes.Contains(page.Body.Bytes(), []byte(`"items":[]`)) {
+				t.Fatal(page.Body)
+			}
+			read(role, "/tasks/"+manual.ID, 404)
+			read(role, "/tasks/"+finalRerun.ID, 404)
+		}
+		write("analyst", "/tasks/"+manual.ID+"/rerun", `{}`, "disposed-rerun-api", 404)
+		if !bytes.Contains(read("auditor", "/audit-logs?action=dataset.purge", 200).Body.Bytes(), []byte(`"action":"dataset.purge"`)) {
+			t.Fatal("清除审计缺失")
+		}
+	})
+
 	t.Run("v0.2 已发布规则和原文证据", func(t *testing.T) {
 		var nginx strings.Builder
 		for i := range 20 {

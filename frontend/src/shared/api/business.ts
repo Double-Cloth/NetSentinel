@@ -64,13 +64,40 @@ interface QueryOptions<T> {
   decode?: JSONDecoder
   view?: 'summary'
   retainOnRefresh?: boolean
+  refreshAfterPurge?: boolean
 }
 
-export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, decode, view, retainOnRefresh = !!pollWhen }: QueryOptions<T> = {}) {
+const purgeChannel = 'netsentinel:logs-purged'
+
+export function notifyLogPurge() {
+  if (typeof BroadcastChannel === 'undefined') return
+  const channel = new BroadcastChannel(purgeChannel)
+  channel.postMessage('purged')
+  channel.close()
+}
+
+export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, decode, view, retainOnRefresh = !!pollWhen, refreshAfterPurge }: QueryOptions<T> = {}) {
   // 表示形式参与请求身份，不写入用户筛选条件或返回地址。
   const path = view ? resource + (resource.includes('?') ? '&' : '?') + 'view=' + view : resource
   const [revision, setRevision] = useState(0)
   const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; reference?: string; retryAt?: number; receivedAt?: number; signal?: AbortSignal }>({ path, revision })
+  useEffect(() => {
+    if (!enabled || !refreshAfterPurge) return
+    // 已结束的任务不会轮询。清除后丢弃旧快照，返回标签页时也复查其他设备的变更。
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(purgeChannel)
+    if (channel) channel.onmessage = () => {
+      setState(previous => ({ path: previous.path, revision: previous.revision }))
+      setRevision(value => value + 1)
+    }
+    function resume() {
+      if (!document.hidden) setRevision(value => value + 1)
+    }
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      channel?.close()
+      document.removeEventListener('visibilitychange', resume)
+    }
+  }, [enabled, refreshAfterPurge])
   useEffect(() => {
     if (!enabled) {
       setState({ path, revision })

@@ -24,7 +24,7 @@ func businessError(result *response, status int, code, message string) int {
 	return status
 }
 
-func businessSession(r *http.Request, deps Dependencies, result *response, adminOnly, write bool) (auth.Session, int) {
+func businessSession(r *http.Request, deps Dependencies, result *response, permission string, write bool) (auth.Session, int) {
 	if deps.Auth == nil {
 		return auth.Session{}, businessError(result, 503, "AUTH_UNAVAILABLE", "认证服务暂不可用")
 	}
@@ -39,7 +39,7 @@ func businessSession(r *http.Request, deps Dependencies, result *response, admin
 	if err != nil {
 		return session, businessError(result, 503, "AUTH_UNAVAILABLE", "认证服务暂不可用")
 	}
-	if !session.User.Role.Valid() || (adminOnly && session.User.Role != auth.Admin) {
+	if !slices.Contains(session.Permissions, permission) {
 		return session, businessError(result, 403, "PERMISSION_DENIED", "当前角色无权执行此操作")
 	}
 	if write {

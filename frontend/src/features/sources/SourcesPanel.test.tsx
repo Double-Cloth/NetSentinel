@@ -9,7 +9,7 @@ const source = { id: 'S1', name: 'test-host', format: 'ssh_rfc3339', health: 'pe
   last_success_at_us: null, next_collection_at_us: null, next_offset: 0, next_line: 1, interval_seconds: 60 }
 const page = { items: [source], limit: 25, offset: 0, has_more: false }
 const props = { session: { user: { id: 'fixture', username: 'manager', role: 'admin' as const },
-  permissions: ['sources.manage'], csrf_token: '' }, search: '', go: vi.fn(), onNavigate: vi.fn() }
+  permissions: ['sources.manage', 'sources.test', 'sources.retry', 'sources.delete'], csrf_token: '' }, search: '', go: vi.fn(), onNavigate: vi.fn() }
 
 it('管理员可在列表直接增删，审计员只能查看主机', () => {
   vi.spyOn(business, 'useAPI').mockReturnValue({ data: page, loading: false, reload: vi.fn(), error: undefined })

@@ -10,7 +10,7 @@ import (
 
 func handleUsers(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
 	collection := r.URL.Path == "/api/v1/users"
-	session, status := businessSession(r, deps, result, true, r.Method != http.MethodGet)
+	session, status := businessSession(r, deps, result, "users.manage", r.Method != http.MethodGet)
 	if status != 0 {
 		return status
 	}
@@ -54,7 +54,7 @@ func handleUsers(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 }
 
 func handleAudit(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
-	session, status := businessSession(r, deps, result, false, false)
+	session, status := businessSession(r, deps, result, "audit.read", false)
 	if status != 0 {
 		return status
 	}

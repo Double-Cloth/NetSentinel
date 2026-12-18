@@ -74,11 +74,42 @@ func TestPurgeAnalysisAndAlertHistory(t *testing.T) {
 	if _, err := store.DB.Exec("DROP TRIGGER reject_purge"); err != nil {
 		t.Fatal(err)
 	}
+	page, err := s.Tasks(ctx, Filter{Limit: 10})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatal(page, err)
+	}
+	auto := page.Items[0]
+	if err := s.ManageTask(ctx, auto.ID, auto.RowVersion, "", true, "admin", "hide"); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := s.Create(ctx, "analyst", "rerun", "rerun-key", "", auto.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err != nil {
+		t.Fatal(err)
+	}
+	if _, err := datasets.Purge(ctx, scope.Revision, "admin", "stale-tasks"); !errors.Is(err, dataset.ErrPurgeChanged) {
+		t.Fatal(err)
+	}
+	scope, err = datasets.PreviewPurge(ctx, "admin")
+	if err != nil || scope.Tasks != 2 {
+		t.Fatal(scope, err)
+	}
+	audits = count(t, store, "audit_logs")
 	cleared, err := datasets.Purge(ctx, scope.Revision, "admin", "purge")
 	if err != nil || cleared.CleanupPending || cleared.PurgeScope != scope {
 		t.Fatal(cleared, err)
 	}
-	for _, table := range []string{"datasets", "source_files", "raw_lines", "events", "dataset_deletions", "analysis_tasks", "analysis_intents", "task_alerts", "alerts", "alert_actions", "alert_evidence", "sandbox_tasks", "notification_commands", "notification_attempts", "log_purge_commands"} {
+	if page, err := s.Tasks(ctx, Filter{Limit: 10}); err != nil || len(page.Items) != 0 {
+		t.Fatal(page, err)
+	}
+	for _, id := range []string{auto.ID, replay.ID} {
+		if _, err := s.Task(ctx, id); !errors.Is(err, ErrNotFound) {
+			t.Fatal(id, err)
+		}
+	}
+	for _, table := range []string{"datasets", "source_files", "raw_lines", "events", "dataset_deletions", "analysis_tasks", "analysis_intents", "task_findings", "idempotency_records", "task_alerts", "alerts", "alert_actions", "alert_evidence", "sandbox_tasks", "notification_commands", "notification_attempts", "log_purge_commands"} {
 		if count(t, store, table) != 0 {
 			t.Fatal(table)
 		}

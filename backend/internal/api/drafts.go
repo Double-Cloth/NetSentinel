@@ -14,12 +14,15 @@ import (
 func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response, path string) int {
 	const validatePath = "rules/validate"
 	write := r.Method != http.MethodGet
-	session, status := businessSession(r, deps, result, path != validatePath, write)
+	permission := "rules.draft"
+	if path == validatePath {
+		permission = "rules.validate"
+	} else if r.Method == http.MethodDelete {
+		permission = "rules.draft.delete"
+	}
+	session, status := businessSession(r, deps, result, permission, write)
 	if status != 0 {
 		return status
-	}
-	if path == validatePath && session.User.Role == auth.Auditor {
-		return businessError(result, 403, "PERMISSION_DENIED", "当前角色只能查看已发布规则")
 	}
 	if deps.Analysis == nil {
 		return businessError(result, 503, "ANALYSIS_UNAVAILABLE", "分析服务暂不可用")

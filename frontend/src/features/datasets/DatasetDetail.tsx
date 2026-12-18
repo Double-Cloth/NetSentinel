@@ -14,7 +14,7 @@ import { pageURL, type Navigation } from '../../shared/ui/navigation'
 
 export function DatasetDetail({ id, session, search, onNavigate, go }: Navigation & { session: Session; id: string; search: string }) {
   const confirm = useConfirm()
-  const dataset = useAPI<Dataset>(`/datasets/${encodeURIComponent(id)}`)
+  const dataset = useAPI<Dataset>(`/datasets/${encodeURIComponent(id)}`, { refreshAfterPurge: true, retainOnRefresh: true })
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   async function deleteDataset() {

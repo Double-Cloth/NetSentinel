@@ -1,5 +1,5 @@
 import { diagnostic } from '../../shared/api/diagnostics'
-import { ResourceTable } from '../../shared/ui/ResourceTable'
+import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { column } from '../../shared/ui/column'
@@ -102,6 +102,16 @@ function SourcesTable({ query, onNavigate, session, onPage, adding }: Pick<Navig
 }) {
   const { data, error, reload } = query
   const managed = session.permissions.includes('sources.manage')
+  const commands: RowCommand<Source>[] = []
+  if (session.permissions.includes('sources.retry')) commands.push({
+    label: '重试采集', impact: '将排队读取新日志，可能触发告警与通知。', available: source => source.enabled,
+    run: (source, key) => requestAPI('/log-sources/' + source.id + '/retry',
+      jsonRequest('POST', { row_version: source.row_version }, key), session.csrf_token),
+  })
+  if (session.permissions.includes('sources.delete')) commands.push({
+    label: '删除主机', danger: true, removes: true, impact: '停止采集并释放授权，保留历史批次和告警。重新添加会从头读取，可能产生重复告警。',
+    run: source => requestAPI('/log-sources/' + source.id, jsonRequest('DELETE', { row_version: source.row_version }), session.csrf_token),
+  })
   return <>
     <QueryState {...query} retry={reload} />
     {data && (data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的日志源。" /> :
@@ -112,13 +122,7 @@ function SourcesTable({ query, onNavigate, session, onPage, adding }: Pick<Navig
           const url = sourcePath + '/' + source.id
           return <a href={url} onClick={event => onNavigate(event, url)}>{managed ? '查看与编辑' : '查看详情'}</a>
         }}
-        commands={managed ? [
-          { label: '重试采集', impact: '将排队读取新日志，可能触发告警与通知。', available: source => source.enabled,
-            run: (source, key) => requestAPI('/log-sources/' + source.id + '/retry',
-              jsonRequest('POST', { row_version: source.row_version }, key), session.csrf_token) },
-          { label: '删除主机', danger: true, removes: true, impact: '停止采集并释放授权，保留历史批次和告警。重新添加会从头读取，可能产生重复告警。',
-            run: source => requestAPI('/log-sources/' + source.id, jsonRequest('DELETE', { row_version: source.row_version }), session.csrf_token) },
-        ] : []}
+        commands={commands}
         columns={[
           { ...column('日志源'), rowScope: 'row',
             render: (_, source) => {
@@ -216,8 +220,8 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
         {query.data.generation && <details><summary>采集文件标识</summary><code>{query.data.generation}</code></details>}
         <p><a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次</a></p>
         {managed ? <div className="form-actions">
-          <Button type={!query.data.enabled && query.data.health !== 'pending' ? 'primary' : 'default'} disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</Button>
-          <Button type={query.data.health === 'failed' ? 'primary' : 'default'} disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</Button>
+          {session.permissions.includes('sources.test') && <Button type={!query.data.enabled && query.data.health !== 'pending' ? 'primary' : 'default'} disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</Button>}
+          {session.permissions.includes('sources.retry') && <Button type={query.data.health === 'failed' ? 'primary' : 'default'} disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</Button>}
         </div> : <p className="muted">{deleted ? '主机已删除，仅保留历史记录。' : '当前为只读访问。'}</p>}
         <p ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
       </section>}
