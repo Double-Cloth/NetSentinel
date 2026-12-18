@@ -47,6 +47,7 @@ set "address="
 for /f "tokens=*" %%a in ('docker compose %options% port web 8080') do set "address=%%a"
 if not defined address goto failed
 set "ProjectURL=http://%address%/"
+if /i "%target%"=="project" echo Standard mode: to collect lab-ssh logs, run start.cmd all.
 goto success
 
 :simulator
@@ -56,15 +57,16 @@ if /i "%action%"=="stop" (
   docker compose %lab% stop || exit /b 1
   exit /b 0
 )
-docker compose %lab% up --build --force-recreate -d --wait || exit /b 1
+docker compose %lab% up --build -d --wait || exit /b 1
 set "console="
 for /f "tokens=*" %%a in ('docker compose %lab% port stream 8090') do set "console=%%a"
 if not defined console exit /b 1
 echo lab-ssh Web: http://%console%/
 echo lab-ssh user: lab
-echo lab-ssh password:
+echo lab-ssh Web password ^(reused after restart, keep private^):
 docker compose %lab% exec -T stream cat /run/lab-password || exit /b 1
 echo lab-ssh SFTP: 172.30.139.10:2222 ^(Docker network only^)
+if /i "%target%"=="lab" echo To connect the workbench to lab-ssh, run start.cmd all.
 exit /b 0
 
 :usage

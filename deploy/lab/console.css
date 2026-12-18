@@ -60,6 +60,42 @@ hr { margin: 20px 0 }
 #feedback:empty { display: none }
 summary { cursor: pointer; padding: 12px 0 }
 pre { padding: 12px; background: var(--background); white-space: pre-wrap; overflow-wrap: anywhere }
+#login:not([hidden]) {
+  display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; width: 100%;
+  padding: 24px 16px; background: repeating-radial-gradient(circle at center, transparent 0 39px, #91adff1c 40px 41px), #091532;
+}
+#signin {
+  --text: #101a35; --muted: #56647e; --accent: #304fd4; --border: #d7deed; --background: #f3f5fb;
+  width: min(100%, 424px); min-width: 0; padding: 36px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 14px 40px #0002; font-size: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  #signin {
+    --text: #e8edff; --muted: #b6c2dc; --accent: #91adff; --border: #3b4865;
+    --background: #0d1321; --surface: #171f31; --on-accent: #091532;
+  }
+}
+.brand { display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 700; font-size: 18px; margin-bottom: 20px }
+#signin label { font-weight: 600 }
+.password-field { display: flex; border: 1px solid var(--muted); border-radius: 8px; margin-top: 6px }
+.password-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #5575ff30 }
+#password { flex: 1; min-width: 0; padding: 0 12px; background: transparent; color: inherit; border: none; outline: none; font: 16px monospace }
+#signin button { min-height: 38px; border-radius: 8px }
+#reveal { border: none }
+#login-error:not(:empty) { color: var(--danger); margin-top: 8px }
+#password-hint { margin-bottom: 8px }
+#signin details { margin-top: 20px }
+#signin summary { color: var(--accent); padding-bottom: 0 }
+#signin details p { margin-bottom: 0 }
+#command { border-radius: 8px; user-select: all }
+#copied { margin-left: 8px }
+@media(max-width: 760px) {
+  #signin { padding: 24px }
+  #signin h1 { font-size: 24px }
+  #signin button { min-height: 44px }
+  header span { display: none }
+  #logout { padding-inline: 10px; font-size: 14px }
+}
 @media(max-width: 960px) {
   .grid { grid-template-columns: 1fr 1fr }
   #scenes { grid-template-columns: 1fr; gap: 6px }

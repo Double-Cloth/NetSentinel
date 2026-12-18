@@ -8,10 +8,20 @@
 
 ## 模拟台
 
-打开[本机模拟台](http://127.0.0.1:8090)，用户名为 `lab`，密码见启动输出。每次重启 `stream` 会重新生成密码，请勿分享终端截图。使用 Compose 直接启动或忘记密码时，在本机执行以下命令。
+打开[本机模拟台](http://127.0.0.1:8090)，账号固定为 `lab`。粘贴启动窗口中 `lab-ssh Web password` 下方的密码，按回车登录。可点「显示」核对。退出或刷新页面后需重新输入。忘记密码时展开「在哪里查看密码？」复制命令，在项目根目录执行。
 
 ```sh
 docker compose -p netsentinel-lab -f deploy/lab/compose.yml exec -T stream cat /run/lab-password
+```
+
+首次使用新版时生成随机密码，保存在仅挂载到 `stream` 的 `console` 命名卷。重启或重建容器沿用该密码，旧版的临时密码在升级后失效。请勿分享终端截图。工作台使用自己的账号，SFTP 采集使用独立密钥。
+
+如需重置泄露或损坏的密码，先停止模拟台，再仅移除专用密码文件并启动。此操作会使旧密码失效，恢复默认演练计划，保留日志、采集密钥和工作台数据。
+
+```sh
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop stream
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml run --rm --no-deps stream rm -f /run/lab/password
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml start stream
 ```
 
 端口冲突时在 PowerShell 设置 `$env:NETSENTINEL_LAB_PORT=8091` 后重新启动。模拟台只绑定本机，勿转发或公开。操作前先确认工作台未启用真实外部通知。
@@ -56,7 +66,7 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml exec -T host sh /log
 
 | 现象 | 检查与处理 |
 | --- | --- |
-| 找不到「独立登录测试主机」 | 确认 `prepare` 成功，工作台启动时加载了 `deploy/compose.lab.yml`。重新打开主机详情刷新授权条目。 |
+| 找不到「独立登录测试主机」 | 分别运行 `.\start.cmd` 和 `.\start.cmd test` 不会接通两个项目。确认可切换演练环境后运行 `.\start.cmd all`，确保 API 加入模拟内网并只读挂载授权配置。已绑定的条目不会重复列出。 |
 | 连接失败 | 检查 `host` 状态及内部网段冲突，查看「采集与测试记录」中的失败原因。修复后重新测试连接，已启用的来源可点「重试采集」。 |
 | 有新日志但没有批次 | 确认已保存启用状态，检查下次采集时间和积压。用下方实时日志命令确认文件仍在增长。 |
 | 有批次但告警不足 | 检查主机名、格式、异常行、任务状态和启用的规则版本。排除时间筛选，修正后重新触发一轮。 |
