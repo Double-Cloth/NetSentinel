@@ -117,7 +117,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: DatasetN
         <h2 id="deliveries-heading">投递记录</h2>
         <Button disabled={query.loading} onClick={refresh}>刷新记录</Button>
       </div>
-      <QueryState loading={query.loading && !page} error={query.error} retry={query.reload} />
+      <QueryState {...query} retry={query.reload} />
       {page && <>
         {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的投递记录。请核对筛选条件及通知启用时间。</>} />
           : <ul className="delivery-list">{page.items.map(item => {

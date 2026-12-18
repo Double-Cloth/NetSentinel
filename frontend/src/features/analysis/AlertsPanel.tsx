@@ -123,7 +123,7 @@ export function RecentAlerts({ onNavigate, search }: Pick<DatasetNavigation, 'on
   const query = useAPI<Page<AlertSummary>>(path + '&limit=3', { view: 'summary', pollWhen: () => true, decode: decodeRuleJSON })
   return <section className="panel alerts-preview" aria-labelledby="recent-alerts-heading">
     <div className="section-heading"><h2 id="recent-alerts-heading">待处置告警</h2><a href={path} onClick={event => onNavigate(event, path)}>查看全部<Icon name="arrow" size={16} /></a></div>
-    <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {query.data && (query.data.items.length === 0
       ? <div className="overview-empty"><Icon name="bell" size={26} /><strong>暂无待处置告警</strong>请同时核对来源与任务状态。</div>
       : <ul className="recent-list">{query.data.items.map(alert => {

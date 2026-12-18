@@ -1,10 +1,19 @@
+import { useEffect, useState } from 'react'
 import { Alert, Button, Spin } from 'antd'
 import { Icon } from './Icon'
 
-export function QueryState({ loading, error, retry, data }: { loading: boolean; data?: unknown; error?: string; retry: () => void }) {
+export function QueryState({ loading, error, retry, data, retryAt }: { retryAt?: number; loading: boolean; data?: unknown; error?: string; retry: () => void }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!retryAt || retryAt <= Date.now()) return
+    setNow(Date.now())
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(2147483647, retryAt - Date.now() + 1))
+    return () => window.clearTimeout(timer)
+  }, [retryAt])
   if (loading && data === undefined) return <p className="loading" role="status"><Spin size="small" />正在加载…</p>
   if (error) return <Alert className="query-error" type="error" showIcon title={error}
-    action={<Button onClick={retry} icon={<Icon name="refresh" size={16} />}>重新加载</Button>} />
+    action={<Button disabled={!!retryAt && retryAt > now && retryAt > Date.now()} onClick={retry} icon={<Icon name="refresh" size={16} />}>重新加载</Button>} />
+  if (loading) return <span className="refreshing" aria-label="正在刷新"><Spin size="small" /></span>
   return null
 }
 
@@ -13,6 +22,8 @@ export function Pagination({ offset, count, hasMore, onPage, pageSize = 25 }: { 
   return <div className="pagination" role="group" aria-label="分页">
     <Button disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - pageSize))}><Icon name="right" size={15} />上一页</Button>
     <span role="status">{count ? `${offset + 1}—${offset + count} 条` : '0 条'}</span>
-    <Button disabled={!hasMore} onClick={() => onPage(offset + count)}>下一页<Icon name="right" size={15} /></Button>
+    <Button disabled={!hasMore || !count || offset + count > 1_000_000} onClick={() => onPage(offset + count)}>下一页<Icon name="right" size={15} /></Button>
+    {offset > 0 && count === 0 && <Button onClick={() => onPage(0)}>返回第一页</Button>}
+    {hasMore && offset + count > 1_000_000 && <span>已达分页上限，请缩小筛选范围。</span>}
   </div>
 }

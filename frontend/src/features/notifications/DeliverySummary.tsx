@@ -24,7 +24,7 @@ export function AlertDelivery({ id, onNavigate }: Links & { id: string }) {
       <strong>飞书通知</strong>
       <a href={target} onClick={event => onNavigate(event, target)}>查看投递记录</a>
     </div>
-    <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {query.data && <p role="status">{item ? <DeliveryStatus item={item} /> : '此告警没有投递记录。'}</p>}
   </>
 }
@@ -38,7 +38,7 @@ function Attention({ status, onNavigate }: Links & { status: 'dead' | 'retry_wai
     <a href={target} onClick={event => onNavigate(event, target)}>
       <Icon name={status === 'dead' ? 'error' : 'clock'} />{statusNames[status]}
     </a>
-    <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {query.data && <div role="status">{item
       ? <><span>{item.alert_id ? '告警通知' : '测试消息'} · </span><DeliveryStatus item={item} />{query.data.has_more && ' · 还有其他记录'}</>
       : <span className="muted">暂无记录</span>}</div>}

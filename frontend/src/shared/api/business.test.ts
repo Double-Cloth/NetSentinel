@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
+import { ApiError } from './client'
+import { transientFailure, errorMessage, requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -54,7 +55,7 @@ describe('业务 API', () => {
     }))
     const request = requestAPI('/tasks')
     deadline.abort(new DOMException('timed out', 'TimeoutError'))
-    await expect(request).rejects.toMatchObject({ status: 0, message: '请求超时，请重试。已填写内容仍保留。' })
+    await expect(request).rejects.toMatchObject({ status: 0, message: '请求超时，请重试。' })
   })
   it('401 通知登录入口，时间筛选保留 UTC 口径', async () => {
     const dispatchEvent = vi.fn()
@@ -78,10 +79,10 @@ describe('业务 API', () => {
     controller.abort('切换页面')
     await expect(result).rejects.toBe('切换页面')
   })
-  it('按毫秒向下取整，覆盖纪元之前与精确解码的时间边界', () => {
-    expect(formatTime(-1)).toBe('1969-12-31 23:59:59.999 UTC')
-    expect(formatTime({ rawJSON: '-62135596799999999' })).toBe('0001-01-01 00:00:00.000 UTC')
-    expect(formatTime({ rawJSON: '253402300799999999' })).toBe('9999-12-31 23:59:59.999 UTC')
+  it('保留微秒，覆盖纪元之前与精确解码的时间边界', () => {
+    expect(formatTime(-1)).toBe('1969-12-31 23:59:59.999999 UTC')
+    expect(formatTime({ rawJSON: '-62135596799999999' })).toBe('0001-01-01 00:00:00.000001 UTC')
+    expect(formatTime({ rawJSON: '253402300799999999' })).toBe('9999-12-31 23:59:59.999999 UTC')
   })
 })
 
@@ -95,4 +96,12 @@ it('已取消的旧响应不能使新会话失效', async () => {
   await expect(result).rejects.toBe('已切换页面')
   expect(dispatchEvent).not.toHaveBeenCalled()
   expect(datetimeValue('-1')).toBe('1969-12-31T23:59:59')
+})
+
+it('权限、版本、解析和未实现错误均不能复用旧快照', () => {
+  for (const status of [401, 403, 404, 409, 422, 501]) expect(transientFailure(new ApiError('', status))).toBe(false)
+  for (const status of [0, 429, 502, 503]) expect(transientFailure(new ApiError('', status))).toBe(true)
+  expect(errorMessage(new ApiError('拒绝', 403, 'test', [], 'ORIGIN_DENIED'))).toContain('访问地址')
+  expect(errorMessage(new ApiError('拒绝', 409, 'test', [], 'RAW_INTEGRITY_FAILED'))).toContain('行摘要')
+  expect(datetimeValue('253402300799999999')).toBe('9999-12-31T23:59:59')
 })

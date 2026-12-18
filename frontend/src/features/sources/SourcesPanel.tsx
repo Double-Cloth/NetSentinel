@@ -66,7 +66,7 @@ export function RecentSources({ session, onNavigate }: Pick<DatasetNavigation, '
   const query = useAPI<Page<Source>>('/log-sources?order=attention&limit=3', { pollWhen: refreshSources })
   return <section className="panel sources-preview" aria-labelledby="recent-sources-heading">
     <div className="section-heading"><h2 id="recent-sources-heading">日志源状态</h2><a href={sourcePath} onClick={event => onNavigate(event, sourcePath)}>查看全部来源<Icon name="arrow" size={16} /></a></div>
-    <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {query.data && (query.data.items.length === 0
       ? <div className="overview-empty">
           <Icon name="database" size={26} /><strong>尚未配置日志源</strong>
@@ -174,7 +174,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
   }
 
   return <>
-    <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {query.data && <section className="panel" aria-labelledby="source-heading">
       <div className="section-heading"><h2 id="source-heading">{query.data.name}</h2><Button onClick={() => { query.reload(); attempts.reload() }}>刷新状态</Button></div>
       <p>{formats[query.data.format]} · {healthLabels[query.data.health]} · 每 {query.data.interval_seconds} 秒</p>
@@ -191,7 +191,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: DatasetNav
     {selected && <AttemptDetail key={selected} path={apiPath + '/attempts/' + encodeURIComponent(selected)} onNavigate={onNavigate} />}
     <section className="panel" aria-labelledby="attempts-heading">
       <h2 id="attempts-heading">采集与测试记录</h2>
-      <QueryState loading={attempts.loading && !attempts.data} error={attempts.error} retry={attempts.reload} />
+      <QueryState {...attempts} retry={attempts.reload} />
       {attempts.data && <>
         {attempts.data.items.length ? <div className="table-scroll" role="region" aria-label="采集与测试记录表" tabIndex={0}>
           <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={attempts.data.items}
@@ -219,7 +219,7 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Dataset
   const query = useAPI<Attempt>(path, { pollWhen: pendingAttempt })
   const item = query.data
   return <section className="panel" aria-labelledby="attempt-heading">
-    <h2 id="attempt-heading">执行详情</h2><QueryState loading={query.loading && !item} error={query.error} retry={query.reload} />
+    <h2 id="attempt-heading">执行详情</h2><QueryState {...query} retry={query.reload} />
     {item && <>
       <p role="status">{attemptKinds[item.kind]} · {attemptLabels[item.status]}</p>
       {item.error && <p className="error-message">{item.error.message} <code>{item.error.code}</code></p>}

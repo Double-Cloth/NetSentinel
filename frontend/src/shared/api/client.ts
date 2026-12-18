@@ -5,7 +5,7 @@ export interface Health {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public readonly status: number, public readonly requestId?: string, public readonly details?: { path: string; message: string }[], public readonly code?: string) {
+  constructor(message: string, public readonly status: number, public readonly requestId?: string, public readonly details?: { path: string; message: string }[], public readonly code?: string, public readonly retryAt?: number) {
     super(message)
     this.name = 'ApiError'
   }
@@ -17,13 +17,31 @@ export const sessionCheck = 'netsentinel:session-check'
 export type JSONDecoder = (source: string) => unknown
 const requestTimeoutMS = 30_000
 
+// 只保存限流截止时间，不存请求正文、凭据或响应。不同方法、资源之间互不阻塞。
+const cooldowns = new Map<string, number>()
+
+export function retryDeadline(value: string | null, now: number) {
+  if (!value) return
+  const deadline = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value)
+  return Number.isSafeInteger(deadline) && deadline > now ? deadline : undefined
+}
+
+function waitMessage(deadline: number) {
+  return '请在 ' + Math.max(1, Math.ceil((deadline - Date.now()) / 1000)) + ' 秒后重试。'
+}
+
 // 业务接口的 401 才触发重新登录，认证错误由入口表单呈现。
 export async function send<T>(path: string, options: RequestInit, kind: 'business' | 'auth' | 'health', decode?: JSONDecoder) {
+  options.signal?.throwIfAborted()
+  const key = (options.method ?? 'GET') + ' ' + path.split('?')[0]
+  const until = cooldowns.get(key)
+  if (until && until > Date.now()) throw new ApiError(waitMessage(until), 429, undefined, undefined, undefined, until)
+  if (until) cooldowns.delete(key)
   const headers = options.headers instanceof Headers || Array.isArray(options.headers)
     ? new Headers(options.headers) : { ...options.headers, Accept: 'application/json' }
   if (headers instanceof Headers) headers.set('Accept', 'application/json')
   const deadline = AbortSignal.timeout(kind === 'health' ? 6000 : requestTimeoutMS)
-  const retry = kind === 'business' ? '请重试。已填写内容仍保留。' : '请重试。'
+  const retry = options.method && options.method !== 'GET' && kind === 'business' ? '请先核对操作结果，再决定是否重试。' : '请重试。'
   const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
   function throwIfAborted() {
     if (!signal.aborted) return
@@ -54,8 +72,15 @@ export async function send<T>(path: string, options: RequestInit, kind: 'busines
   const invalid = kind === 'health' ? '服务响应格式无效，请重新检查。' : '服务响应格式无效，请重试。'
   if (kind === 'health' && (!body || typeof body !== 'object')) throw new ApiError(invalid, status)
   if (!response.ok && !(kind === 'health' && status === 503)) {
+    const retryAt = status === 429 ? retryDeadline(response.headers.get('Retry-After'), Date.now()) : undefined
+    if (retryAt) {
+      for (const [resource, end] of cooldowns) if (end <= Date.now()) cooldowns.delete(resource)
+      cooldowns.set(key, Math.max(cooldowns.get(key) ?? 0, retryAt))
+    }
     const message = body?.error?.message
-    throw new ApiError(typeof message === 'string' ? message : '请求失败，请重试。', status, body?.request_id, body?.error?.details, body?.error?.code)
+    const reason = typeof message === 'string' && message ? message : '请求失败（HTTP ' + status + '）'
+    const requestId = body?.request_id || response.headers.get('X-Request-ID') || undefined
+    throw new ApiError(retryAt ? reason + '。' + waitMessage(retryAt) : reason, status, requestId, body?.error?.details, body?.error?.code, retryAt)
   }
   if (body?.data == null) throw new ApiError(invalid, status, body?.request_id)
   return { status, data: body.data, requestId: body.request_id }

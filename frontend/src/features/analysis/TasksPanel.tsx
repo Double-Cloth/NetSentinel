@@ -17,11 +17,7 @@ function taskOrigin(task: Task) {
 }
 
 function eventTime(value: number) {
-  // 与精确 JSON 解码器兼容，保留毫秒以下的有效位。
-  const us = BigInt(JSON.stringify(value))
-  const remainder = Number((us % 1000n + 1000n) % 1000n)
-  const time = formatTime(value).replace(' UTC', '')
-  return remainder ? time + String(remainder).padStart(3, '0') : time.replace(/\.000$/, '')
+  return formatTime(value).replace(/(?:\.000)? UTC$/, '')
 }
 
 export function eventRange(task: Pick<Task, 'first_event_us' | 'last_event_us'>) {
@@ -60,7 +56,7 @@ export function TasksPanel({ session, search, onNavigate, go }: DatasetNavigatio
       <Button htmlType="reset" onClick={() => go('/tasks')}>清除筛选</Button>
     </form></search>
     <section className="panel" aria-labelledby="tasks-heading"><div className="section-heading"><h2 id="tasks-heading">任务列表</h2><Button loading={query.loading} onClick={query.reload}>刷新任务</Button></div>
-      <QueryState loading={query.loading && !query.data} error={query.error} retry={query.reload} />
+      <QueryState {...query} retry={query.reload} />
       {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请核对筛选条件或输入状态。" /> : (
         <div className="table-scroll" role="region" aria-label="分析任务列表" tabIndex={0}>
           <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={query.data.items}
@@ -108,7 +104,7 @@ export function TaskDetail({ id, session, onNavigate, go }: DatasetNavigation & 
   const sourceInput = useAPI<Dataset>('/datasets/' + (task?.dataset_id ?? ''), { enabled: !!task?.dataset_id })
   const sourceLink = sourceInput.data?.batch ? '/settings/sources/' + sourceInput.data.batch.source_id : undefined
   return <>
-    <QueryState loading={query.loading && !task} error={query.error} retry={query.reload} />
+    <QueryState {...query} retry={query.reload} />
     {task && <section className="panel" aria-labelledby="task-detail-heading">
       <div className="section-heading">
         <h2 id="task-detail-heading">{task.source_host || '主机未知'} · {taskOrigin(task)}</h2>
