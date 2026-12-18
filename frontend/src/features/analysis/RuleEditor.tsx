@@ -1,3 +1,4 @@
+import { describeRule } from './explainFinding'
 import { Alert, Button, Input, Select } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { SandboxPanel } from './SandboxPanel'
@@ -95,7 +96,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     try {
       if (action === 'publish') {
         if (!readyToPublish || !saved) return
-        if (!await confirm('将 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布为不可变版本，确定继续？', '发布修订', false)) return
+        if (!await confirm('规则 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布后，使用该规则的新任务会自动切换到新版本。确定发布吗？', '发布修订', false)) return
         const result = await requestAPI<PublishedRule>('/rules/' + id + '/publish',
           jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeExactJSON)
         setSaved({ ...saved, row_version: result.row_version }); setPublished(result)
@@ -106,11 +107,11 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw }, session.csrf_token)
       id = validated.rule_id
       if (action !== 'save' || !canSave) {
-        setMessage('规则校验通过。摘要 ' + validated.spec_hash)
+        setMessage('规则校验通过。' + describeRule(decodeExactJSON(raw) as PublishedRule['snapshot']['spec']))
         return
       }
       if (saved && id !== saved.rule_id) {
-        setInvalid(true); setError('/rule_id · 编辑现有草稿时请保留原规则 ID。创建其他规则请使用“新建草稿”。')
+        setInvalid(true); setError('编辑现有草稿时请保留原规则 ID。创建其他规则请使用“新建草稿”。')
         return
       }
       const revision = saved?.draft_revision ?? 0
@@ -122,8 +123,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       setSaved(result); setRaw(prettyJSON(result.spec)); setConflictID('')
       setMessage(id + ' 草稿修订 ' + result.draft_revision + ' 已保存。')
     } catch (failure) {
-      const path = failure instanceof ApiError ? failure.details?.[0]?.path : undefined
-      setError((path ? path + ' · ' : '') + errorMessage(failure))
+      setError(errorMessage(failure))
       setInvalid(failure instanceof ApiError && failure.status === 422)
       if (failure instanceof ApiError && failure.status === 409) setConflictID(id)
       window.requestAnimationFrame(() => {
@@ -154,6 +154,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
           options={Object.entries(ruleKinds).map(([value, label]) => ({ value, label }))} />
         <small>填写规则 ID 和名称，再按日志来源调整模板。</small>
       </div>}
+      {published && <p>已发布版本的检测方式　{describeRule(published.snapshot.spec)}</p>}
       {saved && <p>当前草稿修订 {saved.draft_revision || '尚未保存'}。</p>}
       <div className="field">
         <div className="overview-row"><label htmlFor="rule-json">规则 JSON（必填）</label>

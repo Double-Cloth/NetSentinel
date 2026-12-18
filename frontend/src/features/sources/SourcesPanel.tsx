@@ -1,3 +1,4 @@
+import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
 import { useConfirm } from '../../shared/ui/useConfirm'
@@ -210,8 +211,9 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
         {query.data.health === 'pending' && managed && <p className="stage-note">请在采集设置中绑定部署授权条目，再测试连接。</p>}
         <p>{formats[query.data.format]} · <SourceHealth health={query.data.health} />{!deleted && <> · 每 {query.data.interval_seconds} 秒</>}</p>
         <p>最近成功 {utcTime(query.data.last_success_at_us)}{!deleted && <><br />下次采集 {utcTime(query.data.next_collection_at_us)}</>}</p>
-        {query.data.last_error && <p className="error-message">{query.data.last_error.message} <code>{query.data.last_error.code}</code></p>}
-        <p>已提交断点 {query.data.next_offset} 字节{!deleted && <> · 下次读取第 {query.data.next_line} 行</>}{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
+        {query.data.last_error && <p className="error-message">{query.data.last_error.message}</p>}
+        <p>已读取到第 {query.data.next_offset} 字节{!deleted && <> · 下次读取第 {query.data.next_line} 行</>}</p>
+        {query.data.generation && <details><summary>采集文件标识</summary><code>{query.data.generation}</code></details>}
         <p><a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次</a></p>
         {managed ? <div className="form-actions">
           <Button type={!query.data.enabled && query.data.health !== 'pending' ? 'primary' : 'default'} disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</Button>
@@ -258,11 +260,11 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Navigat
     <h2 id="attempt-heading" tabIndex={-1}>执行详情</h2><QueryState {...query} retry={query.reload} />
     {item && <>
       <p role="status">{attemptKinds[item.kind]} · {attemptLabels[item.status]}</p>
-      {item.error && <p className="error-message">{item.error.message} <code>{item.error.code}</code></p>}
-      {item.status === 'succeeded' && item.kind !== 'test' && <p>本次消费 {item.consumed_bytes} 字节 · 有效 {item.valid_lines} / 异常 {item.error_lines} / 忽略 {item.ignored_lines} 行</p>}
+      {item.error && <p className="error-message">{item.error.message}</p>}
+      {item.status === 'succeeded' && item.kind !== 'test' && <p>本次读取 {item.consumed_bytes} 字节 · 有效 {item.valid_lines} / 异常 {item.error_lines} / 忽略 {item.ignored_lines} 行</p>}
       {item.batch_id && <a href={'/datasets/' + item.batch_id} onClick={event => onNavigate(event, '/datasets/' + item.batch_id)}>查看不可变批次</a>}
       {!!item.preview?.length && <details open><summary>采样诊断（最多 100 行）</summary>
-        <ol>{item.preview.map(line => <li key={line.line_no}>第 {line.line_no} 行 · {classifications[line.status]} {line.code && <code>{line.code}</code>}</li>)}</ol>
+        <ol>{item.preview.map(line => <li key={line.line_no}>第 {line.line_no} 行 · {classifications[line.status]} {line.code && diagnostic(line.code)}</li>)}</ol>
       </details>}
       {item.kind === 'test' && item.status === 'succeeded' && <p>连接已通过。测试不会推进断点或生成批次。请核对诊断后在采集设置中启用定时采集。</p>}
     </>}

@@ -1,3 +1,4 @@
+import { ListHeading } from '../../shared/ui/ListHeading'
 import { EditName, ResourceTable } from '../../shared/ui/ResourceTable'
 import { ApiError } from '../../shared/api/client'
 import { FilterForm, sourceField } from '../../shared/ui/FilterPanel'
@@ -15,19 +16,22 @@ export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & 
   if (!params.has('limit')) params.set('limit', '25')
   const query = useAPI<Page<Dataset>>(`/datasets?${params}`, { retainOnRefresh: true })
   return <>
-    <p className="page-description">查看定时采集批次、补录快照、事件和原文。</p>
+    <ListHeading title="数据集" action="补录授权日志" icon="upload">
+      {session.permissions.includes('datasets.import') && (close => <UploadForm session={session} onImported={query.reload} onNavigate={onNavigate} close={close} />)}
+    </ListHeading>
+    <p className="page-description">按主机查看本页日志。打开数据集可核对原文和未能识别的行。</p>
     {params.has('log_source_id') && <p>当前仅显示选定日志源的采集批次。 <a href="/datasets" onClick={event => onNavigate(event, '/datasets')}>查看全部数据集</a></p>}
     <section className="panel" aria-labelledby="datasets-heading">
       <div className="section-heading"><h2 id="datasets-heading" tabIndex={-1}>数据集列表</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新数据集</RefreshButton></div>
       <FilterForm path="/datasets" params={params} go={go} label="筛选数据集" time fields={[
-        { name: 'q', label: '名称、主机或数据集 ID' }, sourceField, { name: 'log_source_id', label: '日志源 ID' },
+        { name: 'q', label: '名称、主机或数据集 ID' }, sourceField, { advanced: true, name: 'log_source_id', label: '日志源 ID' },
         { name: 'status', label: '状态', options: { ready: '就绪', failed: '无有效事件' } },
         { name: 'origin', label: '输入方式', options: { automatic: '定时采集', manual: '手工补录' } },
       ]} />
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
-        {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的数据集。{session.permissions.includes('datasets.import') ? '可在下方补录授权日志。' : '请联系管理员配置日志来源或补录。'}</>} /> : <ResourceTable key={search} label="数据集列表" items={query.data.items}
-            identify={item => item.id} describe={item => item.source_host + ' · ' + formatTime(item.created_at_us)}
+        {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的数据集。{session.permissions.includes('datasets.import') ? '可点击上方「补录授权日志」添加文件。' : '请联系管理员配置日志来源或补录。'}</>} /> : <ResourceTable key={search} label="数据集列表" items={query.data.items}
+            groupBy={item => item.source_host} identify={item => item.id} describe={item => item.source_host + ' · ' + formatTime(item.created_at_us)}
             reload={query.reload} disabled={!!query.error || query.loading}
             actions={item => <>
               <a href={'/datasets/' + item.id} onClick={event => onNavigate(event, '/datasets/' + item.id)}>查看详情</a>
@@ -41,8 +45,8 @@ export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & 
               run: item => requestAPI('/datasets/' + item.id, { method: 'DELETE' }, session.csrf_token),
             }] : []}
             columns={[
-              { ...column('来源主机 / 格式'), rowScope: 'row',
-                render: (_, dataset) => <>{dataset.display_name && <><strong>{dataset.display_name}</strong><br /></>}{dataset.source_host}<br /><span className="muted">{formats[dataset.format] ?? dataset.format} · {dataset.batch ? '定时采集' : '手工补录'}</span></> },
+              { ...column('名称 / 格式'), rowScope: 'row',
+                render: (_, dataset) => <>{dataset.display_name || formats[dataset.format]}<br /><span className="muted">{dataset.display_name && formats[dataset.format] + ' · '} {dataset.batch ? '定时采集' : '手工补录'}</span></> },
               { ...column('状态'),
                 render: (_, dataset) => <span className="state" data-tone={dataset.status === 'ready' ? 'success' : 'danger'}>{dataset.status === 'ready' ? '就绪' : '无有效事件'}</span> },
               { ...column('有效 / 异常 / 忽略'),
@@ -53,11 +57,12 @@ export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & 
         <PageControls page={query.data} onPage={value => go(pageURL('/datasets', params, value))} />
       </>}
     </section>
-    {session.permissions.includes('datasets.import') ? <UploadForm session={session} onImported={query.reload} onNavigate={onNavigate} /> : <p className="muted">当前为只读访问，只有管理员可以补录日志。</p>}
+    {!session.permissions.includes('datasets.import') && <p className="muted">当前为只读访问，只有管理员可以补录日志。</p>}
   </>
 }
 
-function UploadForm({ session, onImported, onNavigate }: { session: Session; onImported: () => void; onNavigate: Navigation['onNavigate'] }) {
+function UploadForm({ session, onImported, onNavigate, close }: { close: () => void; session: Session; onImported: () => void; onNavigate: Navigation['onNavigate'] }) {
+  const [host, setHost] = useState('')
   const [file, setFile] = useState<File>()
   const [format, setFormat] = useState('ssh_rfc3339')
   const [pending, setPending] = useState(false)
@@ -88,13 +93,12 @@ function UploadForm({ session, onImported, onNavigate }: { session: Session; onI
     }
     finally { setPending(false) }
   }
-  return <section className="panel" aria-labelledby="upload-heading">
-    <h2 id="upload-heading" tabIndex={-1}>补录授权日志</h2>
-    <p>文件以不可变快照保存，完全相同的内容和解析参数复用已有输入。最多 4 MiB，UTF-8 编码；无有效事件时保留诊断。</p>
-    <form data-unsaved={!!file && !result} inert={pending} aria-busy={pending} onChange={() => { setResult(null); setError(''); setInvalid('') }} className="business-form split" method="post" action="/api/v1/datasets" encType="multipart/form-data" aria-labelledby="upload-heading" onSubmit={submit}>
+  return <>
+    <p>请选择已获授权的 UTF-8 日志。文件内容和解析设置都相同时，会沿用已有数据集。</p>
+    <form data-unsaved={(!!file || !!host || format !== 'ssh_rfc3339') && !result} inert={pending} aria-busy={pending} onChange={() => { setResult(null); setError(''); setInvalid('') }} className="business-form split" method="post" action="/api/v1/datasets" encType="multipart/form-data" aria-label="补录授权日志" onSubmit={submit}>
       <div className="field"><label htmlFor="upload-format">日志格式（必填）</label><Select id="upload-format" value={format} onChange={value => { setFormat(value); setError(''); setResult(null) }}
           options={Object.entries(formats).map(([value, label]) => ({ value, label }))} /></div>
-      <div className="field"><label htmlFor="upload-host">来源主机（必填）</label><Input id="upload-host" aria-invalid={invalid === 'upload-host' || undefined} name="source_host" required maxLength={255} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="host-help" /><small id="host-help">SSH 须与日志中的主机名完全一致；Nginx 填写授权来源的稳定标识。</small></div>
+      <div className="field"><label htmlFor="upload-host">来源主机（必填）</label><Input id="upload-host" aria-invalid={invalid === 'upload-host' || undefined} name="source_host" value={host} onChange={event => setHost(event.target.value)} required maxLength={255} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="host-help" /><small id="host-help">SSH 须与日志中的主机名完全一致；Nginx 填写授权来源的稳定标识。</small></div>
       {format === 'ssh_rfc3164' && <>
         <div className="field"><label htmlFor="upload-year">日志年份（必填）</label><Input id="upload-year" aria-invalid={invalid === 'upload-year' || undefined} name="year" type="number" min="1" max="9999" step="1" required /></div>
         <div className="field"><label htmlFor="upload-timezone">日志时区（必填）</label><Input id="upload-timezone" aria-invalid={invalid === 'upload-timezone' || undefined} name="timezone" required placeholder="+08:00" aria-describedby="timezone-help" /><small id="timezone-help">使用 UTC 或固定偏移，例如 +08:00；不会按浏览器时区推断。</small></div>
@@ -105,11 +109,11 @@ function UploadForm({ session, onImported, onNavigate }: { session: Session; onI
       </Upload></div>
       {file && <small>文件大小 {file.size.toLocaleString('zh-CN')} 字节</small>}
       <div className="form-actions">
-        <a href="#datasets-heading">返回数据集列表</a>
+        <Button disabled={pending} onClick={close}>{result ? '返回列表' : '取消'}</Button>
         <Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在解析并保存…' : '补录文件'}</Button>
       </div>
       <p className="error-message" role="alert" ref={summary} tabIndex={-1}>{error}</p>
-      {result && <div role="status"><p>{result.reused ? '已复用已有数据集。' : '已保存不可变数据集。'}{result.dataset.status === 'failed' ? '没有有效事件，请查看解析诊断。' : `有效 ${result.dataset.valid_lines} 行，异常 ${result.dataset.error_lines} 行，忽略 ${result.dataset.ignored_lines} 行。`}</p><a href={`/datasets/${result.dataset.id}`} onClick={event => onNavigate(event, `/datasets/${result.dataset.id}`)}>查看本次数据集</a></div>}
+      {result && <div role="status"><p>{result.reused ? '已复用已有数据集。' : '日志已保存。'}{result.dataset.status === 'failed' ? '未识别到可分析的日志，请查看异常行并核对格式。' : `有效 ${result.dataset.valid_lines} 行，异常 ${result.dataset.error_lines} 行，忽略 ${result.dataset.ignored_lines} 行。`}</p><a href={`/datasets/${result.dataset.id}`} onClick={event => onNavigate(event, `/datasets/${result.dataset.id}`)}>查看本次数据集</a></div>}
     </form>
-  </section>
+  </>
 }

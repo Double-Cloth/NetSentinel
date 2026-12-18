@@ -1,3 +1,5 @@
+import { diagnostic } from '../../shared/api/diagnostics'
+import { ListHeading } from '../../shared/ui/ListHeading'
 import { EditName, ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { decodeExactJSON } from '../../shared/api/client'
 import { FilterForm, datasetField } from '../../shared/ui/FilterPanel'
@@ -45,7 +47,10 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
     run: task => requestAPI('/tasks/' + task.id, jsonRequest('DELETE', { row_version: task.row_version }), session.csrf_token),
   })
   return <>
-    <p className="page-description">采集或补录的批次就绪后，系统按日志来源匹配已启用的规则并创建任务。管理员和分析员也可手动复核。</p>
+    <ListHeading title="分析任务" action="手动复核" icon="task">
+      {session.permissions.includes('tasks.create') && (close => <CreateTask session={session} datasetID={params.get('dataset_id') ?? ''} go={go} close={close} />)}
+    </ListHeading>
+    <p className="page-description">任务按创建日期（UTC）排列。新日志使用这台主机启用的规则，重跑沿用原任务的规则和数据。</p>
     <section className="panel" aria-labelledby="tasks-heading">
       <div className="section-heading"><h2 id="tasks-heading" tabIndex={-1}>任务列表</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新任务</RefreshButton></div>
       <FilterForm path="/tasks" params={params} go={go} label="筛选任务" time fields={[
@@ -54,9 +59,9 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
         { name: 'origin', label: '触发方式', options: taskOrigins }, datasetField,
       ]} />
       <QueryState {...query} retry={query.reload} />
-      {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请核对筛选条件或输入状态。" /> : (
-        <ResourceTable key={search} label="分析任务列表" items={query.data.items} identify={item => item.id}
-            describe={task => (task.display_name || task.source_host) + ' · ' + task.id}
+      {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请检查筛选条件、日志是否就绪，以及这台主机是否启用了规则。" /> : (
+        <ResourceTable key={search} label="分析任务列表" groupBy={task => formatTime(task.created_at_us).slice(0, 10)} groupMode="date" items={query.data.items} identify={item => item.id}
+            describe={task => (task.display_name || task.source_host) + ' · ' + formatTime(task.created_at_us)}
             reload={query.reload} disabled={!!query.error}
             actions={item => <>
               <a href={'/tasks/' + item.id} onClick={event => onNavigate(event, '/tasks/' + item.id)}>查看详情</a>
@@ -76,18 +81,18 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
                 render: (_, task) => eventRange(task) },
               { ...column('状态 / 阶段'),
                 render: (_, task) => <><span className="state" data-tone={task.status === 'succeeded' ? 'success' : task.status === 'failed' ? 'danger' : undefined}>{taskStatus[task.status]}</span>
-                    <br /><span className="muted">{phases[task.phase] ?? task.phase}</span>
-                    {task.error_code && <><br /><code>{task.error_code}</code></>}</> },
+                    {task.status !== 'succeeded' && <><br /><span className="muted">{phases[task.phase] ?? task.phase}</span></>}
+                    {task.error_code && <><br />{diagnostic(task.error_code)}</>}</> },
               { ...column('已读取 / 总事件'),
                 render: (_, task) => <>{task.processed_events} / {task.total_events}</> },
               { ...column('新增 / 复用告警'),
                 render: (_, task) => <>{task.new_alerts} / {task.reused_alerts}</> },
-              { ...column('任务创建时间'),
-                render: (_, task) => formatTime(task.created_at_us) },
+              { ...column('创建时间（UTC）'),
+                render: (_, task) => <time title={formatTime(task.created_at_us)}>{formatTime(task.created_at_us).slice(11, 19)}</time> },
             ]} />
       )}<PageControls page={query.data} onPage={offset => go(pageURL('/tasks', params, offset))} /></>}
     </section>
-    {session.permissions.includes('tasks.create') ? <CreateTask session={session} datasetID={params.get('dataset_id') ?? ''} go={go} /> : <p className="muted">审计者仅可查看任务与证据。</p>}
+    {!session.permissions.includes('tasks.create') && <p className="muted">审计者仅可查看任务与证据。</p>}
   </>
 }
 
@@ -119,13 +124,13 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
       {task.deleted && <p>已从列表删除，保留历史快照。</p>}
       <p>日志时段（UTC）　{eventRange(task)}</p>
       <p className="muted">任务创建时间　{formatTime(task.created_at_us)}</p>
-      <p className="muted">任务 ID　<code>{task.id}</code></p>
+      <details><summary>任务编号</summary><code>{task.id}</code></details>
       <p role="status">{taskStatus[task.status] ?? task.status}{isActive(task) && ' · ' + (phases[task.phase] ?? task.phase)} · 已读取 {task.processed_events} / {task.total_events} 条事件</p>
       {isActive(task) && task.total_events > 0 && <Progress aria-label="读取进度" percent={Math.floor(task.processed_events * 100 / task.total_events)} />}
-      <p>规则快照：{snapshots.map(snapshot => snapshot.spec.rule_id + ' v' + snapshot.version).join('、')}</p>
+      <p>本次使用的规则　{snapshots.map(snapshot => snapshot.spec.name + ' v' + snapshot.version).join('、')}</p>
       <QueryState {...sourceInput} retry={sourceInput.reload} />
       <p>新增告警 {task.new_alerts}，复用告警 {task.reused_alerts}。{task.stats.engine_elapsed_ns !== undefined && `引擎耗时 ${(task.stats.engine_elapsed_ns / 1e6).toFixed(2)} ms。`}</p>
-      {task.error_code && <p className="error-message" role="alert">执行失败：{task.error_code}。阶段：{phases[task.phase] ?? task.phase}。没有发布本次暂存结果，可在排除原因后重跑原快照。</p>}
+      {task.error_code && <p className="error-message" role="alert">{diagnostic(task.error_code)} 本次结果未发布。</p>}
       <div className="task-actions">
         <div className="actions">
           <a href={`/alerts?task_id=${id}`} onClick={event => onNavigate(event, `/alerts?task_id=${id}`)}>查看本任务告警</a>
@@ -134,7 +139,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
         </div>
         {session.permissions.includes('tasks.create') && <Button type={task.status === 'failed' ? 'primary' : 'default'} disabled={pending || isActive(task) || !!query.error || query.loading} onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</Button>}
       </div>
-      <p className="error-message" role="alert">{error}</p><JSONDetails title="固定快照、摘要与指标" value={{ snapshot_hash: task.snapshot_hash, snapshot: task.snapshot, stats: task.stats }} />
+      <p className="error-message" role="alert">{error}</p><JSONDetails title="固定快照、摘要与指标" value={{ error_code: task.error_code, snapshot_hash: task.snapshot_hash, snapshot: task.snapshot, stats: task.stats }} />
     </section>}
   </>
 }

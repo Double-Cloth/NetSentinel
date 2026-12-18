@@ -102,7 +102,10 @@
 | `GET /api/v1/rules/{id}/draft` | 管理 | 返回草稿详情，含校验结果、`draft_revision,row_version,spec,updated_at_us` |
 | `PUT /api/v1/rules/{id}/draft` | 管理 | `draft_revision,spec`，路径与 `spec.rule_id` 一致。修订 0 创建，否则按原修订更新，返回新草稿 |
 | `POST /api/v1/rules/{id}/publish` | 管理 | `draft_revision` 为正整数，`row_version` 取草稿详情中的对象版本（从未发布时为 0）。201 返回发布记录 |
-| `PATCH /api/v1/rules/{id}/enabled` | 管理 | `enabled,row_version`，返回发布记录。启停改变时递增对象版本，保留检测版本 |
+| `GET /api/v1/rules/hosts/list` | 全部 | 主机与日志类型组合分页，支持 `q` 按主机名子串查找。来源为未删除的登记主机和可用数据集，按 `source_host,source` 排序 |
+| `GET /api/v1/rules/hosts/selection` | 全部 | 查询参数 `source_host,source` 精确匹配。返回这两个字段、`row_version,catalog` 和 `rules[]`，每条含 `rule_id,name,version,enabled` |
+| `PUT /api/v1/rules/hosts/selection` | 管理 | 查询参数同上。正文提交读取时的 `row_version,catalog` 及 `rule_ids` 数组。返回保存后的选择。主机设置或可选版本变化返回 409，未知主机、重复或不匹配的规则返回 422 |
+| `PATCH /api/v1/rules/{id}/enabled` | 管理 | 兼容旧客户端，修改未单独配置主机使用的默认值或恢复删除的规则。`enabled,row_version`，返回发布记录。启停改变时递增对象版本，保留检测版本 |
 | `GET /api/v1/rules` | 全部 | 最新发布记录数组，支持 `source,type,enabled,severity,q,deleted`。`q` 查询名称或规则 ID，`deleted=true` 仅查已移出规则，默认仅查当前规则。启用值为 `true` 或 `false`，不分页 |
 | `GET /api/v1/rules/{id}` | 全部 | 最新发布记录。管理员还可读取 `draft`，未发布时可仅有草稿 |
 | `GET /api/v1/rules/{id}/versions` | 全部 | 发布记录按版本倒序分页 |
@@ -137,9 +140,11 @@
 
 任务对象的 `source_host` 为输入数据集的来源主机，`first_event_us` 和 `last_event_us` 为本批次有效事件的最早和最晚 UTC 微秒时间，不包含历史回放前缀。两者可相同。任务创建时间仍为 `created_at_us`。
 
-省略 `rules` 时，选取与来源匹配、当前启用的最新发布版本。显式选择时传 1–100 条来源兼容的发布记录，规则 ID 不重复，版本为正整数，允许已停用规则的历史版本。默认选择无匹配时手动创建返回 422 `NO_MATCHING_RULES`。运行中重跑或幂等键冲突返回 409 `ANALYSIS_CONFLICT`，语义版本不匹配返回 409 `ENGINE_VERSION_UNAVAILABLE`，活动任务达 256 个时返回 429 `ANALYSIS_QUEUE_FULL`。
+自动分析和省略 `rules` 的复核都按来源主机名和日志类型读取设置。未配置时对象版本为 0，沿用默认启用规则。单独保存后只按选中的规则编号取最新兼容发布版本，上限 100 条，空数组表示全部停用。删除规则对全部主机生效，恢复后仍按各自保存的编号匹配。重跑保持原任务快照。
 
-两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。分步部署时先更新 API 后更新 Web，回退时顺序相反，无需迁移数据。
+显式选择时传 1–100 条来源兼容的发布记录，规则 ID 不重复，版本为正整数，允许已停用规则的历史版本。默认选择无匹配时手动创建返回 422 `NO_MATCHING_RULES`。运行中重跑或幂等键冲突返回 409 `ANALYSIS_CONFLICT`，语义版本不匹配返回 409 `ENGINE_VERSION_UNAVAILABLE`，活动任务达 256 个时返回 429 `ANALYSIS_QUEUE_FULL`。
+
+告警详情和列表均含顶层 `source_host,rule_name`，分别取自告警对应的数据集和触发时的规则版本。两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。分步部署时先执行 0015 迁移，再更新 API 和 Web。
 
 [任务](../../backend/internal/analysis/service.go)包括 `id,dataset_id,created_by,origin,created_at_us,snapshot,snapshot_hash,total_events,processed_events,status,phase,new_alerts,reused_alerts,stats` 及适用的 `started_at_us,finished_at_us,error_code`。`origin` 取 `automatic,manual,rerun`，`status` 取 `queued,running,committing,succeeded,failed`。轮询至成功或失败后停止。失败时检查 `phase` 和 `error_code`，暂存结果不可作为正式告警读取。
 
@@ -149,8 +154,8 @@
 
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
-| `GET /api/v1/alerts` | 全部 | 告警分页，可选 `view=summary`，支持 `status,dataset_id,severity,rule_id,src_ip,task_id,assignee_id,from_us,to_us`。`total` 为分页前符合条件的告警总数，超出末页仍返回总数。与当前页共用只读快照。按触发时间倒序、同一微秒按告警 ID 升序。IP 匹配任一证据，每条告警只计一次 |
-| `GET /api/v1/alerts/{id}` | 全部 | 返回 `id,finding,status,assignee_id,assignee_username,row_version,created_at_us`，未分配时负责人字段为空字符串 |
+| `GET /api/v1/alerts` | 全部 | 告警分页，可选 `view=summary`，支持 `source_host,status,dataset_id,severity,rule_id,src_ip,task_id,assignee_id,from_us,to_us`。主机名匹配方式与任务列表一致。`total` 为分页前符合条件的告警总数，超出末页仍返回总数。与当前页共用只读快照。按触发时间倒序、同一微秒按告警 ID 升序。IP 匹配任一证据，每条告警只计一次 |
+| `GET /api/v1/alerts/{id}` | 全部 | 返回 `id,source_host,rule_name,finding,status,assignee_id,assignee_username,row_version,created_at_us`，未分配时负责人字段为空字符串 |
 | `GET /api/v1/alerts/{id}/evidence` | 全部 | 证据分页，每项含 `ordinal,stage_id,event`，按从 1 开始的序号升序 |
 | `GET /api/v1/alerts/assignees` | 管理 | 可转派账号分页，返回已启用的管理员与分析员的 `id,username,role` |
 | `GET /api/v1/alerts/{id}/actions` | 全部 | 处置记录按版本倒序分页 |

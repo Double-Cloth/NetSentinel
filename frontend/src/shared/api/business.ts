@@ -1,3 +1,4 @@
+import { diagnostic } from './diagnostics'
 import { useEffect, useState } from 'react'
 import { ApiError, send, type JSONDecoder } from './client'
 export { sessionCheck, sessionExpired } from './client'
@@ -23,18 +24,31 @@ export function errorMessage(error: unknown): string {
     const hints: Record<string, string> = {
       ORIGIN_DENIED: '请核对访问地址和部署来源。',
       CSRF_INVALID: '请刷新页面以更新会话验证信息。',
-      PERMISSION_DENIED: '请核对当前角色和对象权限。',
-      VERSION_CONFLICT: '请读取最新版本，核对后再提交。',
-      ALERT_VERSION_CONFLICT: '请刷新告警并核对负责人。',
-      ALERT_STATE_CONFLICT: '请核对最新处置状态。',
+      PERMISSION_DENIED: '当前账号没有执行此操作的权限，请联系管理员。',
+      VERSION_CONFLICT: '这条记录已发生变化，请刷新并核对最新内容后再提交。',
+      ALERT_VERSION_CONFLICT: '告警已更新，请刷新后核对负责人。',
+      ALERT_STATE_CONFLICT: '当前状态下无法执行此操作，请核对最新处置记录。',
       IDEMPOTENCY_CONFLICT: '请核对上次操作结果。',
-      RAW_INTEGRITY_FAILED: '请联系管理员核验原始文件和行摘要。',
+      RAW_INTEGRITY_FAILED: '原文校验未通过，请联系管理员核对文件和行摘要。',
       SOURCE_BUSY: '请等待当前采集结束。',
       NOTIFICATION_DISABLED: '请先确认通知配置已启用。',
     }
-    const hint = hints[error.code ?? ''] ?? (error.status === 403 ? '请核对访问权限。' : '')
-    const reference = [error.code, error.requestId && '请求标识：' + error.requestId].filter(Boolean).join(' · ')
-    return [error.message, hint, reference && '（' + reference + '）'].filter(Boolean).join(' ')
+    const code = error.code ?? ''
+    if (code === 'RULE_SCHEMA_INVALID' && error.message.includes('规则身份')) return '请填写规则编号和名称，并保留模板的格式版本。'
+    if (code === 'RULE_FIELD_UNKNOWN') return '所选日志没有这个字段，或字段不适合当前条件。请核对日志类型和字段名称。'
+    if (code === 'RULE_VALUE_TYPE') return '比较值的类型不正确，请检查该字段需要的是数字、文字还是是否选项。'
+    if (code === 'RULE_TYPE_UNSUPPORTED') return '请选择按次数、不同值或事件顺序检测。'
+    if (code === 'CONFIG_INVALID') {
+      const fields: Record<string, string> = { '/source_host': '来源主机名', '/year': '日志年份', '/timezone': '日志时区', '/format': '日志格式' }
+      return '请检查' + (fields[error.details?.[0]?.path ?? ''] ?? '日志格式和解析设置') + '后再提交。'
+    }
+    if (['INPUT_TOO_LARGE', 'LINE_LIMIT_EXCEEDED', 'ENCODING_INVALID'].includes(code)) return diagnostic(code)
+    if (error.status === 429) return error.message
+    if (code === 'VERSION_CONFLICT' && error.message.includes('主机设置')) return error.message
+    if (Object.hasOwn(hints, code)) return hints[code]
+    if (error.status === 403) return '当前账号没有执行此操作的权限，请联系管理员。'
+    if (/^请求失败（HTTP/.test(error.message)) return '服务暂时无法处理请求，请稍后重试。'
+    return error.message
   }
   return '请求失败，请重试。'
 }
@@ -56,7 +70,7 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
   // 表示形式参与请求身份，不写入用户筛选条件或返回地址。
   const path = view ? resource + (resource.includes('?') ? '&' : '?') + 'view=' + view : resource
   const [revision, setRevision] = useState(0)
-  const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; retryAt?: number; receivedAt?: number; signal?: AbortSignal }>({ path, revision })
+  const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; reference?: string; retryAt?: number; receivedAt?: number; signal?: AbortSignal }>({ path, revision })
   useEffect(() => {
     if (!enabled) {
       setState({ path, revision })
@@ -69,7 +83,9 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
       data => { if (!controller.signal.aborted) setState({ path, revision, data, receivedAt: Date.now(), signal: controller.signal }) },
       error => {
         if (controller.signal.aborted) return
-        const failed = { path, revision, error: errorMessage(error), retryAt: error instanceof ApiError ? error.retryAt : undefined, signal: controller.signal }
+        const failed = { path, revision, error: errorMessage(error),
+          reference: error instanceof ApiError ? [error.code, error.requestId].filter(Boolean).join(' · ') : undefined,
+          retryAt: error instanceof ApiError ? error.retryAt : undefined, signal: controller.signal }
         // 仅临时断网或服务故障保留同一查询的快照，权限变化或资源消失立即清空。
         setState(previous => transientFailure(error) && retainOnRefresh && path === previous.path
           ? { ...failed, data: previous.data, receivedAt: previous.receivedAt } : failed)
@@ -101,6 +117,7 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
   return {
     data,
     ...(failed && state.retryAt ? { retryAt: state.retryAt } : {}),
+    ...(failed && state.reference ? { reference: state.reference } : {}),
     error: failed ? failed + lastSuccess : undefined,
     loading: enabled && (!current || (state.data === undefined && !state.error)),
     reload: () => setRevision(value => value + 1),

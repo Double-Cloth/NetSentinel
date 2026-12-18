@@ -19,7 +19,7 @@ export function RefreshButton({ children, onClick, loading, disabled }: RefreshP
     htmlType="button" loading={loading} disabled={disabled || loading} onClick={onClick}>{children}</Button>
 }
 
-export function QueryState({ loading, error, retry, data, retryAt }: { retryAt?: number; loading: boolean; data?: unknown; error?: string; retry: () => void }) {
+export function QueryState({ loading, error, retry, data, retryAt, reference }: { reference?: string; retryAt?: number; loading: boolean; data?: unknown; error?: string; retry: () => void }) {
   const [waiting, setWaiting] = useState(false)
   useEffect(() => {
     let timer: number | undefined
@@ -33,6 +33,7 @@ export function QueryState({ loading, error, retry, data, retryAt }: { retryAt?:
   }, [retryAt])
   if (loading && data === undefined) return <div className="loading" role="status"><Spin size="small" />正在加载…</div>
   if (error) return <Alert className="query-error" type="error" showIcon title={error}
+    description={reference && <details><summary>排查信息</summary><code>{reference}</code></details>}
     action={<Button disabled={waiting} onClick={retry} icon={<Icon name="refresh" size={16} />}>重新加载</Button>} />
   if (loading) return <span className="refreshing" aria-label="正在刷新"><Spin size="small" /></span>
   return null

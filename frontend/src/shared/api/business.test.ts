@@ -118,3 +118,9 @@ it('重提筛选保留原微秒边界，编辑时间后按 UTC 精确换算', ()
   expect(timeFilterValue('2026-11-30T10:00:01', '1796032800123456')).toBe('1796032801000000')
   expect(timeFilterValue('9999-12-31T23:59:59', null)).toBe('253402300799000000')
 })
+
+it('业务提示说明解决办法，将请求编号和错误码留给排查信息', () => {
+  const message = errorMessage(new ApiError('文件或解析配置无效：/source_host', 422, 'request-id', [{ path: '/source_host', message: '' }], 'CONFIG_INVALID'))
+  expect(message).toContain('来源主机名')
+  expect(message).not.toMatch(/source_host|request-id|CONFIG_INVALID/)
+})

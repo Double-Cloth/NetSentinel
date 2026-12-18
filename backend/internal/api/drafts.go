@@ -109,9 +109,11 @@ func ruleResult(deps Dependencies, result *response, err error) int {
 		return businessError(result, 403, "PERMISSION_DENIED", "仅启用的管理员可管理规则")
 	case errors.Is(err, analysis.ErrNotFound):
 		return businessError(result, 404, "NOT_FOUND", "规则、草稿或指定版本不存在")
+	case errors.Is(err, analysis.ErrHostRules):
+		return businessError(result, 422, "HOST_RULES_INVALID", err.Error())
 	case errors.Is(err, analysis.ErrEnabledRuleLimit):
 		return businessError(result, 422, "RULE_LIMIT_EXCEEDED", err.Error())
-	case errors.Is(err, analysis.ErrDraftVersion), errors.Is(err, analysis.ErrRuleVersion):
+	case errors.Is(err, analysis.ErrDraftVersion), errors.Is(err, analysis.ErrRuleVersion), errors.Is(err, analysis.ErrHostChanged):
 		return businessError(result, 409, "VERSION_CONFLICT", err.Error())
 	default:
 		deps.Logger.Error("规则操作失败", "request_id", result.RequestID, "error", err)

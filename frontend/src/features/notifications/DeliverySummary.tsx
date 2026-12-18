@@ -1,3 +1,4 @@
+import { diagnostic } from '../../shared/api/diagnostics'
 import { Icon } from '../../shared/ui/Icon'
 import { useAPI, formatTime, type Page } from '../../shared/api/business'
 import { QueryState } from '../../shared/ui/QueryState'
@@ -9,7 +10,7 @@ type Links = Pick<Navigation, 'onNavigate'>
 export function DeliveryStatus({ item }: { item: Delivery }) {
   return <span className={item.status === 'dead' ? 'error-message' : undefined}>
     {statusNames[item.status]} · 已尝试 {item.attempts} 次
-    {item.error_code && <> · <code>{item.error_code}</code></>}
+    {item.error_code && <> · {diagnostic(item.error_code)}</>}
     {item.status === 'retry_wait' && item.next_at_us !== null && <> · 下次计划 {formatTime(item.next_at_us)}</>}
   </span>
 }

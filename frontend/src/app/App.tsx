@@ -54,9 +54,6 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
   const menuButton = useRef<HTMLButtonElement>(null)
   const can = (permission: string) => session.permissions.includes(permission)
   const canPurge = session.user.role === 'admin' && can('datasets.purge')
-  const shortcut = path === '/datasets' && can('datasets.import') ? ['upload-heading', '补录授权日志']
-    : path === '/tasks' && can('tasks.create') ? ['create-task-heading', '手动复核']
-    : undefined
   const navigation = { onNavigate: navigate, go }
   const props = { ...navigation, session, search }
 
@@ -128,13 +125,8 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
           {back && <a className="back-link" href={back.href} onClick={event => navigate(event, back.href)}>
             <Icon name="arrow" size={16} />返回{back.label}
           </a>}
-          {(path !== '/' || !route.valid) && <div className="page-heading">
+          {(!['/', '/datasets', '/tasks'].includes(path) || !route.valid) && <div className="page-heading">
             <h1 id="page-heading" tabIndex={-1}>{title}</h1>
-            {route.valid && shortcut && <CreateButton icon={<Icon name={path === '/datasets' ? 'upload' : 'task'} />} onClick={() => {
-              const heading = document.getElementById(shortcut[0])
-              heading?.focus({ preventScroll: true })
-              heading?.scrollIntoView({ block: 'start' })
-            }}>{shortcut[1]}</CreateButton>}
             {route.valid && path === '/rules' && can('rules.validate') && <CreateButton href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
               {can('rules.draft') ? '新建草稿' : '校验并试跑'}
             </CreateButton>}

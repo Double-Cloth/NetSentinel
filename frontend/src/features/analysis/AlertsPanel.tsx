@@ -26,7 +26,7 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
   const mine = params.get('assignee_id') === session.user.id
   const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', retainOnRefresh: true, decode: decodeExactJSON })
   return <>
-    <p className="page-description">查看命中证据、处置历史与飞书通知。没有告警不代表没有风险。</p>
+    <p className="page-description">按主机查看本页告警。打开证据可核对触发原因、认领告警或记录处理结果。</p>
     <section className="panel" aria-labelledby="alerts-heading">
       <div className="section-heading"><h2 id="alerts-heading">站内告警</h2>
         {query.data && <span role="status" className="result-count">{mine ? '我负责的告警' : '符合条件的告警'}共 {query.data.total} 条</span>}
@@ -38,15 +38,14 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
           if (mine) next.delete('assignee_id')
           else next.set('assignee_id', session.user.id)
         }} time fields={[
-          { name: 'rule_id', label: '规则 ID' },
+          { name: 'source_host', label: '来源主机', placeholder: '主机名关键词' },
           { name: 'severity', label: '严重性', options: severityNames },
           { name: 'status', label: '告警状态', options: { active: '待处置（含已认领）', ...alertStatus } },
-          { name: 'src_ip', label: '证据来源 IP' }, { name: 'task_id', label: '任务 ID' },
-          datasetField, { name: 'assignee_id', label: '负责人 ID' },
+          { name: 'src_ip', label: '证据来源 IP' }, { advanced: true, name: 'rule_id', label: '规则 ID' }, { advanced: true, name: 'task_id', label: '任务 ID' },
+          datasetField, { advanced: true, name: 'assignee_id', label: '负责人 ID' },
         ]} />
       <QueryState {...query} retry={query.reload} />
       {query.data && <>
-        {params.has('dataset_id') && <p>数据集 <code>{params.get('dataset_id')}</code></p>}
         {query.data.items.length === 0 ? query.data.total > 0
           ? <p>当前页为空，请返回第一页。</p>
           : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的告警。请同时核对输入、任务状态及解析诊断。" />
@@ -66,7 +65,8 @@ function AlertTable({ alerts, onNavigate, returnTo, session, reload, disabled }:
     return <a href={url} onClick={event => onNavigate(event, url)}>查看告警证据</a>
   }
 
-  return <ResourceTable label="告警列表" items={alerts} identify={alert => alert.id} reload={reload} disabled={disabled}
+  return <ResourceTable label="告警列表" items={alerts} groupBy={item => item.source_host}
+      describe={item => [item.source_host, item.rule_name || item.finding.rule_id, formatTime(item.finding.trigger_time_us)].join(' · ')} identify={alert => alert.id} reload={reload} disabled={disabled}
       actions={alert => <span className="wide-evidence">{evidenceLink(alert)}</span>}
       commands={session.permissions.includes('alerts.claim') ? [{
         label: '认领', impact: '将未分配的待处置告警分配给当前账号。',
@@ -75,6 +75,7 @@ function AlertTable({ alerts, onNavigate, returnTo, session, reload, disabled }:
       }] : []}
       columns={[
         { ...column('规则 / 严重性'), rowScope: 'row', render: (_, alert) => <>
+          {alert.rule_name && <strong>{alert.rule_name}</strong>}
           <div className="actions"><Severity level={alert.finding.severity} />{alert.finding.rule_id} v{alert.finding.rule_version}</div>
           <div className="narrow-evidence">{evidenceLink(alert)}</div>
         </> },
@@ -130,7 +131,7 @@ export function RecentAlerts({ onNavigate, search }: Pick<Navigation, 'onNavigat
           <Severity level={severity} />
           <div className="alert-meta">
             <div className="alert-line">
-              <strong>{rule_id} <small>v{rule_version}</small></strong>
+              <strong>{alert.rule_name || rule_id} <small>v{rule_version}</small></strong>
               <span>{formatGroup(group_values)}</span>
               <span>{alert.assignee_username || '未认领'}</span>
             </div>

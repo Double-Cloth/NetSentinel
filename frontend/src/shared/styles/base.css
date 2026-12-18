@@ -69,9 +69,8 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .filter-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px 12px; }
 .filter-form .field { flex: 1 1 150px; max-width: 340px; }
 .filter-form .field-time { flex: 1 1 250px; }
-search > .filter-toggle, .narrow-evidence { display: none; }
-.filter-toggle { border-radius: var(--radius); }
-.filter-fields { flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr)); gap: 12px; }
+.narrow-evidence { display: none; }
+.filter-fields { flex-basis: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(192px, 100%), 1fr)); gap: 12px; }
 .filter-fields .field { max-width: none; }
 .filter-form .field label { font-size: 13px; }
 .filter-form p[role="alert"] { flex-basis: 100%; }
@@ -177,9 +176,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 @media (max-width: 760px) {
   .page-description { font-size: 14px; }
   .filter-form .field { flex-basis: 100%; max-width: none; }
-  search > .filter-toggle { display: flex; justify-content: space-between; border: 0; width: 100%; }
-  .filter-toggle[aria-expanded="false"] + div { display: none; }
-  .filter-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
   .filter-fields { grid-template-columns: 1fr; }
   .narrow-evidence { display: block; }
   .table-scroll:focus-visible { outline-offset: 2px; }
@@ -214,7 +210,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .task-actions > button, .management-actions button { width: 100%; }
   .task-actions .actions { gap: 0 16px; }
   .panel > search .filter-form > .field:first-of-type:nth-last-child(2) { max-width: none; }
-  .panel > search > .filter-toggle { padding-inline: 0; border-block: 1px solid var(--border); border-radius: 0; box-shadow: none; }
 }
 
 .business-form > :is(div, p)[role="status"]:not(:empty), .content > p[role="status"]:not(:empty) {
@@ -277,10 +272,7 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .panel > form + p, .panel > [role="alert"]:not(:empty) { margin-top: 16px; }
 .panel > form > label + p { margin-top: 10px; }
 
-.applied-count { display: block; margin-top: 10px; }
 @media (max-width: 760px) {
-  .applied-count { display: none; }
-  .filter-toggle[aria-expanded="true"] + div { margin-top: 12px; }
   .field-time input { min-width: 0; }
   .actions a { display: inline-flex; align-items: center; }
 }
@@ -302,4 +294,58 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .row-actions a, .row-actions .ant-btn-link, .selection-bar .ant-checkbox-wrapper,
   .responsive-table .ant-checkbox-wrapper { min-height: 44px; align-items: center; }
   .selection-bar .muted { margin-right: auto; }
+}
+
+.filter-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.filter-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.filter-toolbar .filter-chip { background: var(--accent-soft); color: var(--accent); max-width: 100%; }
+.filter-chip span { max-width: 28ch; text-overflow: ellipsis; overflow: hidden; }
+.filter-toolbar + div:not([hidden]) {
+  margin-top: 12px; padding: 16px; background: var(--subtle); border-radius: var(--control-radius);
+}
+.filter-actions button[value="mine"] { order: -1; }
+.list-dialog { padding-top: 12px; }
+.list-dialog .business-form { max-width: none; }
+.table-group { margin-top: 12px; }
+.table-group .table-scroll { margin-top: 4px; }
+.table-group .host-toggle {
+  display: flex; justify-content: flex-start; width: 100%; gap: 10px; min-height: 44px;
+  height: auto; padding: 10px 14px; color: var(--accent); background: var(--accent-soft); white-space: normal;
+}
+.host-toggle strong { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.host-toggle span.muted { margin-left: auto; font-weight: 400; font-size: 13px; flex: none; }
+.selection-bar .toggle-groups { margin-left: auto; order: 1; }
+.day-divider { display: flex; gap: 10px; align-items: center; color: var(--accent); margin: 22px 0 10px; font-size: 14px; }
+.day-divider::after { content: ""; height: 1px; flex: 1; background: var(--control); }
+.table-group .data-table table { table-layout: fixed; }
+.table-group .data-table th:last-child { width: 22%; }
+@media (max-width: 760px) {
+  .filter-toolbar .filter-toggle { width: 100%; justify-content: flex-start; }
+  .filter-toggle svg:last-child { margin-left: auto; }
+  .filter-toolbar + div:not([hidden]) { padding: 12px; }
+  .filter-actions button[value="mine"] { order: 1; }
+  .table-group .host-toggle { gap: 6px; padding-inline: 8px; }
+  .host-toggle span.muted { max-width: 95px; text-align: right; }
+  .table-group .data-table th:last-child { width: auto; }
+  .selection-bar .toggle-groups { flex: none; padding-inline: 0; }
+}
+
+.host-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-block: 12px; }
+.host-picker .ant-select { width: min(100%, 420px); }
+.host-options { margin-top: 16px; }
+.host-options .form-actions { margin-top: 16px; }
+.host-options [role="status"] { margin-right: auto; }
+.host-choices { display: grid; gap: 8px 16px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+.host-choices .ant-checkbox-wrapper { display: flex; align-items: center; padding: 8px 12px; min-height: 44px; background: var(--subtle); border-radius: var(--control-radius); }
+.host-choices .ant-checkbox-wrapper-checked { background: var(--accent-soft); }
+.host-choices small { display: block; }
+.host-options .ant-alert { margin-top: 14px; flex-wrap: wrap; }
+@media (max-width: 760px) { .host-options [role="status"] { flex-basis: 100%; } }
+
+.advanced-filters { flex-basis: 100%; color: var(--muted); }
+.advanced-filters .filter-fields { margin-top: 10px; }
+.filter-fields .field:only-child { width: min(100%, 360px); }
+@media (max-width: 760px) {
+  .filter-fields:has(.field:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filter-fields:has(.field:nth-child(5)) .field:has(input[name="q"]) { grid-column: 1 / -1; }
 }

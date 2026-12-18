@@ -1,3 +1,5 @@
+import { displayValue } from '../analysis/explainFinding'
+import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable } from '../../shared/ui/ResourceTable'
 import { Alert, Button, Empty } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
@@ -65,8 +67,8 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
       {dataset.data.display_name && <p>{dataset.data.display_name}</p>}
       <p>{dataset.data.status === 'ready' ? '就绪' : '无有效事件，不能用于分析'} · 共 {dataset.data.total_lines} 行，有效 {dataset.data.valid_lines}，异常 {dataset.data.error_lines}，忽略 {dataset.data.ignored_lines}</p>
       <p>创建于 {formatTime(dataset.data.created_at_us)}{dataset.data.year ? ` · 年份 ${dataset.data.year} / 时区 ${dataset.data.timezone}` : ''}</p>
-      {batch && <p><a href={'/sources/' + batch.source_id} onClick={event => onNavigate(event, '/sources/' + batch.source_id)}>查看日志源</a> · 代次 <code>{batch.generation}</code> · 字节区间 [{batch.start_offset}, {batch.end_offset})</p>}
-      <details><summary>快照身份与版本</summary><p>数据集：<code>{id}</code><br />解析器：<code>{dataset.data.parser_version}</code><br />摘要：<code>{dataset.data.digest}</code></p></details>
+      {batch && <p><a href={'/sources/' + batch.source_id} onClick={event => onNavigate(event, '/sources/' + batch.source_id)}>查看日志源</a></p>}
+      <details><summary>数据集与原文信息</summary>{batch && <p>代次 {batch.generation} · 字节区间 [{batch.start_offset}, {batch.end_offset})</p>}<p>数据集：<code>{id}</code><br />解析器：<code>{dataset.data.parser_version}</code><br />摘要：<code>{dataset.data.digest}</code></p></details>
       {dataset.data.error_lines > 0 && <p className="diagnostic" data-tone="warning">
         异常行占比 {(100 * dataset.data.error_lines / dataset.data.total_lines).toFixed(1)}% · <a
           href={`/datasets/${id}?view=lines&classification=error`}
@@ -100,7 +102,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
               { title: '序号 / 时间（UTC）', key: '序号 / 时间（UTC）',
                 render: (_, event) => <>#{event.event_index}<br />{formatTime(event.event_time_us)}<details><summary>UTC 微秒</summary><code>{JSON.stringify(event.event_time_us)}</code></details></> },
               { title: '类型 / 来源 IP', key: '类型 / 来源 IP',
-                render: (_, event) => <>{event.kind}<br />{event.src_ip}</> },
+                render: (_, event) => <>{displayValue('kind', event.kind)}<br />{event.src_ip}</> },
               { title: '用户 / HTTP', key: '用户 / HTTP',
                 render: (_, event) => <>{event.user?.name ?? '—'}{event.http && <><br />{event.http.method} {event.http.path}<br />HTTP {event.http.status}</>}</> },
               { title: '原始证据', key: '原始证据',
@@ -110,8 +112,8 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
             columns={[
               { title: '原行号', key: '原行号', rowScope: 'row',
                 render: (_, line) => line.line_no },
-              { title: '分类 / 诊断码', key: '分类 / 诊断码',
-                render: (_, line) => <>{classifications[line.classification]}<br /><code>{line.code || '—'}</code></> },
+              { title: '分类 / 原因', key: '分类 / 原因',
+                render: (_, line) => <>{classifications[line.classification]}{line.code && <><br />{diagnostic(line.code)}</>}</> },
               { title: '字节偏移 / 长度', key: '字节偏移 / 长度',
                 render: (_, line) => <>{line.byte_offset} / {line.byte_length}</> },
               { title: '原文', key: '原文',
@@ -130,6 +132,6 @@ function RawLinePanel({ id, line, onClose }: { id: string; line: string; onClose
     <div className="section-heading"><h2 id="raw-line-heading" tabIndex={-1}>第 {line} 行原文</h2>
       <Button onClick={onClose}>收起原文</Button>
     </div><QueryState {...query} retry={query.reload} />
-    {query.data && <><p>{classifications[query.data.classification]} · {query.data.code || '无诊断错误'} · 字节偏移 {query.data.byte_offset} / 长度 {query.data.byte_length}</p><pre className="raw-line">{query.data.text}</pre><details><summary>原文 SHA-256</summary><code>{query.data.raw_hash}</code></details></>}
+    {query.data && <><p>{classifications[query.data.classification]} · {query.data.code ? diagnostic(query.data.code) : '已正常读取'}</p><pre className="raw-line">{query.data.text}</pre><details><summary>原文校验信息</summary><p>{query.data.code} · 字节偏移 {query.data.byte_offset} / 长度 {query.data.byte_length}</p><code>{query.data.raw_hash}</code></details></>}
   </section>
 }

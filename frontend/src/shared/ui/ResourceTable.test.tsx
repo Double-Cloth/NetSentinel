@@ -28,3 +28,29 @@ it('声明的文本、选项和时间字段回填 URL，分页与视图参数不
   expect(html).toContain('value="failed"')
   expect(html).toContain('1970-01-01T00:00:02')
 })
+
+it('同一主机的非相邻记录合并，仍只有一组本页批量操作', () => {
+  const html = renderToStaticMarkup(<ResourceTable label="告警" items={[
+    { id: '1', host: 'edge' }, { id: '2', host: 'gateway' }, { id: '3', host: 'edge' },
+  ]} identify={item => item.id} groupBy={item => item.host} columns={[]} />)
+  expect(html.match(/class="[^"]*host-toggle/g)).toHaveLength(2)
+  expect(html.match(/全选本页/g)).toHaveLength(1)
+  expect(html).toContain('本页 2 条')
+  expect(html).toContain('收起全部主机')
+})
+
+it('日期分隔不引入主机折叠操作', () => {
+  const html = renderToStaticMarkup(<ResourceTable label="任务" items={items} identify={item => item.id}
+    groupBy={item => item.ready ? '2026-12-18' : '2026-12-17'} groupMode="date" columns={[]} />)
+  expect(html.match(/day-divider/g)).toHaveLength(2)
+  expect(html).toContain('2026-12-18 UTC')
+  expect(html).not.toContain('host-toggle')
+})
+
+it('收起筛选时显示中文条件，已应用的编号在展开后可见', () => {
+  const html = renderToStaticMarkup(<FilterForm path="/alerts" label="告警" params={new URLSearchParams('status=open&rule_id=R-001')}
+    fields={[{ name: 'status', label: '状态', options: { open: '待处置' } }, { name: 'rule_id', label: '规则', advanced: true }]} go={vi.fn()} />)
+  expect(html).toContain('aria-expanded="false"')
+  expect(html).toContain('移除筛选 状态 待处置')
+  expect(html).toContain('class="advanced-filters" open=""')
+})

@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/backend/migrations"
+	"github.com/Double-Cloth/NetSentinel/engine/rule"
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
 )
 
@@ -110,7 +112,12 @@ func TestUpgradeAlertActionsPreservesExistingDisposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	datasets, err := dataset.NewService(store.DB, dir, service.EnqueueReady)
+	// 旧库尚无主机规则表，使用当时默认启用的单规则生成迁移前的告警。
+	fixed := seededRule(t, store)
+	datasets, err := dataset.NewService(store.DB, dir, func(ctx context.Context, tx *sql.Tx, d dataset.Dataset) error {
+		_, err := service.enqueue(ctx, tx, "", "automatic", "old-alert", service.snapshot(d, []rule.Snapshot{fixed}), d.ValidLines)
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

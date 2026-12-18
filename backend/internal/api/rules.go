@@ -30,6 +30,35 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 	ctx := r.Context()
 	var err error
 	switch {
+	case path == "rules/hosts/list" && !write:
+		var q listQuery
+		q, err = parseList(r, 25, "q")
+		if err == nil {
+			result.Data, err = deps.Analysis.RuleHosts(ctx, q.Get("q"), q.limit, q.offset)
+		}
+	case path == "rules/hosts/selection":
+		q, parseErr := uniqueQuery(r.URL.RawQuery)
+		if parseErr != nil || len(q) != 2 || !q.Has("source_host") || !q.Has("source") {
+			return ruleResult(deps, result, auth.ErrInput)
+		}
+		host := analysis.RuleHost{Host: q.Get("source_host"), Source: q.Get("source")}
+		switch r.Method {
+		case http.MethodGet:
+			result.Data, err = deps.Analysis.HostSelection(ctx, host)
+		case http.MethodPut:
+			var input struct {
+				Version *int64    `json:"row_version"`
+				Catalog string    `json:"catalog"`
+				IDs     *[]string `json:"rule_ids"`
+			}
+			if readJSON(w, r, &input) != nil || input.Version == nil || input.IDs == nil {
+				err = auth.ErrInput
+			} else {
+				result.Data, err = deps.Analysis.SaveHostSelection(ctx, host, *input.Version, input.Catalog, *input.IDs, session.User.ID, result.RequestID)
+			}
+		default:
+			return methodNotAllowed(w, result, "GET, PUT")
+		}
 	case path == "rules" && !write:
 		var filter analysis.RuleFilter
 		filter, err = ruleFilter(r.URL.RawQuery)

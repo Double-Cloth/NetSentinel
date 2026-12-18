@@ -26,10 +26,14 @@ export function matchedSpec(f: Finding, snapshot?: PublishedRule['snapshot']) {
 
 type Predicate = { all?: Predicate[]; any?: Predicate[]; field?: string; op?: string; value?: unknown }
 
-function condition(node: Predicate): string {
+export function condition(node: Predicate): string {
   const parts = node.all ?? node.any
   if (parts) return parts.length === 1 ? condition(parts[0]) : '（' + parts.map(condition).join(node.all ? ' 且 ' : ' 或 ') + '）'
   const { field = '', op = '', value } = node
+  if (op === 'exists') return fieldName(field) + (value ? '有记录' : '未记录')
+  if ((op === 'in' || op === 'not_in') && Array.isArray(value)) {
+    return fieldName(field) + (op === 'in' ? '属于' : '不属于') + value.map(item => '「' + displayValue(field, item) + '」').join('、')
+  }
   if (field === 'kind' && op === 'eq') return displayValue(field, value)
   if (field === 'ssh.invalid_user' && op === 'eq' && value === true) return '使用无效账户'
   return fieldName(field) + (operators[op] ?? op) + '「' + displayValue(op === 'neq' ? field : '', value) + '」'
@@ -70,4 +74,17 @@ export function explainFinding(f: Finding, spec?: RuleSpec) {
     }
   }
   return { reason, impact }
+}
+
+// 仅解释服务端已校验的版本，编辑中的不完整输入不作推断。
+export function describeRule(spec: RuleSpec) {
+  const period = spec.window_seconds % 60 ? spec.window_seconds + ' 秒' : spec.window_seconds / 60 + ' 分钟'
+  const scope = '按' + spec.group_by.map(fieldName).join('、') + '分组。' + period + '内，'
+  if (spec.type === 'sequence' && spec.stages) {
+    const [start, finish] = spec.stages
+    return scope + '先出现至少 ' + start.min_count + ' 次「' + condition(start.where as Predicate) + '」，随后出现「' + condition(finish.where as Predicate) + '」时告警。'
+  }
+  const event = condition(spec.where as Predicate)
+  if (spec.type === 'distinct') return scope + '「' + event + '」涉及至少 ' + spec.threshold + ' 个不同的' + fieldName(spec.distinct_field!) + '时告警。'
+  return scope + '「' + event + '」达到 ' + spec.threshold + ' 次时告警。'
 }

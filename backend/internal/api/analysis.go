@@ -158,7 +158,7 @@ func analysisFilter(r *http.Request) (analysisFilterParams, error) {
 	case path == "tasks":
 		allowed = []string{"status", "dataset_id", "source_host", "q", "origin", "from_us", "to_us"}
 	case path == "alerts":
-		allowed = []string{"view", "status", "dataset_id", "severity", "rule_id", "src_ip", "task_id", "assignee_id", "from_us", "to_us"}
+		allowed = []string{"view", "source_host", "status", "dataset_id", "severity", "rule_id", "src_ip", "task_id", "assignee_id", "from_us", "to_us"}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "alerts":
 		allowed = []string{"view", "status", "dataset_id", "severity", "rule_id", "src_ip", "from_us", "to_us"}
 	case len(parts) == 2:
@@ -173,8 +173,8 @@ func analysisFilter(r *http.Request) (analysisFilterParams, error) {
 	f := analysis.Filter{Limit: q.limit, Offset: q.offset, FromUS: q.from, ToUS: q.to, Status: q.Get("status"), DatasetID: q.Get("dataset_id"), Severity: q.Get("severity"), RuleID: q.Get("rule_id"), IP: q.Get("src_ip"), TaskID: q.Get("task_id")}
 	f.AssigneeID = q.Get("assignee_id")
 	statuses := []string{"open", "acknowledged", "closed", "false_positive", "active"}
+	f.SourceHost = q.Get("source_host")
 	if path == "tasks" {
-		f.SourceHost = q.Get("source_host")
 		f.Origin = q.Get("origin")
 		f.Search = q.Get("q")
 		if !slices.Contains([]string{"", "manual", "automatic", "rerun"}, f.Origin) {

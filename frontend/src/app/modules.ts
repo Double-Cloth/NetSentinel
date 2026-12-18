@@ -30,7 +30,7 @@ const details = [
 
 const filters: Record<string, string> = {
   '/': 'from_us to_us',
-  '/alerts': 'limit offset status dataset_id severity rule_id src_ip task_id assignee_id from_us to_us view',
+  '/alerts': 'limit offset source_host status dataset_id severity rule_id src_ip task_id assignee_id from_us to_us view',
   '/tasks': 'limit offset dataset_id source_host status q origin from_us to_us',
   '/rules': 'q source type severity enabled deleted draft_offset draft_q',
   '/datasets': 'limit offset source log_source_id q status origin from_us to_us',
