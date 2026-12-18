@@ -27,7 +27,7 @@ export function QueryState({ loading, error, retry, data, retryAt }: { retryAt?:
     update()
     return () => window.clearTimeout(timer)
   }, [retryAt])
-  if (loading && data === undefined) return <p className="loading" role="status"><Spin size="small" />正在加载…</p>
+  if (loading && data === undefined) return <div className="loading" role="status"><Spin size="small" />正在加载…</div>
   if (error) return <Alert className="query-error" type="error" showIcon title={error}
     action={<Button disabled={waiting} onClick={retry} icon={<Icon name="refresh" size={16} />}>重新加载</Button>} />
   if (loading) return <span className="refreshing" aria-label="正在刷新"><Spin size="small" /></span>
