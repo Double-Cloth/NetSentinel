@@ -4,7 +4,6 @@ pushd "%~dp0.." || exit /b 1
 set "ProjectURL="
 set "action=%~1"
 set "target=%~2"
-if not defined target set "target=project"
 if not "%~3"=="" goto usage
 if /i "%action%"=="start" goto run
 if /i "%action%"=="stop" goto run
@@ -12,14 +11,16 @@ goto usage
 
 :run
 set "lab=-p netsentinel-lab -f deploy/lab/compose.yml"
+set "labOptions=-f compose.yml -f deploy/compose.lab.yml"
 set "options="
+if not defined target goto current
 if /i "%target%"=="test" set "target=lab"
 if /i "%target%"=="lab" (
   call :simulator || goto failed
   goto success
 )
 if /i "%target%"=="all" (
-  set "options=-f compose.yml -f deploy/compose.lab.yml"
+  set "options=%labOptions%"
   if /i "%action%"=="start" (
     call :simulator || goto failed
   )
@@ -30,6 +31,26 @@ if /i "%target%"=="sources" (
   goto workbench
 )
 if /i not "%target%"=="project" goto usage
+goto workbench
+
+:current
+rem 仅沿用当前工作台已有的演练授权。独立模拟主机的运行状态不代表授权。
+set "checked="
+for /f "delims=" %%m in ('docker compose ps --all --no-trunc --format "{{range split .Mounts \"^,\"}}{{println .}}{{end}}" api ^&^& echo checked') do (
+  if "%%m"=="checked" set "checked=1"
+  if "%%m"=="netsentinel-lab_sources" set "options=%labOptions%"
+)
+if not defined checked goto failed
+if not defined options (
+  set "target=project"
+  goto workbench
+)
+if /i "%action%"=="stop" (
+  rem 保留 API 容器的挂载信息供下次启动识别，不操作独立模拟主机。
+  docker compose %options% stop || goto failed
+  goto success
+)
+echo Keeping lab-ssh access. Use start.cmd all to start both services, or start.cmd project to disconnect.
 
 :workbench
 if /i "%action%"=="stop" (
