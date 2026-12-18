@@ -1,6 +1,6 @@
 {
-  "checked_on": "2026-12-15",
-  "source_commit": "a88a6a2b08c674a08d3e3e167798fe13c7ac9134",
+  "checked_on": "2026-12-18",
+  "source_commit": "eba5f44cd2993b75ac82e67eba7637e625c46769",
   "items": [
     {
       "id": "D01",
@@ -145,13 +145,15 @@
       "status": "partial",
       "evidence": [
         "Documentation/Delivery/AI辅助工作记录.md",
+        "Documentation/Delivery/Personal/WuAnTheShy_AI使用报告.md",
+        "Documentation/Delivery/Personal/WuAnTheShy_AI使用报告.pdf",
         "Documentation/Implementation/WP-12_规则沙箱与证据时间线.md",
         "Documentation/Implementation/WP-14_告警认领与处置.md",
         "Documentation/Iterations/v0.3_权限处置通知抽样与回顾.md"
       ],
       "gaps": [
-        "各成员补充实际使用及人工核验记录",
-        "导出后核对 2—3 页课程格式"
+        "本人确认参与比例与报告真实性，其他成员补充实际使用及人工核验记录",
+        "个人评审稿已导出三页，小组汇总后仍需核对 2—3 页课程格式"
       ]
     },
     {
@@ -161,6 +163,8 @@
       "status": "pending",
       "evidence": [
         "Documentation/Delivery/贡献核验与真人待办.md",
+        "Documentation/Delivery/Personal/WuAnTheShy_贡献核验.md",
+        "Documentation/Delivery/Personal/WuAnTheShy_contributions.json",
         "Documentation/Delivery/答辩演示脚本.md"
       ],
       "gaps": [

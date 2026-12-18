@@ -63,3 +63,9 @@ Codex 在本聊天中阅读项目规划、源码和工作区，辅助完成 #19 
 ## 2026-12-17 · 文档整理
 
 - [#132](https://github.com/Double-Cloth/NetSentinel/issues/132)。Codex 整理[文档目录](../README.md)，移动项目实施指导和两份个人问答，保留原文。人工核验与修改意见以 PR 评审记录为准。
+
+## 2026-12-18 · WuAnTheShy 个人材料补充
+
+- [个人 AI 使用报告源稿](Personal/WuAnTheShy_AI使用报告.md)和[三页 PDF 评审稿](Personal/WuAnTheShy_AI使用报告.pdf)整理本人账号已合并 PR 对应的辅助活动、注册策略纠偏和构建验证边界。Codex 辅助起草与排版，四阶段参与比例及本人真实性确认仍待补充；这份个人材料供小组汇总，D09 保持部分就绪。
+- [个人贡献核验](Personal/WuAnTheShy_贡献核验.md)与[元数据快照](Personal/WuAnTheShy_contributions.json)来自本轮 GitHub REST API 查询。八个合并 PR 按作者筛选，逐条保留合并提交、最终 head 及非 Bot、非本人账号的 Review 元数据。课程有效 PR、课堂主讲和互评由真实成员核对。
+- 本轮只执行材料生成、PDF 逐页渲染检查、文档引用、模型与交付清单检查，不重新登记历史代码、性能、部署测试为本轮执行。其他作者的后续轮转、通知与正式发布工作仍归各自 PR。

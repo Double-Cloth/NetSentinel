@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "repository": "Double-Cloth/NetSentinel",
+  "author": "WuAnTheShy",
+  "checked_on": "2026-12-18",
+  "source_commit": "eba5f44cd2993b75ac82e67eba7637e625c46769",
+  "collection": "GitHub REST API；closed PR 按 merged_at 与 author 过滤；reviews 排除 Bot 和作者本人；未收集评论正文",
+  "merged_pr_count": 8,
+  "course_validity": "待真实成员按课程标准逐项核验，数量不等于有效贡献数",
+  "pull_requests": [
+    {
+      "number": 88,
+      "title": "feat: 修复跨批次窗口漏报并保留旧快照 (#18)",
+      "url": "https://github.com/Double-Cloth/NetSentinel/pull/88",
+      "author": "WuAnTheShy",
+      "merged_at": "2026-12-01T15:29:30Z",
+      "merge_commit": "cb892b82298db6832cd551e038a5de146d81ff3a",
+      "head_commit": "601bae5c8d4a0c196ada1cfdd3b7e7ef89e4e060",
+      "changed_files": 10,
+      "additions": 466,
+      "deletions": 21,
+      "human_reviews": [
+        {
+          "login": "Double-Cloth",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-01T15:29:24Z",
+          "commit_id": "601bae5c8d4a0c196ada1cfdd3b7e7ef89e4e060",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/88#pullrequestreview-6134407040"
+        }
+      ]
+    },
+    {
+      "number": 91,
+      "title": "feat: 增加离线数据卷备份与恢复工具 (#27)",
+      "url": "https://github.com/Double-Cloth/NetSentinel/pull/91",
+      "author": "WuAnTheShy",
+      "merged_at": "2026-12-03T14:41:05Z",
+      "merge_commit": "106ae49eadfe70128088c703e12a854258a763be",
+      "head_commit": "60c8c32286278c03bf0113f505146c528678da53",
+      "changed_files": 6,
+      "additions": 470,
+      "deletions": 1,
+      "human_reviews": [
+        {
+          "login": "Double-Cloth",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-03T14:40:58Z",
+          "commit_id": "60c8c32286278c03bf0113f505146c528678da53",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/91#pullrequestreview-6171946706"
+        }
+      ]
+    },
+    {
+      "number": 92,
+      "title": "feat: 增加发布资产与干净环境核验 (#27)",
+      "url": "https://github.com/Double-Cloth/NetSentinel/pull/92",
+      "author": "WuAnTheShy",
+      "merged_at": "2026-12-04T05:55:34Z",
+      "merge_commit": "7ce2cba8ebc2ccd33566cde6444f53357c775b05",
+      "head_commit": "6c2ab75405de3061b12804fd01d03b2876b8496b",
+      "changed_files": 8,
+      "additions": 364,
+      "deletions": 1,
+      "human_reviews": [
+        {
+          "login": "Double-Cloth",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-04T05:51:11Z",
+          "commit_id": "6c2ab75405de3061b12804fd01d03b2876b8496b",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/92#pullrequestreview-6184084005"
+        }
+      ]
+    },
+    {
+      "number": 93,
+      "title": "docs: 记录已验证镜像回滚演练 (#27)",
+      "url": "https://github.com/Double-Cloth/NetSentinel/pull/93",
+      "author": "WuAnTheShy",
+      "merged_at": "2026-12-04T05:50:42Z",
+      "merge_commit": "b2a501103caf4c61ee6175d7fd9a48056b81669e",
+      "head_commit": "a1958bb7cf18c6b877295f864aacb71968ab9eb9",
+      "changed_files": 2,
+      "additions": 135,
+      "deletions": 0,
+      "human_reviews": [
+        {
+          "login": "Double-Cloth",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-03T17:26:23Z",
+          "commit_id": "a1958bb7cf18c6b877295f864aacb71968ab9eb9",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/93#pullrequestreview-6174946879"
+        }
+      ]
+    },
+    {
+      "number": 97,
+      "title": "feat: 访客选择注册角色与管理员审核开关（#96）",
+      "url": "https://github.com/Double-Cloth/NetSentinel/pull/97",
+      "author": "WuAnTheShy",
+      "merged_at": "2026-12-04T06:56:18Z",
+      "merge_commit": "cb5ee08243fc17928ce6663f9e0c86acc82f52df",
+      "head_commit": "e5a357ff2c001a43aaa33728c925be8b9d437c3b",
+      "changed_files": 23,
+      "additions": 904,
+      "deletions": 25,
+      "human_reviews": [
+        {
+          "login": "Double-Cloth",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-04T06:56:10Z",
+          "commit_id": "e5a357ff2c001a43aaa33728c925be8b9d437c3b",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/97#pullrequestreview-6184749077"
+        }
+      ]
+    },
+    {
+      "number": 100,
+      "title": "test: 建立 WP-17 十万事件八规则引擎性能基线",
+      "url": "https://github.com/Double-Cloth/NetSentinel/pull/100",
+      "author": "WuAnTheShy",
+      "merged_at": "2026-12-08T04:12:33Z",
+      "merge_commit": "62e6a45e43f527b96e728f2fc3743f5cf0836c8c",
+      "head_commit": "9848764f25175b9a30dd37fdf232dda998db9fab",
+      "changed_files": 3,
+      "additions": 294,
+      "deletions": 0,
+      "human_reviews": [
+        {
+          "login": "Double-Cloth",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-08T04:12:09Z",
+          "commit_id": "9848764f25175b9a30dd37fdf232dda998db9fab",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/100#pullrequestreview-6234195467"
+        }
+      ]
+    },
+    {
+      "number": 110,
+      "title": "feat: 增加停机数据库迁移完整性核验 (#27)",
+      "url": "https://github.com/Double-Cloth/NetSentinel/pull/110",
+      "author": "WuAnTheShy",
+      "merged_at": "2026-12-12T03:40:06Z",
+      "merge_commit": "c63a54bae981e3256958aa22deb75e67d8fb1fb9",
+      "head_commit": "05021774549599325dcecb18fa8ab45ff2a80b3b",
+      "changed_files": 3,
+      "additions": 150,
+      "deletions": 0,
+      "human_reviews": [
+        {
+          "login": "Double-Cloth",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-12T02:58:15Z",
+          "commit_id": "f32c179240d3d3ac0679be36a2eec8cfc67f1cd4",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/110#pullrequestreview-6310020237"
+        },
+        {
+          "login": "Double-Cloth",
+          "state": "DISMISSED",
+          "submitted_at": "2026-12-12T02:58:36Z",
+          "commit_id": "f32c179240d3d3ac0679be36a2eec8cfc67f1cd4",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/110#pullrequestreview-6310022959"
+        },
+        {
+          "login": "Double-Cloth",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-12T03:39:55Z",
+          "commit_id": "05021774549599325dcecb18fa8ab45ff2a80b3b",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/110#pullrequestreview-6310332042"
+        }
+      ]
+    },
+    {
+      "number": 113,
+      "title": "docs: 收录个人需求分析问题说明 (#28)",
+      "url": "https://github.com/Double-Cloth/NetSentinel/pull/113",
+      "author": "WuAnTheShy",
+      "merged_at": "2026-12-14T15:50:27Z",
+      "merge_commit": "d0f3633174fddfda42aba866316679b5524505ee",
+      "head_commit": "186fd3e54ade189dd903ec0f429445ba854894de",
+      "changed_files": 1,
+      "additions": 0,
+      "deletions": 0,
+      "human_reviews": [
+        {
+          "login": "DC2-lgtm",
+          "state": "APPROVED",
+          "submitted_at": "2026-12-14T15:49:31Z",
+          "commit_id": "186fd3e54ade189dd903ec0f429445ba854894de",
+          "url": "https://github.com/Double-Cloth/NetSentinel/pull/113#pullrequestreview-6334067152"
+        }
+      ]
+    }
+  ]
+}

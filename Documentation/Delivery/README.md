@@ -1,6 +1,6 @@
 # 课程交付证据索引
 
-关联 #28。核对日期：2026-12-15；源码基线：`a88a6a2b08c674a08d3e3e167798fe13c7ac9134`。
+关联 #28。核对日期：2026-12-18；源码基线：`eba5f44cd2993b75ac82e67eba7637e625c46769`。
 
 本索引按项目计划书第 7.2 节组织 D01—D10。已有证据表示文件可以查阅，不表示内容已经正式验收；部分就绪和待真人补充均保留具体缺口。自动校验不访问 GitHub、不验证外部链接或批准，也不重跑产品测试。
 
@@ -16,8 +16,8 @@
 | D06 | 测试与性能报告 / D | 部分就绪 | [WP-17_v0.2重跑与故障验收.md](../Testing/WP-17_v0.2重跑与故障验收.md)、[WP-16_告警与任务前端验收.md](../Testing/WP-16_告警与任务前端验收.md)、[WP-17_十万事件引擎性能基线.md](../Testing/WP-17_十万事件引擎性能基线.md)、[WP-17_v0.3集成验收.md](../Testing/WP-17_v0.3集成验收.md)、[wp17-v0.3.0.json](../Testing/wp17-v0.3.0.json)、[benchmark_pipeline.py](../../deploy/benchmark_pipeline.py)、[scheduled_alert_test.go](../../backend/internal/collection/scheduled_alert_test.go) | 复验约定 Linux 目标环境与授权测试群实际收件；跟踪 Windows 直连时的一次连接重置 |
 | D07 | 增量计划、评审与回顾 / A | 部分就绪 | [01_详细项目计划书.md](../Planning/01_详细项目计划书.md)、[v0.1.0_交付索引.md](../Implementation/v0.1.0_交付索引.md)、[v0.2_发布准备与回顾.md](../Iterations/v0.2_发布准备与回顾.md)、[v0.2_引擎与幂等抽样复核.md](../Iterations/v0.2_引擎与幂等抽样复核.md)、[v0.3_权限处置通知抽样与回顾.md](../Iterations/v0.3_权限处置通知抽样与回顾.md) | 核实三轮增量的课堂回顾与两次正式抽样的真实参与者和评审轮换 |
 | D08 | 部署与演示 / C/D | 部分就绪 | [WP-18_发布资产与干净环境验证.md](../Implementation/WP-18_发布资产与干净环境验证.md)、[WP-18_离线数据卷备份恢复.md](../Implementation/WP-18_离线数据卷备份恢复.md)、[WP-18_版本回滚演练.md](../Implementation/WP-18_版本回滚演练.md)、[答辩演示脚本.md](答辩演示脚本.md)、[smoke_release.py](../../deploy/smoke_release.py)、[v0.2.0.json](../../deploy/release-manifests/v0.2.0.json)、[v0.3.0.json](../../deploy/release-manifests/v0.3.0.json) | 按公开附件复核排练环境并填写真实排练版本卡 |
-| D09 | AI 使用报告与台账 / D | 部分就绪 | [AI辅助工作记录.md](AI辅助工作记录.md)、[WP-12_规则沙箱与证据时间线.md](../Implementation/WP-12_规则沙箱与证据时间线.md)、[WP-14_告警认领与处置.md](../Implementation/WP-14_告警认领与处置.md)、[v0.3_权限处置通知抽样与回顾.md](../Iterations/v0.3_权限处置通知抽样与回顾.md) | 各成员补充实际使用及人工核验记录；导出后核对 2—3 页课程格式 |
-| D10 | 贡献互评与答辩分工 / A/全员 | 待真人补充 | [贡献核验与真人待办.md](贡献核验与真人待办.md)、[答辩演示脚本.md](答辩演示脚本.md) | 真人填写主讲、有效 PR、分工和互评；实际排练及最终批准待完成 |
+| D09 | AI 使用报告与台账 / D | 部分就绪 | [AI辅助工作记录.md](AI辅助工作记录.md)、[WuAnTheShy_AI使用报告.md](Personal/WuAnTheShy_AI使用报告.md)、[WuAnTheShy_AI使用报告.pdf](Personal/WuAnTheShy_AI使用报告.pdf)、[WP-12_规则沙箱与证据时间线.md](../Implementation/WP-12_规则沙箱与证据时间线.md)、[WP-14_告警认领与处置.md](../Implementation/WP-14_告警认领与处置.md)、[v0.3_权限处置通知抽样与回顾.md](../Iterations/v0.3_权限处置通知抽样与回顾.md) | 本人确认参与比例与报告真实性，其他成员补充实际使用及人工核验记录；个人评审稿已导出三页，小组汇总后仍需核对 2—3 页课程格式 |
+| D10 | 贡献互评与答辩分工 / A/全员 | 待真人补充 | [贡献核验与真人待办.md](贡献核验与真人待办.md)、[WuAnTheShy_贡献核验.md](Personal/WuAnTheShy_贡献核验.md)、[WuAnTheShy_contributions.json](Personal/WuAnTheShy_contributions.json)、[答辩演示脚本.md](答辩演示脚本.md) | 真人填写主讲、有效 PR、分工和互评；实际排练及最终批准待完成 |
 
 ## 更新和复核
 
