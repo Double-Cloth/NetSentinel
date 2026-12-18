@@ -103,7 +103,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
   const task = query.data
   const snapshots = task?.snapshot.rules ?? (task?.snapshot.rule ? [task.snapshot.rule] : [])
   const sourceInput = useAPI<Dataset>('/datasets/' + (task?.dataset_id ?? ''), { enabled: !!task?.dataset_id })
-  const sourceLink = sourceInput.data?.batch ? '/settings/sources/' + sourceInput.data.batch.source_id : undefined
+  const sourceLink = sourceInput.data?.batch ? '/sources/' + sourceInput.data.batch.source_id : undefined
   return <>
     <QueryState {...query} retry={query.reload} />
     {task && <section className="panel" aria-labelledby="task-detail-heading">

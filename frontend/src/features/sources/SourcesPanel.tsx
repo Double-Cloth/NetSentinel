@@ -22,7 +22,7 @@ interface SourceInput {
 interface Source extends SourceInput {
   id: string
   row_version: number
-  health: 'pending' | 'uncollected' | 'healthy' | 'backlogged' | 'failed' | 'disabled'
+  health: 'pending' | 'uncollected' | 'healthy' | 'backlogged' | 'failed' | 'disabled' | 'deleted'
   last_success_at_us: number | null
   last_success_age_us: number | null
   next_collection_at_us: number | null
@@ -48,11 +48,11 @@ interface Attempt {
 
 interface Option { source_ref: string; label: string }
 
-const healthLabels = { pending: '待授权', uncollected: '尚未采集', healthy: '运行正常', backlogged: '采集积压', failed: '采集失败', disabled: '已停用' }
+const healthLabels = { pending: '待授权', uncollected: '尚未采集', healthy: '运行正常', backlogged: '采集积压', failed: '采集失败', disabled: '已停用', deleted: '已删除' }
 const attemptLabels = { queued: '排队中', running: '读取与处理', succeeded: '已完成', failed: '失败' }
 const attemptKinds = { scheduled: '定时采集', retry: '手动重试', test: '连接测试' }
 
-const sourcePath = '/settings/sources'
+const sourcePath = '/sources'
 function utcTime(value: number | null) { return value === null ? '—' : formatTime(value) }
 const refreshSources = () => true
 function pendingAttempt(attempt: Attempt) { return attempt.status === 'queued' || attempt.status === 'running' }
@@ -92,9 +92,38 @@ export function RecentSources({ session, onNavigate }: Pick<Navigation, 'onNavig
   </section>
 }
 
-function SourcesTable({ data, error, loading, reload, retryAt, onNavigate }: ReturnType<typeof useAPI<Page<Source>>> & Pick<Navigation, 'onNavigate'>) {
+function SourcesTable({ query, onNavigate, session, onPage, adding }: Pick<Navigation, 'onNavigate'> & {
+  query: ReturnType<typeof useAPI<Page<Source>>>
+  session: Session; onPage: (offset: number) => void; adding: boolean
+}) {
+  const { data, error, reload } = query
+  const confirm = useConfirm()
+  const [removing, setRemoving] = useState('')
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string }>()
+  const managed = session.permissions.includes('sources.manage')
+
+  async function remove(source: Source) {
+    if (!data || removing || error || adding) return
+    const impact = source.health === 'pending' ? '此主机尚未绑定授权。'
+      : '将停止采集并释放授权，保留历史批次和告警。重新添加会从头读取，可能产生重复告警。'
+    if (!await confirm('确定删除主机「' + source.name + '」吗？' + impact, '删除主机')) return
+    setRemoving(source.id)
+    setNotice(undefined)
+    try {
+      await requestAPI('/log-sources/' + encodeURIComponent(source.id), jsonRequest('DELETE', { row_version: source.row_version }), session.csrf_token)
+      setNotice({ type: 'success', text: '已删除主机「' + source.name + '」。' })
+      if (data.items.length === 1 && data.offset && !data.has_more) onPage(Math.max(0, data.offset - data.limit))
+      else reload()
+      window.requestAnimationFrame(() => document.getElementById('sources-heading')?.focus())
+    } catch (failure) {
+      setNotice({ type: 'error', text: errorMessage(failure) })
+      reload()
+    } finally { setRemoving('') }
+  }
+
   return <>
-    <QueryState loading={loading} data={data} error={error} retryAt={retryAt} retry={reload} />
+    {notice && <Alert showIcon type={notice.type} title={notice.text} closable onClose={() => setNotice(undefined)} />}
+    <QueryState {...query} retry={reload} />
     {data && (data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已配置的日志源。" /> : <div className="table-scroll" role="region" aria-label="日志源状态表" tabIndex={0}>
       <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={data.items}
         columns={[
@@ -110,8 +139,13 @@ function SourcesTable({ data, error, loading, reload, retryAt, onNavigate }: Ret
             render: (_, source) => utcTime(source.last_success_at_us) },
           { ...column('下次采集'),
             render: (_, source) => utcTime(source.next_collection_at_us) },
+          { ...column('操作'), hidden: !managed,
+            render: (_, source) => <Button danger type="link" aria-label={'删除主机 ' + source.name}
+              disabled={adding || !!error || !!removing} loading={removing === source.id}
+              onClick={() => void remove(source)}>删除主机</Button> },
         ]} />
     </div>)}
+    {data && <PageControls page={data} onPage={onPage} />}
   </>
 }
 
@@ -124,7 +158,7 @@ export function SourcesPanel({ session, onNavigate, go, search }: Navigation & {
   return <>
     <p className="page-description">检查采集计划与最近成功时间。进入日志源可查看执行记录、积压与失败原因。</p>
     <section className="panel" aria-labelledby="sources-heading">
-      <div className="section-heading"><h2 id="sources-heading">日志源主机</h2>
+      <div className="section-heading"><h2 id="sources-heading" tabIndex={-1}>主机列表</h2>
         <div className="actions">
           <RefreshButton loading={query.loading} onClick={query.reload}>刷新状态</RefreshButton>
           {session.permissions.includes('sources.manage') && <Button icon={<Icon name={adding ? 'close' : 'plus'} size={16} />} type={adding ? 'default' : 'primary'} aria-expanded={adding} onClick={async () => {
@@ -137,8 +171,7 @@ export function SourcesPanel({ session, onNavigate, go, search }: Navigation & {
         <h3 id="create-source-heading">添加主机</h3>
         <SourceForm session={session} onSaved={source => go(sourcePath + '/' + source.id)} />
       </>}
-      <SourcesTable {...query} onNavigate={onNavigate} />
-      {query.data && <PageControls page={query.data} onPage={value => go(pageURL(sourcePath, params, value))} />}
+      <SourcesTable query={query} session={session} adding={adding} onNavigate={onNavigate} onPage={value => go(pageURL(sourcePath, params, value))} />
     </section>
     {session.permissions.includes('sources.manage') ? null : <p className="muted">当前为只读访问，只有管理员可配置、测试或重试日志源。</p>}
   </>
@@ -150,9 +183,10 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
   const selected = params.get('attempt')
   const apiPath = '/log-sources/' + encodeURIComponent(id)
   const url = sourcePath + '/' + id
-  const managed = session.permissions.includes('sources.manage')
-  const query = useAPI<Source>(apiPath, { pollWhen: refreshSources })
-  const attempts = useAPI<Page<Attempt>>(apiPath + '/attempts?offset=' + offset, { pollWhen: offset === 0 ? refreshSources : pendingAttempts })
+  const query = useAPI<Source>(apiPath, { pollWhen: source => source.health !== 'deleted' })
+  const deleted = query.data?.health === 'deleted'
+  const managed = session.permissions.includes('sources.manage') && !deleted
+  const attempts = useAPI<Page<Attempt>>(apiPath + '/attempts?offset=' + offset, { pollWhen: !deleted && offset === 0 ? refreshSources : pendingAttempts })
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
   const request = useRef<{ signature: string; key: string }>(null)
@@ -182,15 +216,15 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
       {query.data && <section className="panel" aria-labelledby="source-heading">
         <div className="section-heading"><h2 id="source-heading">{query.data.name}</h2><RefreshButton loading={query.loading || attempts.loading} onClick={() => { query.reload(); attempts.reload() }}>刷新状态</RefreshButton></div>
         {query.data.health === 'pending' && managed && <p className="stage-note">请在采集设置中绑定部署授权条目，再测试连接。</p>}
-        <p>{formats[query.data.format]} · <SourceHealth health={query.data.health} /> · 每 {query.data.interval_seconds} 秒</p>
-        <p>最近成功 {utcTime(query.data.last_success_at_us)}<br />下次采集 {utcTime(query.data.next_collection_at_us)}</p>
+        <p>{formats[query.data.format]} · <SourceHealth health={query.data.health} />{!deleted && <> · 每 {query.data.interval_seconds} 秒</>}</p>
+        <p>最近成功 {utcTime(query.data.last_success_at_us)}{!deleted && <><br />下次采集 {utcTime(query.data.next_collection_at_us)}</>}</p>
         {query.data.last_error && <p className="error-message">{query.data.last_error.message} <code>{query.data.last_error.code}</code></p>}
-        <p>已提交断点 {query.data.next_offset} 字节 · 下次读取第 {query.data.next_line} 行{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
+        <p>已提交断点 {query.data.next_offset} 字节{!deleted && <> · 下次读取第 {query.data.next_line} 行</>}{query.data.generation ? ' · 代次 ' + query.data.generation : ''}</p>
         <p><a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次</a></p>
         {managed ? <div className="form-actions">
           <Button type={!query.data.enabled && query.data.health !== 'pending' ? 'primary' : 'default'} disabled={!!pending || !!query.error || query.data.health === 'pending'} onClick={() => query.data && void submit('test', query.data)}>{pending === 'test' ? '正在提交…' : '测试连接与预览'}</Button>
           <Button type={query.data.health === 'failed' ? 'primary' : 'default'} disabled={!!pending || !!query.error || !query.data.enabled} onClick={() => query.data && void submit('retry', query.data)}>{pending === 'retry' ? '正在提交…' : '重试采集'}</Button>
-        </div> : <p className="muted">当前为只读访问。</p>}
+        </div> : <p className="muted">{deleted ? '主机已删除，仅保留历史记录。' : '当前为只读访问。'}</p>}
         <p ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
       </section>}
       {managed && query.data && <section className="panel" aria-labelledby="edit-source-heading">

@@ -138,6 +138,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 			{"POST", "/datasets", []string{"admin"}},
 			{"POST", "/log-sources", []string{"admin"}},
 			{"PATCH", "/log-sources/fixture", []string{"admin"}},
+			{"DELETE", "/log-sources/fixture", []string{"admin"}},
 			{"POST", "/log-sources/fixture/test", []string{"admin"}},
 			{"POST", "/log-sources/fixture/retry", []string{"admin"}},
 			{"POST", "/rules", []string{"admin"}},
@@ -205,6 +206,19 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	request("admin", "POST", "/log-sources", []byte(`{}`), "application/json", "source-denied", false, 403)
 	write("admin", "/log-sources", `{"source_ref":"unknown","address":"192.0.2.1"}`, "source-invalid", 422)
 	write("admin", "/log-sources", `{"source_ref":"unknown","name":"host","format":"ssh_rfc3339","interval_seconds":30}`, "source-missing", 422)
+
+	created := write("admin", "/log-sources", `{"name":"pending-host","format":"ssh_rfc3339","interval_seconds":30}`, "source-create", 201)
+	var added struct{ Data collection.Source }
+	if err := json.Unmarshal(created.Body.Bytes(), &added); err != nil || added.Data.ID == "" {
+		t.Fatal(created.Body.String())
+	}
+	host := "/log-sources/" + added.Data.ID
+	request("admin", "DELETE", host, []byte(`{}`), "application/json", "", true, 422)
+	request("admin", "DELETE", host, []byte(`{"row_version":2}`), "application/json", "", true, 409)
+	deleted := request("admin", "DELETE", host, []byte(`{"row_version":1}`), "application/json", "", true, 200)
+	if !strings.Contains(deleted.Body.String(), `"deleted":true`) || !strings.Contains(read("auditor", host, 200).Body.String(), `"health":"deleted"`) {
+		t.Fatal("删除后应能只读查看主机历史")
+	}
 
 	spec, err := os.ReadFile("../analysis/r001.json")
 	if err != nil {

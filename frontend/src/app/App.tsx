@@ -73,7 +73,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
       case 'dataset': return <DatasetDetail key={id} id={id!} {...props} />
       case '/datasets': return <DatasetsPanel {...props} />
       case 'source': return <SourceDetail key={id} id={id!} {...props} />
-      case '/settings/sources': return <SourcesPanel {...props} />
+      case '/sources': return <SourcesPanel {...props} />
       case settingsPath: return <NotificationsPanel {...props} />
       case '/settings': return <UsersPanel {...props} />
       case '/audit': return <AuditPanel search={search} go={go} />

@@ -30,6 +30,11 @@
 .auth-content button[type="submit"] { min-height: 44px; }
 .auth-content [role="alert"]:not(:empty) { margin-top: 16px; }
 .auth-content .auth-link { display: block; text-align: center; margin-top: 20px; }
+@media (1160px < width <= 1400px) {
+  .topbar { gap: 14px; padding-inline: 20px; }
+  #navigation .ant-menu-horizontal > .ant-menu-item { padding-inline: clamp(7px, 6vw - 63px, 16px); }
+  #navigation .nav-link { gap: 6px; }
+}
 @media (max-width: 1160px) {
   .topbar { display: block; }
   .brand-row { min-height: 66px; justify-content: space-between; }

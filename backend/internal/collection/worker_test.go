@@ -57,6 +57,73 @@ func setupSFTPCollection(t *testing.T, dir, logfile, generation string) (*Servic
 	return service, analyses, config
 }
 
+func TestDeleteSourcePreservesHistoryAndReleasesBinding(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	logfile := filepath.Join(dir, "ssh.log")
+	s, _, config := setupSFTPCollection(t, dir, logfile, filepath.Join(dir, "generation"))
+	raw, err := os.ReadFile("../../testdata/logs/ssh_r001_hit.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, logfile, raw)
+	input := Input{Name: "server-node-01", Format: "ssh_rfc3339", Interval: 30, Enabled: true}
+	src, err := s.Create(ctx, config.Ref, input, "admin", "create", "create-before-delete")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remove := func() error { return s.Delete(ctx, src.ID, src.Version, "admin", "delete") }
+	if _, err := s.Submit(ctx, src.ID, "retry", src.Version, "admin", "retry", "retry-before-delete"); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(remove(), ErrBusy) {
+		t.Fatal("不能删除等待采集的主机")
+	}
+	j, err := s.claim(ctx)
+	if err != nil || !errors.Is(remove(), ErrBusy) {
+		t.Fatal("不能删除正在采集的主机", err)
+	}
+	s.execute(ctx, j, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for range 2 {
+		if err := remove(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM audit_logs WHERE action='source.delete' AND object_id=?", src.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	history, err := s.Get(ctx, src.ID)
+	if err != nil || history.Health != "deleted" || history.Enabled || history.NextAt != nil || history.Version != src.Version+1 {
+		t.Fatal(history, err)
+	}
+	for _, attention := range []bool{false, true} {
+		if list, err := s.List(ctx, 1, 0, attention); err != nil || len(list.Items) != 0 {
+			t.Fatal(list, err)
+		}
+	}
+	if _, err := s.Update(ctx, src.ID, "", input, history.Version, "admin", "update"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := s.Submit(ctx, src.ID, "test", history.Version, "admin", "test", "test-deleted"); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if opts, err := s.Options(ctx); err != nil || len(opts) != 1 || opts[0].Ref != config.Ref {
+		t.Fatal(opts, err)
+	}
+	readded, err := s.Create(ctx, config.Ref, input, "admin", "readd", "create-after-delete")
+	if err != nil || readded.ID == src.ID || readded.NextOffset != 0 {
+		t.Fatal(readded, err)
+	}
+	attempt, err := s.Attempt(ctx, src.ID, j.Attempt.ID, false)
+	if err != nil || attempt.BatchID == nil {
+		t.Fatal(attempt, err)
+	}
+	if _, err := s.datasets.RawLine(ctx, *attempt.BatchID, 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
