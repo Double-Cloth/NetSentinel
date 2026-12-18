@@ -63,7 +63,7 @@ func authorize(ctx context.Context, tx *sql.Tx, actorID string, adminOnly bool) 
 	return nil
 }
 
-func (s *Service) Users(ctx context.Context, actorID string, limit, offset int) (pagination.Page[ManagedUser], error) {
+func (s *Service) Users(ctx context.Context, actorID string, limit, offset int, search string, role Role, status string) (pagination.Page[ManagedUser], error) {
 	page := pagination.New[ManagedUser](limit, offset)
 	if !pagination.Valid(limit, offset) {
 		return page, ErrInput
@@ -76,7 +76,27 @@ func (s *Service) Users(ctx context.Context, actorID string, limit, offset int) 
 	if err := authorize(ctx, tx, actorID, true); err != nil {
 		return page, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, username, role, enabled, registration_pending, row_version, created_at FROM users ORDER BY registration_pending DESC, created_at, id LIMIT ? OFFSET ?`, limit+1, offset)
+	if role != "" && !role.Valid() {
+		return page, ErrInput
+	}
+	query := `SELECT id, username, role, enabled, registration_pending, row_version, created_at FROM users WHERE (instr(lower(username),lower(?))>0 OR id=?)`
+	args := []any{search, search}
+	if role != "" {
+		query += " AND role=?"
+		args = append(args, role)
+	}
+	switch status {
+	case "pending":
+		query += " AND registration_pending=1"
+	case "enabled":
+		query += " AND enabled=1"
+	case "disabled":
+		query += " AND registration_pending=0 AND enabled=0"
+	case "":
+	default:
+		return page, ErrInput
+	}
+	rows, err := tx.QueryContext(ctx, query+" ORDER BY registration_pending DESC, created_at, id LIMIT ? OFFSET ?", append(args, limit+1, offset)...)
 	if err != nil {
 		return page, err
 	}

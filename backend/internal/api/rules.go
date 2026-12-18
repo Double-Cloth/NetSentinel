@@ -12,7 +12,7 @@ import (
 
 func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response, parts []string) int {
 	path := strings.Join(parts, "/")
-	if (path == "rules/sandbox" && r.Method != http.MethodGet) || (len(parts) == 3 && parts[1] == "sandbox" && !slices.Contains([]string{"draft", "publish", "enabled", "versions"}, parts[2])) {
+	if (path == "rules/sandbox" && r.Method != http.MethodGet) || (len(parts) == 3 && parts[1] == "sandbox" && !slices.Contains([]string{"draft", "publish", "enabled", "versions", "published"}, parts[2])) {
 		return handleSandbox(w, r, deps, result, parts)
 	}
 	if (path == "rules/validate" && r.Method == http.MethodPost) || path == "rules/drafts" || (len(parts) == 3 && parts[1] != "" && parts[2] == "draft") || (len(parts) == 1 && r.Method == http.MethodPost) {
@@ -47,6 +47,16 @@ func handleRules(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 		}
 	case r.URL.RawQuery != "":
 		err = auth.ErrInput
+	case len(parts) == 3 && parts[1] != "" && parts[2] == "published" && r.Method == http.MethodDelete:
+		var input struct {
+			Version int64 `json:"row_version"`
+		}
+		if readJSON(w, r, &input) != nil || input.Version < 1 {
+			err = auth.ErrInput
+		} else {
+			err = deps.Analysis.DeleteRule(ctx, parts[1], input.Version, false, session.User.ID, result.RequestID)
+			result.Data = map[string]bool{"deleted": true}
+		}
 	case len(parts) == 2 && parts[1] != "" && !write:
 		if session.User.Role == auth.Admin {
 			result.Data, err = deps.Analysis.RuleWithDraft(ctx, parts[1])
@@ -111,6 +121,21 @@ func ruleFilter(rawQuery string) (analysis.RuleFilter, error) {
 	for name, values := range q {
 		value := values[0]
 		switch name {
+		case "q":
+			if len(value) > 256 {
+				return f, auth.ErrInput
+			}
+			f.Search = strings.TrimSpace(value)
+		case "severity":
+			if !slices.Contains([]string{"low", "medium", "high", "critical"}, value) {
+				return f, auth.ErrInput
+			}
+			f.Severity = value
+		case "deleted":
+			if value != "true" && value != "false" {
+				return f, auth.ErrInput
+			}
+			f.Deleted = value == "true"
 		case "source":
 			if value != "ssh" && value != "nginx" {
 				return f, auth.ErrInput

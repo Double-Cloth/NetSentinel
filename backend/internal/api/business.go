@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
@@ -107,7 +108,7 @@ func uniqueQuery(raw string) (url.Values, error) {
 		return nil, auth.ErrInput
 	}
 	for key, entries := range values {
-		if len(entries) != 1 || !utf8.ValidString(key) || !utf8.ValidString(entries[0]) {
+		if len(entries) != 1 || !utf8.ValidString(key) || !utf8.ValidString(entries[0]) || strings.ContainsAny(entries[0], "\x00\r\n") {
 			return nil, auth.ErrInput
 		}
 	}
@@ -122,6 +123,11 @@ func parseList(r *http.Request, defaultLimit int, extras ...string) (listQuery, 
 	q := listQuery{Values: values, limit: defaultLimit}
 	for key, entries := range values {
 		switch key {
+		case "q":
+			if !slices.Contains(extras, key) || len(entries[0]) > 256 {
+				return listQuery{}, auth.ErrInput
+			}
+			values.Set(key, strings.TrimSpace(entries[0]))
 		case "limit":
 			q.limit, err = strconv.Atoi(entries[0])
 		case "offset":
@@ -162,4 +168,16 @@ func idempotencyKey(r *http.Request) string {
 		return ""
 	}
 	return values[0]
+}
+
+// 名称仅用于列表展示，允许置空以恢复默认显示。
+func readDisplayName(w http.ResponseWriter, r *http.Request) (string, int64, error) {
+	var input struct {
+		Name    *string `json:"display_name"`
+		Version *int64  `json:"row_version"`
+	}
+	if r.URL.RawQuery != "" || readJSON(w, r, &input) != nil || input.Name == nil || input.Version == nil || *input.Version < 0 || len([]rune(*input.Name)) > 80 || strings.ContainsAny(*input.Name, "\x00\r\n") {
+		return "", 0, auth.ErrInput
+	}
+	return strings.TrimSpace(*input.Name), *input.Version, nil
 }

@@ -90,7 +90,8 @@ func (s *Service) processNext(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	task, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM analysis_tasks WHERE status='queued' ORDER BY created_at,id LIMIT 1`))
+	// 执行器只读取运行所需字段，不依赖列表名称和删除状态。
+	task, err := scanTaskFields(tx.QueryRowContext(ctx, `SELECT `+taskRunColumns+` FROM analysis_tasks WHERE status='queued' ORDER BY created_at,id LIMIT 1`), false)
 	if errors.Is(err, ErrNotFound) {
 		tx.Rollback()
 		return false, nil

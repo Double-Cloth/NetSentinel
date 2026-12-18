@@ -100,7 +100,7 @@ func TestScheduledAlertThroughTimeoutBudget(t *testing.T) {
 		return true
 	})
 	visible := time.Since(start)
-	attempts, err := service.Attempts(ctx, src.ID, 10, 0)
+	attempts, err := service.Attempts(ctx, src.ID, 10, 0, AttemptFilter{})
 	if err != nil || len(attempts.Items) < 2 {
 		t.Fatal("采集记录缺失", err)
 	}

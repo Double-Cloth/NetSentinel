@@ -59,6 +59,11 @@ entity datasets {
   status, total_lines, valid_lines
   ignored_lines, error_lines
 }
+entity dataset_labels {
+  PK, FK  dataset_id
+  --
+  display_name, row_version
+}
 entity dataset_deletions {
   PK, FK  dataset_id
   --
@@ -96,6 +101,7 @@ collection_generations "0..1" -- "0..1" collection_generations : 前代
 collection_attempts "0..*" -- "0..1" datasets : batch_id
 collection_batches "0..1" -- "1" datasets
 datasets "1" -- "0..1" source_files
+datasets "1" -- "0..1" dataset_labels
 datasets "1" -- "0..1" dataset_deletions
 datasets "1" -- "0..*" events
 source_files "1" -- "0..*" raw_lines

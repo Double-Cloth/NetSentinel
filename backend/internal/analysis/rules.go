@@ -47,14 +47,24 @@ func scanPublished(row scanner) (PublishedRule, error) {
 }
 
 type RuleFilter struct {
-	Source  string
-	Type    string
-	Enabled *bool
+	Search, Severity string
+	Deleted          bool
+	Source           string
+	Type             string
+	Enabled          *bool
 }
 
 func (s *Service) Rules(ctx context.Context, filter RuleFilter) ([]PublishedRule, error) {
-	conditions := []string{"v.version=s.latest_version"}
-	var args []any
+	conditions := []string{"v.version=s.latest_version", "s.deleted=?"}
+	args := []any{filter.Deleted}
+	if filter.Search != "" {
+		conditions = append(conditions, "(instr(lower(v.rule_id),lower(?))>0 OR instr(lower(json_extract(v.spec_json,'$.name')),lower(?))>0)")
+		args = append(args, filter.Search, filter.Search)
+	}
+	if filter.Severity != "" {
+		conditions = append(conditions, "json_extract(v.spec_json,'$.severity')=?")
+		args = append(args, filter.Severity)
+	}
 	if filter.Source != "" {
 		conditions = append(conditions, "json_extract(v.spec_json,'$.source')=?")
 		args = append(args, filter.Source)
@@ -174,7 +184,7 @@ func (s *Service) Publish(ctx context.Context, id string, revision, rowVersion i
 		return PublishedRule{}, err
 	}
 	defer tx.Rollback()
-	if err := requireRuleAdmin(ctx, tx, actor); err != nil {
+	if err := requireAdmin(ctx, tx, actor); err != nil {
 		return PublishedRule{}, err
 	}
 	draft, err := readDraft(ctx, tx, id)
@@ -228,7 +238,7 @@ func (s *Service) SetRuleEnabled(ctx context.Context, id string, enabled bool, r
 		return PublishedRule{}, err
 	}
 	defer tx.Rollback()
-	if err := requireRuleAdmin(ctx, tx, actor); err != nil {
+	if err := requireAdmin(ctx, tx, actor); err != nil {
 		return PublishedRule{}, err
 	}
 	p, err := latestRule(ctx, tx, id)
@@ -244,7 +254,7 @@ func (s *Service) SetRuleEnabled(ctx context.Context, id string, enabled bool, r
 				return PublishedRule{}, err
 			}
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE rule_states SET enabled=?,row_version=row_version+1 WHERE rule_id=? AND row_version=?`, enabled, id, rowVersion)
+		res, err := tx.ExecContext(ctx, `UPDATE rule_states SET enabled=?,deleted=0,row_version=row_version+1 WHERE rule_id=? AND row_version=?`, enabled, id, rowVersion)
 		if err != nil {
 			return PublishedRule{}, err
 		}
@@ -262,4 +272,39 @@ func (s *Service) SetRuleEnabled(ctx context.Context, id string, enabled bool, r
 		return PublishedRule{}, err
 	}
 	return p, tx.Commit()
+}
+
+// DeleteRule 不改写已发布版本或任务快照。重新启用已移出的规则仍需检查容量。
+func (s *Service) DeleteRule(ctx context.Context, id string, version int64, draft bool, actor, requestID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = requireAdmin(ctx, tx, actor); err != nil {
+		return err
+	}
+	query := `UPDATE rule_states SET deleted=1,enabled=0,row_version=row_version+1 WHERE rule_id=? AND row_version=? AND deleted=0`
+	action := "rule.delete"
+	key := "row_version"
+	if draft {
+		query = `UPDATE rule_drafts SET deleted=1 WHERE rule_id=? AND revision=? AND deleted=0`
+		action = "rule.draft.delete"
+		key = "draft_revision"
+	}
+	res, err := tx.ExecContext(ctx, query, id, version)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrRuleVersion
+	}
+	if err = audit(ctx, tx, actor, action, "rule", id, requestID, map[string]any{key: version}, "success"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

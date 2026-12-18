@@ -31,12 +31,16 @@ func TestSourceAttentionOrderBeforePaging(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	list, err := s.List(t.Context(), 1, 0, false)
+	list, err := s.List(t.Context(), 1, 0, SourceFilter{})
 	if err != nil || len(list.Items) != 1 || list.Items[0].Name != "a-disabled" {
 		t.Fatal(list, err)
 	}
+	filtered, err := s.List(t.Context(), 1, 0, SourceFilter{Health: "backlogged", Search: "LATE", Format: "ssh_rfc3339"})
+	if err != nil || len(filtered.Items) != 1 || filtered.Items[0].Name != "c-late" || filtered.HasMore {
+		t.Fatal(filtered, err)
+	}
 	for offset, want := range []string{"failed", "backlogged", "backlogged", "healthy", "disabled"} {
-		page, err := s.List(t.Context(), 1, offset, true)
+		page, err := s.List(t.Context(), 1, offset, SourceFilter{Attention: true})
 		if err != nil || len(page.Items) != 1 || page.Items[0].Health != want || page.Items[0].LastSuccessAge == nil ||
 			*page.Items[0].LastSuccessAge != 60000000 || page.HasMore != (offset < 4) {
 			t.Fatal(page, err)
