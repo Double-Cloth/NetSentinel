@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/engine/finding"
 )
 
@@ -39,7 +40,7 @@ func EnqueueAlert(ctx context.Context, tx *sql.Tx, alertID, datasetID string, f 
 
 func enqueue(ctx context.Context, tx *sql.Tx, revision int64, alertID, message string) (string, error) {
 	id, now := rand.Text(), time.Now().UnixMicro()
-	_, err := tx.ExecContext(ctx, `INSERT INTO notification_deliveries(id,alert_id,config_revision,message,next_at,created_at,updated_at)
+	err := repository.ExecRows(ctx, tx, 1, `INSERT INTO notification_deliveries(id,alert_id,config_revision,message,next_at,created_at,updated_at)
 		VALUES(?,NULLIF(?,''),?,?,?,?,?)`, id, alertID, revision, message, now, now, now)
 	return id, err
 }

@@ -254,6 +254,8 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 
 **直接编辑清单**　在「编辑 sources.json」里修改模板、粘贴[清单示例](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#兼容既有清单)或点「打开文件」读取本地 UTF-8 文件。展开「字段说明与可用密钥」查看用途。多条时选择本次保存的条目，切回表单可继续修改该连接。密钥只填服务器上的文件名，不能粘贴私钥。
 
+升级前请备份并核对只读清单。字段名须与示例大小写一致，不允许重名字段。顶层应为数组，仅用表单配置时可省略文件或使用 `[]`。启动提示「授权来源清单格式无效」时，先在副本纠正格式、核对每条授权目标，再由部署人员更新挂载并重启。页面下载保留整份清单，保存主机只提交所选连接。
+
 「下载清单」保留整份文件，包括各条目的标识和显示名称。「保存主机」仅提交所选连接与采集计划，沿用表单的授权范围和密钥限制。需要保留文件时请先下载。网页不会改写部署目录下的只读清单。
 
 已有断点时，更换地址、端口、账号或任一文件路径会提示确认。确认后原主机移出列表并保留历史，新目标保持停用，启用后从头读取，可能重复告警。只更换密钥引用、轮转选项或采集计划会保留断点。
@@ -298,7 +300,9 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 
 ## 筛选和批量操作
 
-点「筛选条件」打开查询弹窗，编号条件可在「按编号筛选」中填写。按回车应用，按 Escape 取消未提交的选择。点击已应用的条件可单独移除。筛选在分页前完成。数据集和告警按本页主机分组，可分别收起或展开，收起保留勾选。分析任务和审计记录按创建日期（UTC）分隔，同一天可能跨页。补录和手动复核从页面标题旁的按钮打开。勾选条目或全选本页后可以复制标识，切换查询或翻页会清空选择。批量按钮括号内显示符合操作条件的数量。确认后按条目分别提交，部分失败时已成功的操作保留，请核对失败项后再试。
+点「筛选条件」打开查询弹窗，编号条件可在「按编号筛选」中填写。按回车应用，按 Escape 取消未提交的选择。点击已应用的条件可单独移除。筛选在分页前完成。数据集和告警按本页主机分组，可分别收起或展开，收起保留勾选。分析任务和审计记录按创建日期（UTC）分隔，同一天可能跨页。补录和手动复核从页面标题旁的按钮打开。勾选条目或全选本页后可以复制标识，切换查询或翻页会清空选择。批量按钮括号内显示符合操作条件的数量。
+
+批量操作逐条提交。部分失败时，核对提示后点「仅重试失败项」，只会提交本页仍有权限、版本未变的失败项。离开本页或版本已变化的条目请单独核对。任务提示快照校验失败时，保留任务 ID 和摘要，联系管理员核对离线备份。历史结果和处置仍可追溯，系统会阻止用损坏快照重跑。
 
 - 主机支持管理、重试和删除。管理员可在「管理数据集」删除数据集，或编辑数据集与任务的显示名称。改名保留来源、输入摘要和执行快照。
 - 只有已结束的任务可以重跑或从列表移除。删除任务保留历史详情、统计和告警。已发布规则删除时停用，在范围中选择「已删除」可恢复并启用。删除草稿不影响已发布版本。
@@ -343,7 +347,7 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 | 需求与分析 | [SRS](Documentation/Requirements/SRS_v1.0.md) · [需求分析](Documentation/Requirements/需求分析规约_v1.md) · [追溯矩阵](Documentation/Requirements/追溯矩阵_v1.md) · [模型](models/README.md) |
 | 系统设计 | [概要设计](Documentation/Design/概要设计规约_v1.md) · [数据库](Documentation/Design/数据库设计_v1.md) · [API 契约](Documentation/Design/API契约_v1.md) · [Web 设计](DESIGN.md) · [技术决策](Documentation/ADR/) |
 | 功能实现 | [独立 Go 引擎](engine/) · [Go 服务与 SQLite](backend/) · [React 与 TypeScript](frontend/) · [部署](deploy/) |
-| 测试与版本 | [人工演练](Documentation/Testing/manual/README.md) · [集成验收](Documentation/Testing/WP-17_v0.3集成验收.md) · [维护回归与性能对比](Documentation/Testing/WP-17_维护回归与性能对比.md) · [版本下载](https://github.com/Double-Cloth/NetSentinel/releases) |
+| 测试与版本 | [人工演练](Documentation/Testing/manual/README.md) · [集成验收](Documentation/Testing/WP-17_v0.3集成验收.md) · [维护回归与性能对比](Documentation/Testing/WP-17_维护回归与性能对比.md) · [全栈复核与复验步骤](Documentation/Testing/WP-17_全栈维护复核.md) · [版本下载](https://github.com/Double-Cloth/NetSentinel/releases) |
 
 ## 开发验证
 

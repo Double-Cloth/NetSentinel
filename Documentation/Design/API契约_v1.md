@@ -7,12 +7,12 @@
 ## 调用约定
 
 - 表中“公开”无需会话，“全部”包含 `admin`、`analyst`、`auditor`，“管理”仅 `admin`，“分析”包含 `admin` 与 `analyst`。对象级限制另列。服务端按有效会话和实际权限判断。
-- 路径中的 `{id}` 取对应资源标识，按单个路径段编码。GET、HEAD 无正文。除补录和注销外，写请求使用 `application/json` 和单个 UTF-8 对象。请求外层拒绝顶层 `null`、重复键、未知或大小写不匹配的字段。规则内容另由编译器校验。普通 JSON 上限 8 KiB，登录和规则接口另列。ID 为字符串，规则发布版本、对象版本、计数和偏移量为整数，解析器版本和引擎语义版本为字符串，开关为布尔值。时间戳 `*_us` 是 UTC Unix 微秒整数，起止查询包含两端，起点不得晚于终点。
+- 路径中的 `{id}` 取对应资源标识，按单个路径段编码。GET、HEAD 无正文。除补录和注销外，写请求使用 `application/json` 和单个 UTF-8 对象。请求外层拒绝顶层 `null`、重复键、未知或大小写不匹配的字段。规则内容另由编译器校验。普通 JSON 上限 8 KiB，登录、规则和任务创建接口另列。ID 为字符串，规则发布版本、对象版本、计数和偏移量为整数，解析器版本和引擎语义版本为字符串，开关为布尔值。时间戳 `*_us` 是 UTC Unix 微秒整数，起止查询包含两端，起点不得晚于终点。
 - 已登录请求携带单账号或按账号区分的会话 Cookie，有效期 8 小时，`HttpOnly`、`SameSite=Lax`、路径 `/`。写请求带匹配的单一 `Origin`，已登录的写操作另带唯一的 `X-CSRF-Token`（重复返回 403），值取登录或会话查询的 `csrf_token`。登录校验来源和凭据，无需 CSRF 令牌。注册使用单独的令牌。部署时优先匹配 `NETSENTINEL_PUBLIC_ORIGIN`，未配置时仅接受本机回环来源。HTTPS 来源下设置 `Secure`。
 - 表中标“需键”的操作必须发送单个 `Idempotency-Key`，值为 8–128 位 ASCII 字母、数字、下划线或短横线，日志源上限 64 位。对同一操作者的同一操作，超时后用原键和原参数重试可取回原记录，状态可能已推进。在幂等记录有效期内，同一键下的规范化请求摘要不同会触发 409。手动任务仅调整规则排列顺序不改变摘要，沙箱任务过期后原键可能创建新任务。新意图使用新键。并发更新另校验版本，遇到冲突先读取最新对象并核对输入。
 - 成功响应默认为 200，JSON 包含 `data` 和 `request_id`，错误时用 `error` 取代 `data`。同一标识出现在 `X-Request-ID` 响应头，缓存策略为 `no-store`。HEAD 与 204 无正文。可选字段可能省略，部分字段尚无值时返回 `null`。202 表示已受理，仍需查询业务状态。
 - 列表 `q` 最多 256 字节，去除首尾空白，名称与规则 ID 按字面子串匹配，ASCII 不分大小写，其他 ID 精确匹配。时间范围含两端。数据集与任务列表和详情提供 `display_name,row_version`。显示名称最多 80 个字符，空字符串恢复默认显示。列表批量操作按对象分别提交，版本冲突返回 409，每个成功写入单独审计。
-- 表中标“分页”的接口接受 `limit`（1–100，默认 25，数据集相关默认 50）和 `offset`（0–1000000，默认 0），返回 `{items,limit,offset,has_more}`。每个查询参数至多一次，只传表列筛选项。分页查询中的非法转义、无效 UTF-8、重复键和未知筛选项返回 422。下一页取原偏移量加返回条数。动态列表可能变化，详情按 ID 定位。
+- 表中标“分页”的接口接受 `limit`（1–100，默认 25，数据集相关默认 50）和 `offset`（0–1000000，默认 0），返回 `{items,limit,offset,has_more}`。每个查询参数至多一次，只传表列筛选项。分页查询中的非法转义、无效 UTF-8、重复键和未知筛选项返回 422。无筛选参数的来源选项、详情、通知配置、审核设置和写命令也拒绝额外条件。下一页取原偏移量加返回条数。动态列表可能变化，详情按 ID 定位。
 
 | HTTP 状态 | 典型错误与客户端处理 |
 | --- | --- |
@@ -112,7 +112,7 @@
 
 [全量清除](../../README.md#清除平台日志数据)只作用于平台内日志及派生记录。采集、分析、试跑有排队或执行中任务、关联通知发送中或提交时遇到发布冲突返回 409 `PURGE_BUSY`。预览版本失效或提交空范围返回 409 `PURGE_CHANGED`，需重新核对。确认短语错误或附加筛选返回 422。成功后 `cleanup_pending=true` 表示数据库已提交，仍需核验原文清理，不应重复提交。
 
-补录的 `config` 为最多 4 KiB 的 JSON，包含 `format,source_host` 和适用的年份、时区。`file` 上限 4 MiB，整个请求上限 4 MiB 加 16 KiB。单行最多 64 KiB，最多 100000 行，补录允许末行无换行符。服务按解析配置、原文摘要和解析版本复用数据集，无需幂等键。超限可返回 413 `INPUT_LIMIT_EXCEEDED` 或解析阶段的 422 `LINE_TOO_LONG`、`LINE_LIMIT_EXCEEDED`。队列满返回 429 `ANALYSIS_QUEUE_FULL`，本次补录未发布。
+补录的 `config` 为最多 4 KiB 的 JSON，包含 `format,source_host` 和适用的年份、时区。`file` 上限 4 MiB，整个请求上限 4 MiB 加 16 KiB。单行最多 64 KiB，最多 100000 行，补录允许末行无换行符。服务按解析配置、原文摘要和解析版本复用数据集，无需幂等键。复用时校验存档文件，返回当前显示名称和对象版本，写入复用审计，不创建第二个自动任务。超限可返回 413 `INPUT_LIMIT_EXCEEDED` 或解析阶段的 422 `LINE_TOO_LONG`、`LINE_LIMIT_EXCEEDED`。队列满返回 429 `ANALYSIS_QUEUE_FULL`，本次补录未发布。
 
 数据集含 `id,digest,format,source_host,parser_version,status,total_lines,valid_lines,ignored_lines,error_lines,created_at_us` 以及适用的 `year,timezone`。采集批次另有 `batch{source_id,generation,start_offset,end_offset,first_line}`。至少一条有效事件时为 `ready`，存在匹配的启用规则才自动排队。全部无效时为 `failed`，可查诊断。
 
@@ -141,7 +141,7 @@
 | `POST /api/v1/rules/sandbox` | 分析，需键 | `dataset_id,spec`，选择来源匹配且有 1–10000 条事件的单个 `ready` 数据集，202 返回沙箱任务 |
 | `GET /api/v1/rules/sandbox/{id}` | 分析 | 仅本人或管理员可查，过期或他人的不可见任务返回 404，审计者返回 403 |
 
-[规则对象](../../engine/rule/rule.go)最多 64 KiB，带 `spec` 的外层请求最多 65 KiB。必填 `schema_version=1`、`rule_id`、`name`、`source`、`type`、`severity`、`group_by`（1–4 个不重复字段）及 `window_seconds`（1–86400），`description` 可选。`rule_id` 以字母或数字起始，允许 ASCII 字母、数字、下划线、短横线，最多 64 位。建议避开静态路由段 `drafts` 等名称。
+[规则对象](../../engine/rule/rule.go)的输入与规范化结果分别最多 64 KiB，带 `spec` 的外层请求最多 65 KiB。各层按字段名精确匹配，拒绝重复键、大小写别名和未知字段。必填 `schema_version=1`、`rule_id`、`name`、`source`、`type`、`severity`、`group_by`（1–4 个不重复字段）及 `window_seconds`（1–86400），`description` 可选。`rule_id` 以字母或数字起始，允许 ASCII 字母、数字、下划线、短横线，最多 64 位。建议避开静态路由段 `drafts` 等名称。
 
 | 类型与可直接校验的样例 | 附加字段 |
 | --- | --- |
@@ -170,6 +170,8 @@
 
 创建及重跑任务仅使用 JSON 正文和幂等请求头，额外查询参数返回 422。任务告警路径必须包含任务 ID，空路径段不能用来查询所有告警。
 
+`POST /tasks` 请求体上限为 16 KiB，能容纳 100 条最长 ID 的紧凑规则引用。只有省略 `rules` 才选用主机设置，显式 `null` 或空数组均返回 422。此限制仅适用于创建复核任务，主机规则选择的空数组仍表示暂停自动分析。
+
 自动分析和省略 `rules` 的复核都按来源主机名和日志类型读取设置。未配置时对象版本为 0，沿用默认启用规则。单独保存后只按选中的规则编号取最新兼容发布版本，上限 100 条，空数组表示全部停用。删除规则对全部主机生效，恢复后仍按各自保存的编号匹配。重跑保持原任务快照。
 
 显式选择时传 1–100 条来源兼容的发布记录，规则 ID 不重复，版本为正整数，允许已停用规则的历史版本。默认选择无匹配时手动创建返回 422 `NO_MATCHING_RULES`。运行中重跑或幂等键冲突返回 409 `ANALYSIS_CONFLICT`，语义版本不匹配返回 409 `ENGINE_VERSION_UNAVAILABLE`，活动任务达 256 个时返回 429 `ANALYSIS_QUEUE_FULL`。
@@ -177,6 +179,8 @@
 告警详情和列表均含顶层 `source_host,rule_name`，分别取自告警对应的数据集和触发时的规则版本。两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。证据分页与处置历史各自在一次只读事务中校验告警并读取当前页。证据序号、时间、阶段、事件或原文引用与快照不一致时返回 500，告警已清除时返回 404。分步部署时先执行 0016 迁移，再更新 API 和 Web。
 
 [任务](../../backend/internal/analysis/service.go)包括 `id,dataset_id,created_by,origin,created_at_us,snapshot,snapshot_hash,total_events,processed_events,status,phase,new_alerts,reused_alerts,stats` 及适用的 `started_at_us,finished_at_us,error_code`。`origin` 取 `automatic,manual,rerun`，`status` 取 `queued,running,committing,succeeded,failed`。轮询至成功或失败后停止。失败时检查 `phase` 和 `error_code`，暂存结果不可作为正式告警读取。
+
+任务读取、领取和重跑检查快照原始字节的 SHA-256、结构与数据集归属。校验失败时，任务列表和详情保留元数据、状态、统计与 `snapshot_hash`，省略 `snapshot` 并返回 `error_code=INPUT_SNAPSHOT_INVALID`。新领取的损坏任务以失败结束，按损坏快照重跑返回 409。沙箱快照无法解析或归属不符时也省略快照并报告同一错误码。
 
 [快照](../../backend/internal/analysis/selection.go)包括 `dataset_id,dataset_digest,parser_version,engine_build,ordering_version,run_options`，单规则使用 `rule`，多规则使用 `rules[]`，每项对应不可变的规则快照。采集前缀还包含 `source_scope{source_id,generation,end_offset}`，受控交接后的任务另含 `source_scope.ordinal`，使用 `event-time-generation-offset-v3` 顺序读取封存前代和目标前缀。仅由触发事件所在批次发布新结果。无此前缀的历史任务按原单批次范围重跑。
 
@@ -213,6 +217,8 @@
 启用需有符合[服务端校验](../../backend/internal/notify/feishu.go)的飞书机器人地址。省略或留空 `webhook,secret` 会沿用原值。`secret` 最多 256 字节，清除时传 `clear_secret=true` 且不传新密钥。通知停用时提交新测试或重投返回 409 `NOTIFICATION_DISABLED`，版本、状态或幂等冲突返回 409 `VERSION_CONFLICT`，缺少部署密钥或无法解密返回 503 `NOTIFICATION_UNAVAILABLE`。
 
 投递含 `id,channel,status,config_revision,attempts,cycle_attempts,next_at_us,created_at_us,updated_at_us,row_version` 及可选 `alert_id,error_code`。`status` 取 `pending,sending,sent,retry_wait,dead`。应以同一投递的状态及尝试记录判断发送结果。
+
+`key_available` 表示已配置服务端密钥且能读取当前修订。仅历史修订不可读时，对应投递进入 `dead`，错误码为 `CONFIG_UNAVAILABLE`，不新增网络尝试。重投前必须恢复原修订。投递存在性与尝试分页在同一只读事务内确认。
 
 ## 合成示例与验证
 

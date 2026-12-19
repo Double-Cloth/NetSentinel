@@ -9,6 +9,31 @@ import (
 	"testing"
 )
 
+func TestManifestRejectsAmbiguousTarget(t *testing.T) {
+	dir := t.TempDir()
+	cfg := syntheticSFTP(t, dir, filepath.Join(dir, "ssh.log"), filepath.Join(dir, "generation"))
+	path := filepath.Join(dir, "sources.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{
+		"null",
+		strings.Replace(string(raw), `"address":`, `"address":"192.0.2.1:22","address":`, 1),
+		strings.Replace(string(raw), `"address":`, `"addr\u0065ss":"192.0.2.1:22","address":`, 1),
+		strings.Replace(string(raw), `"address":`, `"ADDRESS":`, 1),
+	} {
+		writeTestFile(t, path, []byte(invalid))
+		if _, err := loadEntries(dir); err == nil {
+			t.Errorf("未拒绝空值、重复或大小写不符的授权字段，长度 %d", len(invalid))
+		}
+	}
+	writeTestFile(t, path, raw)
+	if loaded, err := loadEntries(dir); err != nil || loaded[cfg.Ref].Connection != cfg.Connection {
+		t.Fatal("原有规范清单应保持可用", err)
+	}
+}
+
 func TestDirectConnectionLifecycle(t *testing.T) {
 	ctx, dir := t.Context(), t.TempDir()
 	logfile := filepath.Join(dir, "ssh.log")
@@ -93,12 +118,31 @@ func TestDirectConnectionLifecycle(t *testing.T) {
 	run()
 	in.Connection.AllowHandoff = true
 	src, err = update(2)
-	if err != nil || src.NextOffset != 4 {
+	if err != nil || src.NextOffset != 4 || src.Version != 3 {
+		t.Fatal(src, err)
+	}
+	// 仅换密钥文件引用时保留原断点，重启后仍用新的引用连接同一合成源。
+	for _, name := range []string{cfg.HostKeyFile, cfg.PrivateKeyFile} {
+		key, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(dir, name+".new"), key)
+		clear(key)
+	}
+	in.Connection.HostKeyFile += ".new"
+	in.Connection.PrivateKeyFile += ".new"
+	restart(cfg.Address)
+	src, err = update(3)
+	if err != nil || src.Version != 4 || src.NextOffset != 4 || src.NextLine != 2 || src.Generation != "synthetic-1" {
 		t.Fatal(src, err)
 	}
 	restart(cfg.Address)
+	if managed, err := s.GetManaged(ctx, src.ID); err != nil || managed.Connection == nil || *managed.Connection != *in.Connection {
+		t.Fatal("重启后未保留密钥文件引用", err)
+	}
 	writeTestFile(t, logfile, []byte("one\ntwo\n"))
-	if _, err := s.Submit(ctx, src.ID, "retry", 3, "admin", "retry", "retry-direct"); err != nil {
+	if _, err := s.Submit(ctx, src.ID, "retry", src.Version, "admin", "retry", "retry-direct"); err != nil {
 		t.Fatal(err)
 	}
 	j := run()
@@ -106,30 +150,30 @@ func TestDirectConnectionLifecycle(t *testing.T) {
 		t.Fatal(a, err)
 	}
 	in.Connection.LogPath += ".new"
-	if _, err := update(2); !errors.Is(err, ErrVersion) {
+	if _, err := update(src.Version - 1); !errors.Is(err, ErrVersion) {
 		t.Fatal(err)
 	}
-	if _, err := update(3); !errors.Is(err, ErrReplace) {
+	if _, err := update(src.Version); !errors.Is(err, ErrReplace) {
 		t.Fatal(err)
 	}
 	in.Replace = true
-	if _, err := update(3); !errors.Is(err, ErrReplace) {
+	if _, err := update(src.Version); !errors.Is(err, ErrReplace) {
 		t.Fatal(err)
 	}
 	in.Enabled = false
 	if _, err := s.db.Exec("CREATE TRIGGER fail_new BEFORE INSERT ON log_sources BEGIN SELECT RAISE(ABORT,'failed'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := update(3); err == nil {
+	if _, err := update(src.Version); err == nil {
 		t.Fatal("替换失败时应回滚")
 	}
-	if old, err := s.Get(ctx, src.ID); err != nil || !old.Enabled || old.Version != 3 {
+	if old, err := s.Get(ctx, src.ID); err != nil || !old.Enabled || old.Version != src.Version {
 		t.Fatal(old, err)
 	}
 	if _, err := s.db.Exec("DROP TRIGGER fail_new"); err != nil {
 		t.Fatal(err)
 	}
-	next, err := update(3)
+	next, err := update(src.Version)
 	if err != nil || next.ID == src.ID || next.Enabled || next.NextOffset != 0 {
 		t.Fatal(next, err)
 	}

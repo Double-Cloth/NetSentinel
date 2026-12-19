@@ -101,6 +101,76 @@ func TestConfigVersionAndRedaction(t *testing.T) {
 	}
 }
 
+func TestWrongDeploymentKeyPausesQueue(t *testing.T) {
+	s, store := notificationFixture(t)
+	ctx := t.Context()
+	updateConfig(t, s, 0, true, syntheticWebhook, "")
+	id := seedDelivery(t, store, 1)
+	updateConfig(t, s, 1, true, syntheticWebhook+"-new", "")
+	restored, err := NewService(store.DB, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{8}, 32)), s.origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := restored.Config(ctx)
+	if err != nil || cfg.KeyAvailable || !cfg.Configured {
+		t.Fatalf("错误密钥被标记可用 %+v %v", cfg, err)
+	}
+	if _, err := restored.claim(ctx); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("部署密钥异常时应暂停领取", err)
+	}
+	d, err := scanDelivery(store.DB.QueryRow("SELECT "+deliveryColumns+" FROM notification_deliveries WHERE id=?", id))
+	if err != nil || d.Status != Pending || d.Attempts != 0 || d.RowVersion != 1 {
+		t.Fatal("密钥恢复前不应消耗尝试次数或更改状态", d, err)
+	}
+	if job, err := s.claim(ctx); err != nil || job.id != id {
+		t.Fatal("恢复后应继续原队列", err)
+	}
+}
+
+func TestUnreadableHistoricalConfigDoesNotBlockQueue(t *testing.T) {
+	s, store := notificationFixture(t)
+	ctx := t.Context()
+	updateConfig(t, s, 0, true, syntheticWebhook, "")
+	old := seedDelivery(t, store, 1)
+	updateConfig(t, s, 1, true, syntheticWebhook+"-new", "")
+	current := seedDelivery(t, store, 2)
+	// 仅在临时库模拟历史配置损坏，固定首条投递的顺序。
+	if _, err := store.DB.Exec(`UPDATE notification_configs SET sealed=x'01' WHERE revision=1;
+		UPDATE notification_deliveries SET next_at=0 WHERE config_revision=1`); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	s.send = func(_ context.Context, c credentials, _ string, _ time.Time) outcome {
+		calls++
+		if c.Webhook != syntheticWebhook+"-new" {
+			t.Fatal("使用了错误的配置")
+		}
+		return outcome{}
+	}
+	for range 2 {
+		if err := s.process(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(id string) Delivery {
+		d, err := scanDelivery(store.DB.QueryRow("SELECT "+deliveryColumns+" FROM notification_deliveries WHERE id=?", id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	failed := read(old)
+	if calls != 1 || failed.Status != Dead || failed.ErrorCode != "CONFIG_UNAVAILABLE" || failed.Attempts != 0 || read(current).Status != Sent {
+		t.Fatal(calls, failed, read(current))
+	}
+	if _, err := s.Retry(ctx, "admin", "retry", "retry-old", old, RetryInput{failed.RowVersion, "configuration_verified"}); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("无法读取原配置时不应受理重投", err)
+	}
+	if read(old).RowVersion != failed.RowVersion {
+		t.Fatal("未受理的重投修改了记录")
+	}
+}
+
 func TestWorkerPausesAndExhaustsPinnedDelivery(t *testing.T) {
 	s, store := notificationFixture(t)
 	ctx := t.Context()
@@ -170,6 +240,34 @@ func TestWorkerPausesAndExhaustsPinnedDelivery(t *testing.T) {
 	if err := store.DB.QueryRow(`SELECT d.status,MAX(a.attempt_no),d.cycle_attempts FROM notification_deliveries d
 		JOIN notification_attempts a ON a.delivery_id=d.id WHERE d.id=? GROUP BY d.id`, id).Scan(&status, &attemptNo, &cycle); err != nil || status != Sent || attemptNo != maxAttempts+1 || cycle != 1 {
 		t.Fatal("人工重投未延续尝试序号", status, attemptNo, cycle, err)
+	}
+}
+
+func TestLeaseRecoveryWithoutKey(t *testing.T) {
+	s, store := notificationFixture(t)
+	ctx := t.Context()
+	updateConfig(t, s, 0, true, syntheticWebhook, "")
+	id := seedDelivery(t, store, 1)
+	now := time.Now().Add(time.Second)
+	s.now = func() time.Time { return now }
+	if job, err := s.claim(ctx); err != nil || job.id != id {
+		t.Fatal(job.id, err)
+	}
+	restarted, err := NewService(store.DB, "", s.origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted.now = func() time.Time { return now.Add(leaseDuration) }
+	if err := restarted.process(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if job, err := restarted.claim(ctx); err != nil || job.id != "" {
+		t.Fatal("无密钥时不能领取新任务", job.id, err)
+	}
+	d, err := scanDelivery(store.DB.QueryRow("SELECT "+deliveryColumns+" FROM notification_deliveries WHERE id=?", id))
+	if err != nil || d.Status != RetryWait || d.ErrorCode != "LEASE_EXPIRED" || d.Attempts != 1 {
+		t.Fatal("无密钥时也应回收已过期的发送租约", d, err)
 	}
 }
 

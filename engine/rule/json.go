@@ -8,8 +8,38 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/Double-Cloth/NetSentinel/engine/event"
 )
+
+const maxSpecBytes = 64 * 1024
+
+// GroupKey 直接编码查询用的分组键，避免为尚未命中或已存在的分组反复分配 []any。
+func (c Config) GroupKey(e event.Event) (string, bool, error) {
+	var buffer [128]byte
+	dst := append(buffer[:0], '[')
+	for i, field := range c.GroupBy {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		if text, ok := e.StringField(field); ok && text != "" {
+			if next := appendField(dst, text); next != nil {
+				dst = next
+			} else {
+				raw, err := normalizeJSON(text)
+				if err != nil {
+					return "", false, err
+				}
+				dst = append(dst, raw...)
+			}
+		} else if value, ok := e.Field(field); ok && value != "" {
+			dst = appendField(dst, value)
+		} else {
+			return "", false, nil
+		}
+	}
+	return string(append(dst, ']')), true, nil
+}
 
 // CanonicalJSON 按对象键排序编码，保留数组顺序并关闭 HTML 转义。
 func CanonicalJSON(value any) ([]byte, error) {
@@ -51,9 +81,17 @@ func appendField(dst []byte, value any) []byte {
 }
 
 func normalizeJSON(value any) ([]byte, error) {
+	var raw jsontext.Value
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
+	}
+	// 直接重排对象键，保留整数与浮点数字面量，避免为每条证据解码通用 map。
+	// jsontext 按 UTF-16 排序，非基本平面字符可能与历史 UTF-8 顺序不同；
+	// 此类输入及旧版可解码的重复键、无效代理项仍走原规范化路径。
+	if raw.Format(jsontext.ReorderRawObjects(true), jsontext.EscapeForJS(true)) == nil &&
+		bytes.IndexFunc(raw, func(r rune) bool { return r > 0xffff }) < 0 {
+		return raw, nil
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -75,50 +113,25 @@ func encodeJSON(value any) ([]byte, error) {
 }
 
 // checkJSON 在解码前拒绝重复键、额外根值与过深输入。
-func checkJSON(raw []byte) error {
-	if len(raw) > 64*1024 || !utf8.Valid(raw) {
-		return fmt.Errorf("JSON 大小或 UTF-8 编码无效")
+func checkJSON(raw []byte, hasDigest bool) error {
+	// 任务快照内一个 HTML 字符最多展开为六字节的 Unicode 转义。
+	if len(raw) > maxSpecBytes && (!hasDigest || len(raw) > 6*maxSpecBytes) {
+		return fmt.Errorf("规则超过 64 KiB")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := walkJSON(decoder, 0); err != nil {
-		return err
+	decoder := jsontext.NewDecoder(bytes.NewReader(raw))
+	for {
+		if _, err := decoder.ReadToken(); err != nil {
+			return fmt.Errorf("JSON 语法、编码无效或对象键重复")
+		}
+		if decoder.StackDepth() > 16 {
+			return fmt.Errorf("JSON 嵌套过深")
+		}
+		if decoder.StackDepth() == 0 {
+			break
+		}
 	}
-	if _, err := decoder.Token(); err != io.EOF {
+	if _, err := decoder.ReadToken(); err != io.EOF {
 		return fmt.Errorf("JSON 根值后存在额外内容")
 	}
 	return nil
-}
-
-func walkJSON(decoder *json.Decoder, depth int) error {
-	if depth > 16 {
-		return fmt.Errorf("JSON 嵌套过深")
-	}
-	token, err := decoder.Token()
-	if err != nil {
-		return err
-	}
-	delim, ok := token.(json.Delim)
-	if !ok {
-		return nil
-	}
-	keys := map[string]bool{}
-	for decoder.More() {
-		if delim == '{' {
-			keyToken, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			key, ok := keyToken.(string)
-			if !ok || keys[key] {
-				return fmt.Errorf("JSON 对象键重复或无效")
-			}
-			keys[key] = true
-		}
-		if err := walkJSON(decoder, depth+1); err != nil {
-			return err
-		}
-	}
-	_, err = decoder.Token()
-	return err
 }

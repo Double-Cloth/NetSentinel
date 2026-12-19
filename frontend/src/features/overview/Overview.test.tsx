@@ -63,6 +63,18 @@ it('创建时间范围只用于统计请求，来源和待处置列表保留独�
   expect(paths).toContain('/log-sources?order=attention&limit=3')
 })
 
+it('统计范围显示微秒精度，不能把同秒内的上下界显示为同一时间', () => {
+  expect(renderSummary(1, 'from_us=1&to_us=2')).toContain('1970-01-01 00:00:00.000001 至 1970-01-01 00:00:00.000002 UTC')
+})
+
+it('待处置与投递摘要按共用变更信号刷新，不额外定时读取未变化的列表', () => {
+  renderSummary(0)
+  const calls = vi.mocked(business.useAPI).mock.calls.filter(([path]) =>
+    path.startsWith('/alerts?') || path.startsWith('/notifications/deliveries?'))
+  expect(calls).toHaveLength(3)
+  expect(calls.every(([, options]) => !options?.pollWhen)).toBe(true)
+})
+
 it('审计工作台只在有权限时查询近期记录，并按动作和对象进入只读追溯', () => {
   const query = vi.spyOn(business, 'useAPI').mockImplementation(path => ({
     data: path === '/audit-logs?limit=3' ? { items: [{ id: 'e1', actor_username: 'reader', result: 'denied',

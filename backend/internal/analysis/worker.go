@@ -2,7 +2,6 @@ package analysis
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/engine/event"
 	"github.com/Double-Cloth/NetSentinel/engine/finding"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
@@ -23,32 +23,34 @@ func (s *Service) Recover(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM analysis_tasks WHERE status IN ('running','committing')`)
+	rows, err := tx.QueryContext(ctx, `SELECT id,request_id FROM analysis_tasks WHERE status IN ('running','committing')`)
 	if err != nil {
 		return err
 	}
-	var ids []string
+	type interrupted struct{ id, request string }
+	var tasks []interrupted
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var task interrupted
+		if err := rows.Scan(&task.id, &task.request); err != nil {
 			rows.Close()
 			return err
 		}
-		ids = append(ids, id)
+		tasks = append(tasks, task)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if _, err := tx.ExecContext(ctx, `UPDATE analysis_tasks SET status='failed',error_code='PROCESS_INTERRUPTED',finished_at=? WHERE id=?`, time.Now().UnixMicro(), id); err != nil {
+	for _, task := range tasks {
+		id := task.id
+		if err := repository.ExecRows(ctx, tx, 1, `UPDATE analysis_tasks SET status='failed',error_code='PROCESS_INTERRUPTED',finished_at=? WHERE id=?`, time.Now().UnixMicro(), id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM task_findings WHERE task_id=?`, id); err != nil {
 			return err
 		}
-		if err := audit(ctx, tx, "", "analysis.failed", "task", id, rand.Text(), map[string]any{"code": "PROCESS_INTERRUPTED"}, "failure"); err != nil {
+		if err := audit(ctx, tx, "", "analysis.failed", "task", id, task.request, map[string]any{"code": "PROCESS_INTERRUPTED"}, "failure"); err != nil {
 			return err
 		}
 	}
@@ -85,31 +87,37 @@ func (s *Service) Run(ctx context.Context, logger *slog.Logger) {
 	}
 }
 
-func (s *Service) processNext(ctx context.Context) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+func (s *Service) claimTask(ctx context.Context, task *Task) ([]byte, error) {
+	// 批次写入可能长期占用唯一连接。取得连接后再读时钟，避免领取时间早于入队。
+	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	// 执行器只读取运行所需字段，不依赖列表名称和删除状态。
-	task, err := scanTaskFields(tx.QueryRowContext(ctx, `SELECT `+taskRunColumns+` FROM analysis_tasks WHERE status='queued' ORDER BY created_at,id LIMIT 1`), false)
-	if errors.Is(err, ErrNotFound) {
-		tx.Rollback()
+	defer conn.Close()
+	var raw []byte
+	err = conn.QueryRowContext(ctx, `UPDATE analysis_tasks SET status='running',phase='reading',started_at=?
+		WHERE id=(SELECT id FROM analysis_tasks WHERE status='queued' ORDER BY created_at,id LIMIT 1)
+		RETURNING id,dataset_id,total_events,snapshot_json,snapshot_hash`, time.Now().UnixMicro()).
+		Scan(&task.ID, &task.DatasetID, &task.TotalEvents, &raw, &task.SnapshotHash)
+	return raw, err
+}
+
+func (s *Service) processNext(ctx context.Context) (bool, error) {
+	// 原子领取后再解码。单个损坏的快照应进入失败终态，不阻塞队首。
+	var task Task
+	raw, err := s.claimTask(ctx, &task)
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
-		tx.Rollback()
-		return false, err
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE analysis_tasks SET status='running',phase='reading',started_at=? WHERE id=? AND status='queued'`, time.Now().UnixMicro(), task.ID)
-	if err != nil {
-		tx.Rollback()
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
 		return false, err
 	}
 	phase, code := "reading", "INPUT_SNAPSHOT_INVALID"
-	stats, runErr := s.execute(ctx, task)
+	var stats engine.RunStats
+	runErr := task.decodeSnapshot(raw)
+	if runErr == nil {
+		stats, runErr = s.execute(ctx, task)
+	}
 	if runErr == nil {
 		phase, code = "committing", "RESULT_COMMIT_FAILED"
 		_, runErr = s.db.ExecContext(ctx, `UPDATE analysis_tasks SET status='committing',phase='committing' WHERE id=? AND status='running'`, task.ID)
@@ -312,18 +320,16 @@ func (s *Service) fail(ctx context.Context, id, phase, code string, stats engine
 	if err != nil {
 		return err
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE analysis_tasks SET status='failed',phase=?,error_code=?,finished_at=?,processed_events=?,stats_json=? WHERE id=? AND status IN ('running','committing')`, phase, code, time.Now().UnixMicro(), stats.InputEvents, string(raw), id)
-	if err != nil {
-		return err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if count == 0 {
+	var requestID string
+	err = tx.QueryRowContext(ctx, `UPDATE analysis_tasks SET status='failed',phase=?,error_code=?,finished_at=?,processed_events=?,stats_json=?
+		WHERE id=? AND status IN ('running','committing') RETURNING request_id`, phase, code, time.Now().UnixMicro(), stats.InputEvents, string(raw), id).Scan(&requestID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if err := audit(ctx, tx, "", "analysis.failed", "task", id, rand.Text(), map[string]any{"phase": phase, "code": code}, "failure"); err != nil {
+	if err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, "", "analysis.failed", "task", id, requestID, map[string]any{"phase": phase, "code": code}, "failure"); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -4,6 +4,7 @@ import http.cookiejar
 import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import time
@@ -12,20 +13,32 @@ import urllib.request
 from pathlib import Path
 
 
+def web_origin():
+    """只访问当前 CI 项目发布的本机端口，避免误写占用默认端口的工作台。"""
+    address = subprocess.check_output(
+        ["docker", "compose", "port", "web", "8080"], text=True, timeout=15
+    ).strip()
+    match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", address)
+    if not match or not 1 <= int(match[1]) <= 65535:
+        raise RuntimeError("CI 工作台需要唯一的 IPv4 回环端口映射")
+    return "http://" + address
+
+
 def main():
     if not __debug__:
         raise RuntimeError("烟测不可禁用 assert")
     fixture = Path(os.environ["RUNNER_TEMP"]) / "netsentinel-collection"
     if os.environ.get("COMPOSE_PROJECT_NAME") != "netsentinel-ci" or not (fixture / "export" / "ssh.log").is_file():
         raise RuntimeError("需要 CI 专用 Compose 空卷和合成日志源")
-    origin = "http://127.0.0.1:8088"
+    origin = web_origin()
     username = "smoke_admin"
     password = secrets.token_urlsafe(24)
     subprocess.run(
         ["docker", "compose", "exec", "-T", "api", "/app/server", "-init-admin", username],
         input=password + "\n", text=True, check=True,
     )
-    browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    browser = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                          urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     credentials = json.dumps({"username": username, "password": password}).encode()
     headers = {"Origin": origin, "Content-Type": "application/json"}
     login = urllib.request.Request(origin + "/api/v1/auth/login", data=credentials, headers=headers)
@@ -112,7 +125,8 @@ def main():
         write(browser, session["csrf_token"], "/users", {
             "username": member_name, "password": member_password, "role": role,
         })
-        member = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        member = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         member_session = write(member, "", "/auth/login", {"username": member_name, "password": member_password})
         assert member_session["user"]["role"] == role
         assert len(get(member, f"/alerts/{alert_id}/evidence")["items"]) == 5

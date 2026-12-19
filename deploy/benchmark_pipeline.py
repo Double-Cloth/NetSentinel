@@ -142,6 +142,8 @@ def wait_task(browser, origin, task_id):
     while time.monotonic() < deadline:
         task = get(browser, origin, "/tasks/" + task_id)
         if task["status"] == "succeeded":
+            require(task["created_at_us"] <= task["started_at_us"] <= task["finished_at_us"],
+                    "任务入队、领取和完成时间错序")
             return task
         require(task["status"] != "failed", f'分析失败 {task["phase"]} {task.get("error_code")} {task["processed_events"]}')
         time.sleep(0.05)

@@ -65,6 +65,8 @@ function UploadForm({ session, onImported, onNavigate, close }: { close: () => v
   const [host, setHost] = useState('')
   const [file, setFile] = useState<File>()
   const [format, setFormat] = useState('ssh_rfc3339')
+  const [year, setYear] = useState('')
+  const [timezone, setTimezone] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ dataset: Dataset; reused: boolean } | null>(null)
@@ -73,14 +75,13 @@ function UploadForm({ session, onImported, onNavigate, close }: { close: () => v
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending) return
-    const values = new FormData(event.currentTarget)
     setError(''); setResult(null); setInvalid('')
     if (!(file instanceof File) || file.size > 4 * 1024 * 1024) {
       setError('请选择不超过 4 MiB 的授权 UTF-8 日志文件。')
       document.getElementById('upload-file')?.focus()
       return
     }
-    const config = { format, source_host: values.get('source_host'), ...(format === 'ssh_rfc3164' ? { year: Number(values.get('year')), timezone: values.get('timezone') } : {}) }
+    const config = { format, source_host: host, ...(format === 'ssh_rfc3164' ? { year: Number(year), timezone } : {}) }
     const body = new FormData(); body.set('config', JSON.stringify(config)); body.set('file', file)
     setPending(true)
     try { setResult(await requestAPI('/datasets', { method: 'POST', body }, session.csrf_token)); onImported() }
@@ -95,13 +96,13 @@ function UploadForm({ session, onImported, onNavigate, close }: { close: () => v
   }
   return <>
     <p>请选择已获授权的 UTF-8 日志。文件内容和解析设置都相同时，会沿用已有数据集。</p>
-    <form data-unsaved={(!!file || !!host || format !== 'ssh_rfc3339') && !result} inert={pending} aria-busy={pending} onChange={() => { setResult(null); setError(''); setInvalid('') }} className="business-form split" method="post" action="/api/v1/datasets" encType="multipart/form-data" aria-label="补录授权日志" onSubmit={submit}>
+    <form data-unsaved={(!!file || !!host || !!year || !!timezone || format !== 'ssh_rfc3339') && !result} inert={pending} aria-busy={pending} onChange={() => { setResult(null); setError(''); setInvalid('') }} className="business-form split" method="post" action="/api/v1/datasets" encType="multipart/form-data" aria-label="补录授权日志" onSubmit={submit}>
       <div className="field"><label htmlFor="upload-format">日志格式（必填）</label><Select id="upload-format" value={format} onChange={value => { setFormat(value); setError(''); setResult(null) }}
           options={Object.entries(formats).map(([value, label]) => ({ value, label }))} /></div>
       <div className="field"><label htmlFor="upload-host">来源主机（必填）</label><Input id="upload-host" aria-invalid={invalid === 'upload-host' || undefined} name="source_host" value={host} onChange={event => setHost(event.target.value)} required maxLength={255} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="host-help" /><small id="host-help">SSH 须与日志中的主机名完全一致；Nginx 填写授权来源的稳定标识。</small></div>
       {format === 'ssh_rfc3164' && <>
-        <div className="field"><label htmlFor="upload-year">日志年份（必填）</label><Input id="upload-year" aria-invalid={invalid === 'upload-year' || undefined} name="year" type="number" min="1" max="9999" step="1" required /></div>
-        <div className="field"><label htmlFor="upload-timezone">日志时区（必填）</label><Input id="upload-timezone" aria-invalid={invalid === 'upload-timezone' || undefined} name="timezone" required placeholder="+08:00" aria-describedby="timezone-help" /><small id="timezone-help">使用 UTC 或固定偏移，例如 +08:00；不会按浏览器时区推断。</small></div>
+        <div className="field"><label htmlFor="upload-year">日志年份（必填）</label><Input id="upload-year" aria-invalid={invalid === 'upload-year' || undefined} name="year" type="number" min="1" max="9999" step="1" value={year} onChange={event => setYear(event.target.value)} required /></div>
+        <div className="field"><label htmlFor="upload-timezone">日志时区（必填）</label><Input id="upload-timezone" aria-invalid={invalid === 'upload-timezone' || undefined} name="timezone" value={timezone} onChange={event => setTimezone(event.target.value)} required placeholder="+08:00" aria-describedby="timezone-help" /><small id="timezone-help">使用 UTC、固定偏移（如 +08:00）或时区名（如 Asia/Shanghai）。</small></div>
       </>}
       <div className="field full"><label htmlFor="upload-file">日志文件（必填，最多 4 MiB）</label><Upload maxCount={1} beforeUpload={file => { setFile(file); setError(''); setResult(null); return false }}
         onRemove={() => { setFile(undefined); setResult(null); setError('') }}>

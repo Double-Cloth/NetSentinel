@@ -81,12 +81,17 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		switch {
 		case len(parts) == 1:
 			var input struct {
-				DatasetID string             `json:"dataset_id"`
-				Rules     []analysis.RuleRef `json:"rules,omitempty"`
+				DatasetID string              `json:"dataset_id"`
+				Rules     *[]analysis.RuleRef `json:"rules"`
 			}
-			err = readJSON(w, r, &input)
+			// 省略时保留 nil 切片以选用主机规则，显式 null 会清空指针，应拒绝。
+			input.Rules = new([]analysis.RuleRef)
+			err = readJSONLimit(w, r, &input, 16*1024)
+			if err == nil && input.Rules == nil {
+				err = analysis.ErrInput
+			}
 			if err == nil {
-				result.Data, err = deps.Analysis.Create(r.Context(), session.User.ID, result.RequestID, key, input.DatasetID, "", input.Rules...)
+				result.Data, err = deps.Analysis.Create(r.Context(), session.User.ID, result.RequestID, key, input.DatasetID, "", (*input.Rules)...)
 			}
 		case len(parts) == 3 && parts[2] == "rerun":
 			err = readJSON(w, r, &struct{}{})
@@ -136,6 +141,8 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 		return businessError(result, 422, "RULE_LIMIT_EXCEEDED", err.Error())
 	case errors.Is(err, analysis.ErrEngineVersion):
 		return businessError(result, 409, "ENGINE_VERSION_UNAVAILABLE", err.Error())
+	case errors.Is(err, analysis.ErrSnapshot):
+		return businessError(result, 409, "INPUT_SNAPSHOT_INVALID", err.Error())
 	case errors.Is(err, analysis.ErrInput), errors.Is(err, auth.ErrInput):
 		if path == "metrics/summary" {
 			return businessError(result, 422, "METRICS_INPUT_INVALID", "请核对统计范围和时间顺序")

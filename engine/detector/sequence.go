@@ -9,6 +9,7 @@ import (
 )
 
 type sequenceGroup struct {
+	expiry groupExpiry
 	values []any
 	items  []finding.Evidence
 }
@@ -17,6 +18,7 @@ type Sequence struct {
 	config      rule.Config
 	compiled    rule.CompiledRule
 	groups      map[string]*sequenceGroup
+	queue       expiryQueue
 	refs, bytes int
 }
 
@@ -37,13 +39,17 @@ func (s *Sequence) expire(group *sequenceGroup, cutoff int64) {
 }
 
 func (s *Sequence) Prune(now int64) {
-	for key, group := range s.groups {
-		s.expire(group, now-s.config.WindowSeconds*1000000)
+	cutoff := now - s.config.WindowSeconds*1000000
+	s.queue.prune(cutoff, func(key string) (int64, bool) {
+		group := s.groups[key]
+		s.expire(group, cutoff)
 		if len(group.items) == 0 {
 			delete(s.groups, key)
 			s.bytes -= len(key)
+			return 0, false
 		}
-	}
+		return group.items[0].TimeUS, true
+	})
 }
 
 func (s *Sequence) Push(ctx context.Context, e event.Event, key string, values []any) (*finding.Finding, error) {
@@ -57,6 +63,7 @@ func (s *Sequence) Push(ctx context.Context, e event.Event, key string, values [
 			return nil, nil
 		}
 		// finish 无论是否满足次数都消费此前 start，且自身不再作为 start。
+		s.queue.remove(&group.expiry)
 		delete(s.groups, key)
 		s.bytes -= len(key)
 		s.refs -= len(group.items)
@@ -86,7 +93,8 @@ func (s *Sequence) Push(ctx context.Context, e event.Event, key string, values [
 		return nil, nil
 	}
 	if group == nil {
-		group = &sequenceGroup{values: values}
+		group = &sequenceGroup{values: groupValues(s.config, e, values)}
+		s.queue.add(&group.expiry, key, e.TimeUS)
 		s.groups[key] = group
 		s.bytes += len(key)
 	}

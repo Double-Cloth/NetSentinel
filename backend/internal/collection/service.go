@@ -16,6 +16,7 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 type problem string
@@ -330,7 +331,7 @@ func (s *Service) insert(ctx context.Context, tx *sql.Tx, ref string, input Inpu
 	if input.Enabled {
 		due = &now
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO log_sources(id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,next_at,connection_json)
+	err := repository.ExecRows(ctx, tx, 1, `INSERT INTO log_sources(id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,next_at,connection_json)
         VALUES(?,?,?,?,?,?,?,?,?,1,?,?)`, id, src.ref, src.binding, input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due, src.connection)
 	if err != nil {
 		return Source{}, err
@@ -550,7 +551,7 @@ func accept[T any](ctx context.Context, db *sql.DB, actor, operation, key string
 	if err != nil {
 		return output, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO collection_requests VALUES(?,?,?,?,?)`, actor, operation, key, requestHash, string(response)); err != nil {
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO collection_requests VALUES(?,?,?,?,?)`, actor, operation, key, requestHash, string(response)); err != nil {
 		return output, err
 	}
 	return output, tx.Commit()
@@ -576,9 +577,8 @@ func audit(ctx context.Context, tx *sql.Tx, actor, requestID, action, id, result
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+	return repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
 		VALUES(?,?,?,'log_source',?,?,?,?,?)`, rand.Text(), actorID, action, id, requestID, string(raw), result, time.Now().UnixMicro())
-	return err
 }
 
 func (s *Service) notify() {

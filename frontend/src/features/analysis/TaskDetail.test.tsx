@@ -56,6 +56,13 @@ it.each([['queued', '排队中'], ['running', '运行中'], ['committing', '正�
   expect(html).not.toMatch(/重跑原快照|本次没有关联告警|查看本任务告警|分析成功/)
 })
 
+it('损坏的快照不可重跑，仍保留输入和故障说明', () => {
+  const html = render({ status: 'failed', phase: 'reading', error_code: 'INPUT_SNAPSHOT_INVALID', snapshot: undefined }, ['tasks.rerun'])
+  expect(html).toContain('查看输入与原文')
+  expect(html).toContain('快照校验失败')
+  expect(html).not.toContain('重跑原快照')
+})
+
 it('失败时标明阶段、恢复建议和未发布状态', () => {
   const html = render({ status: 'failed', phase: 'reading', error_code: 'ENGINE_INPUT_FAILED' }, ['tasks.rerun'])
   expect(html).toMatch(/分析失败.*读取日志阶段未完成，本次结果未发布。.*日志读取失败，请检查数据集。/)

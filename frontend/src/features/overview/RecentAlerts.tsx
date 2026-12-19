@@ -9,7 +9,7 @@ import type { AlertSummary } from '../analysis/types'
 
 export function RecentAlerts({ onNavigate, search, session }: Pick<Navigation, 'onNavigate'> & { search: string; session: Session }) {
   const path = '/alerts?status=active'
-  const query = useAPI<Page<AlertSummary>>(path + '&limit=3', { view: 'summary', pollWhen: () => true, decode: decodeExactJSON })
+  const query = useAPI<Page<AlertSummary>>(path + '&limit=3', { view: 'summary', decode: decodeExactJSON, refreshAfterPurge: true })
   return <section className="panel alerts-preview" aria-labelledby="recent-alerts-heading">
     <div className="section-heading"><h2 id="recent-alerts-heading">待处置告警</h2><a href={path} onClick={event => onNavigate(event, path)}>查看全部<Icon name="arrow" size={16} /></a></div>
     <QueryState {...query} retry={query.reload} />

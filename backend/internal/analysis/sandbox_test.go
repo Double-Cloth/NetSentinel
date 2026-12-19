@@ -185,6 +185,98 @@ func TestSandboxIdempotencyOwnershipAndQueueLimit(t *testing.T) {
 	}
 }
 
+func TestSandboxClaimAndCompletionRequireStateChange(t *testing.T) {
+	s, datasets, store := setup(t)
+	ctx := t.Context()
+	d := importSSH(t, datasets, "ssh_r001_hit.log")
+	task, err := s.CreateSandbox(ctx, "analyst", "claim", "claim-key", d.ID, builtinSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟条件更新未取得执行权，既不能执行也不能写入终态审计。
+	if _, err := store.DB.Exec(`CREATE TRIGGER skip_claim BEFORE UPDATE ON sandbox_tasks
+		WHEN NEW.status='running' BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	before := count(t, store, "audit_logs")
+	if worked, err := s.processSandbox(ctx); err != nil || worked || count(t, store, "audit_logs") != before {
+		t.Errorf("未领取却执行或记录了成功 %v %v", worked, err)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER skip_claim"); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processSandbox(ctx); err != nil || !worked {
+		t.Fatal(worked, err)
+	}
+	if err := s.finishSandbox(ctx, task.ID, "failed", "SANDBOX_FAILED", nil, task.Stats); !errors.Is(err, ErrConflict) {
+		t.Errorf("重复提交终态应冲突 %v", err)
+	}
+	if got, err := s.Sandbox(ctx, "analyst", task.ID); err != nil || got.Status != "succeeded" || count(t, store, "audit_logs") != before+1 {
+		t.Fatal("每次试跑只应产生一次终态审计", got.Status, err)
+	}
+}
+
+func TestSandboxSkippedCompletionReleasesSlot(t *testing.T) {
+	s, datasets, store := setup(t)
+	ctx := t.Context()
+	d := importSSH(t, datasets, "ssh_r001_hit.log")
+	task, err := s.CreateSandbox(ctx, "analyst", "skip", "skip-completion", d.ID, builtinSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`CREATE TRIGGER skip_success BEFORE UPDATE OF status ON sandbox_tasks
+		WHEN NEW.status='succeeded' BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	before := count(t, store, "audit_logs")
+	if worked, err := s.processSandbox(ctx); !worked || err == nil {
+		t.Fatal("终态更新被跳过却未报告失败", worked, err)
+	}
+	got, err := s.Sandbox(ctx, "analyst", task.ID)
+	if err != nil || got.Status != "failed" || got.ErrorCode != "SANDBOX_COMMIT_FAILED" || len(got.Findings) != 0 {
+		t.Fatal("跳过完成更新后应清空结果并释放名额", got.Status, got.ErrorCode, err)
+	}
+	if count(t, store, "audit_logs") != before+1 {
+		t.Fatal("只应提交一次失败审计")
+	}
+}
+
+func TestSandboxDamagedSnapshotReleasesSlot(t *testing.T) {
+	s, datasets, store := setup(t)
+	ctx := t.Context()
+	d := importSSH(t, datasets, "ssh_r001_hit.log")
+	if _, err := store.DB.Exec(`INSERT INTO sandbox_tasks(id,actor_id,dataset_id,idempotency_key,request_hash,request_id,snapshot_json,created_at,expires_at)
+		VALUES('bad','analyst',?,'bad-snapshot','unused','first','[]',1,?)`, d.ID, time.Now().Add(time.Hour).UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processSandbox(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	got, err := s.Sandbox(ctx, "admin", "bad")
+	if err != nil || got.Status != "failed" || got.ErrorCode != "INPUT_SNAPSHOT_INVALID" || len(got.Findings) != 0 {
+		t.Fatal(got.Status, got.ErrorCode, err)
+	}
+}
+
+func TestSandboxExpiredRunningKey(t *testing.T) {
+	s, datasets, store := setup(t)
+	ctx := t.Context()
+	d := importSSH(t, datasets, "ssh_r001_hit.log")
+	if _, err := store.DB.Exec(`INSERT INTO sandbox_tasks(id,actor_id,dataset_id,idempotency_key,request_hash,request_id,snapshot_json,status,created_at,expires_at)
+		VALUES('expired','analyst',?,'expired-key','unused','first','{}','running',1,2)`, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateSandbox(ctx, "analyst", "retry", "expired-key", d.ID, builtinSpec); !errors.Is(err, ErrConflict) {
+		t.Fatalf("已过期但尚未完成的同键请求应返回冲突 %v", err)
+	}
+	if err := s.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if task, err := s.CreateSandbox(ctx, "analyst", "retry", "expired-key", d.ID, builtinSpec); err != nil || task.ID == "expired" {
+		t.Fatal(task.ID, err)
+	}
+}
+
 func TestSandboxFailureRecoveryExpiryAndAtomicAudit(t *testing.T) {
 	s, datasets, store := setup(t)
 	ctx := context.Background()

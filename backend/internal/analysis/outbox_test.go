@@ -2,12 +2,86 @@ package analysis
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 )
+
+func TestPublicationRejectsAmbiguousEvidence(t *testing.T) {
+	for _, key := range []string{"evidence", "EVIDENCE"} {
+		t.Run(key, func(t *testing.T) {
+			s, datasets, store := setup(t)
+			d := importSSH(t, datasets, "ssh_r001_hit.log")
+			// 前一个数组交换两条引用，后一个保留原值。两组 ID 均满足外键及唯一约束。
+			if _, err := store.DB.Exec(`CREATE TRIGGER ambiguous_ref AFTER INSERT ON task_findings BEGIN
+				UPDATE task_findings SET payload_json='{"evidence":' || json_set(NEW.payload_json->'$.evidence',
+					'$[0].event_id',NEW.payload_json->>'$.evidence[1].event_id',
+					'$[1].event_id',NEW.payload_json->>'$.evidence[0].event_id') || ',' ||
+					replace(substr(NEW.payload_json,2), '"evidence":', '"` + key + `":')
+				WHERE task_id=NEW.task_id AND fingerprint=NEW.fingerprint; END`); err != nil {
+				t.Fatal(err)
+			}
+			if worked, err := s.processNext(t.Context()); !worked || !errors.Is(err, errInconsistent) {
+				t.Errorf("暂存证据含歧义字段却未被拒绝 %v %v", worked, err)
+			}
+			page, err := s.Tasks(t.Context(), Filter{Limit: 1, DatasetID: d.ID})
+			if err != nil || len(page.Items) != 1 || page.Items[0].ErrorCode != "RESULT_INCONSISTENT" {
+				t.Fatal("未保留明确的失败原因", err)
+			}
+			for _, table := range []string{"alerts", "alert_evidence", "task_alerts", "notification_deliveries"} {
+				if count(t, store, table) != 0 {
+					t.Fatalf("%s 存在部分发布", table)
+				}
+			}
+		})
+	}
+}
+
+func TestPublicationRejectsSkippedWrites(t *testing.T) {
+	for _, target := range []string{"notification_deliveries", "task_alerts", "audit_logs", "analysis_tasks"} {
+		t.Run(target, func(t *testing.T) {
+			s, datasets, store := setup(t)
+			ctx := t.Context()
+			publishFixture(t, s, "R-003", 1)
+			if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(1,1,X'00',1,0,'')`); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile("../../testdata/logs/ssh_r001_hit.log")
+			if err != nil {
+				t.Fatal(err)
+			}
+			finish := bytes.Replace(bytes.SplitAfter(raw, []byte{'\n'})[4], []byte("Failed password"), []byte("Accepted password"), 1)
+			if _, err := datasets.Import(ctx, dataset.Input{Format: "ssh_rfc3339", SourceHost: "server-node-01"}, append(raw, finish...), "admin", "skip"); err != nil {
+				t.Fatal(err)
+			}
+			operation := "INSERT ON " + target
+			switch target {
+			case "audit_logs":
+				operation += " WHEN NEW.action='analysis.succeeded'"
+			case "analysis_tasks":
+				operation = "UPDATE ON analysis_tasks WHEN NEW.status='succeeded'"
+			}
+			if _, err := store.DB.Exec("CREATE TRIGGER skip_write BEFORE " + operation + " BEGIN SELECT RAISE(IGNORE); END"); err != nil {
+				t.Fatal(err)
+			}
+			if worked, err := s.processNext(ctx); err == nil || !worked {
+				t.Fatal("发布少写未报告", err)
+			}
+			for _, table := range []string{"alerts", "alert_evidence", "task_alerts", "notification_deliveries"} {
+				if count(t, store, table) != 0 {
+					t.Fatalf("%s 存在部分发布", table)
+				}
+			}
+			var status string
+			if err := store.DB.QueryRow("SELECT status FROM analysis_tasks").Scan(&status); err != nil || status != "failed" {
+				t.Fatal(status, err)
+			}
+		})
+	}
+}
 
 func TestOutboxPublicationRollbackAndReplay(t *testing.T) {
 	s, datasets, store := setup(t)

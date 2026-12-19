@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // 容器和 Windows 均使用随 Go 固定的 IANA 数据回退。
@@ -54,6 +56,17 @@ type Result struct {
 	Valid, Ignored, ErrorLines int
 }
 
+// 延续 [dataset_id,file_id,line_no,raw_hash] 的 JSON 摘要。前两项只转义一次，
+// 后两项为十进制行号和本地生成的十六进制摘要，可复用当前解析调用的缓冲区。
+func eventID(prefix []byte, line Line) string {
+	raw := strconv.AppendInt(prefix, line.LineNo, 10)
+	raw = append(raw, ',', '"')
+	raw = append(raw, line.RawHash...)
+	raw = append(raw, '"', ']')
+	digest := sha256.Sum256(raw)
+	return string(hex.AppendEncode([]byte("event-"), digest[:]))
+}
+
 // Parse 只返回完整成功读取的结果。系统错误返回空结果，调用方不得发布部分数据。
 // Reader 必须由调用方提供读取期限；context 无法中断不支持取消的阻塞 Read。
 func Parse(ctx context.Context, input io.Reader, cfg Config) (Result, error) {
@@ -77,6 +90,12 @@ func Parse(ctx context.Context, input io.Reader, cfg Config) (Result, error) {
 		return Result{}, &Error{Code: "INPUT_INVALID", Pointer: "/input"}
 	}
 	reader := bufio.NewReaderSize(io.LimitReader(input, int64(cfg.MaxBytes)+1), cfg.MaxLineBytes+1)
+	prefix, err := json.Marshal([2]string{cfg.DatasetID, cfg.FileID})
+	if err != nil {
+		return Result{}, err
+	}
+	prefix[len(prefix)-1] = ','
+	prefix = slices.Grow(prefix, 19+4+sha256.Size*2)
 	var result Result
 	for {
 		if err := ctx.Err(); err != nil {
@@ -123,9 +142,7 @@ func Parse(ctx context.Context, input io.Reader, cfg Config) (Result, error) {
 		if code == "" {
 			e.SchemaVersion, e.DatasetID, e.Index = 1, cfg.DatasetID, 1
 			e.RawRef = event.RawRef{FileID: cfg.FileID, LineNo: line.LineNo, RawHash: line.RawHash}
-			identity, _ := json.Marshal([]any{cfg.DatasetID, cfg.FileID, line.LineNo, line.RawHash})
-			digest := sha256.Sum256(identity)
-			e.ID = "event-" + hex.EncodeToString(digest[:])
+			e.ID = eventID(prefix, line)
 			if e.Validate() != nil {
 				code = "EVENT_INVALID"
 			}
@@ -151,7 +168,8 @@ func Parse(ctx context.Context, input io.Reader, cfg Config) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	sort.SliceStable(result.Events, func(i, j int) bool {
+	// 原始行号唯一，时间相同也能确定全序。
+	sort.Slice(result.Events, func(i, j int) bool {
 		if result.Events[i].TimeUS == result.Events[j].TimeUS {
 			return result.Events[i].RawRef.LineNo < result.Events[j].RawRef.LineNo
 		}

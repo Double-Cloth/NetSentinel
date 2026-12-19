@@ -122,6 +122,12 @@ func compile(node *Node, source, path string, depth int, count *int) (Matcher, e
 			return normalized[i].(string) < normalized[j].(string)
 		})
 		node.Value, _ = json.Marshal(normalized)
+		if typ == "string" {
+			return func(e event.Event) bool {
+				text, exists := e.StringField(field)
+				return exists && values[text] == (op == "in")
+			}, nil
+		}
 		return func(e event.Event) bool {
 			value, exists := e.Field(field)
 			if !exists {

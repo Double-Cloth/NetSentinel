@@ -161,7 +161,8 @@ function RegistrationSettingsPanel({ session }: { session: Session }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  function resetSettings() {
+  async function resetSettings() {
+    if (pending || (editing && !await confirm('重新读取会丢弃尚未保存的审核设置。', '放弃修改'))) return
     setEditing(undefined)
     setError('')
     setReset(value => value + 1)
@@ -184,11 +185,14 @@ function RegistrationSettingsPanel({ session }: { session: Session }) {
   return <section className="panel" aria-labelledby="registration-settings-heading">
     <h2 id="registration-settings-heading">注册审核</h2>
     <QueryState {...query} retry={query.reload} />
-    {query.data && <form key={reset + ':' + (editing?.row_version ?? query.data.row_version)} onSubmit={submit}
-      onChange={() => { setNotice(''); setEditing(editing ?? query.data) }}>
+    {query.data && <form key={reset + ':' + (editing?.row_version ?? query.data.row_version)} data-unsaved={!!editing} onSubmit={submit}>
       {changed && <Alert type="warning" showIcon title="审核设置已变化，请核对最新设置。"
         action={<Button onClick={resetSettings}>重新读取审核设置</Button>} />}
-      <Checkbox id="registration-require-approval" name="require_approval" defaultChecked={(editing ?? query.data).require_approval} disabled={pending}>新注册账号需要管理员审核后才能登录</Checkbox>
+      <Checkbox id="registration-require-approval" name="require_approval" defaultChecked={(editing ?? query.data).require_approval}
+        disabled={pending} onChange={event => {
+          setNotice('')
+          setEditing(event.target.checked === query.data?.require_approval ? undefined : editing ?? query.data)
+        }}>新注册账号需要管理员审核后才能登录</Checkbox>
       <p className="muted">关闭后，访客选择的审计者或安全分析员账号将在注册时立即启用。已有待审核账号仍需逐一审核。</p>
       <Button htmlType="submit" loading={pending} disabled={changed || !!query.error}>{pending ? '正在保存…' : '保存审核设置'}</Button>
       {error && <p className="error-message" role="alert">{error} <Button disabled={pending} onClick={resetSettings}>重新读取审核设置</Button></p>}

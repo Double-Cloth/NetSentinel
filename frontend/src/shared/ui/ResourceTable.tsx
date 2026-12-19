@@ -46,7 +46,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
   const anyCollapsed = Array.from(groups.keys()).some(name => collapsed.has(name))
   const [selection, setSelection] = useState<string[]>([])
   const [pending, setPending] = useState('')
-  const [failures, setFailures] = useState<string[]>([])
+  const [failure, setFailure] = useState<{ label: string; summary: string; errors: Map<string, string> }>()
   const keys = useRef(new Map<string, string>())
   const confirm = useConfirm()
   const { message } = App.useApp()
@@ -60,6 +60,15 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
   const all = selected.length === items.length && items.length > 0
   const busy = !!pending || disabled
 
+  function signature(command: RowCommand<T>, item: T) {
+    const version = 'row_version' in item ? item.row_version : 'draft_revision' in item ? item.draft_revision : null
+    return JSON.stringify([command.label, identify(item), version])
+  }
+  // 刷新后只允许重新确认仍在本页、版本未变且当前有权限操作的失败项。
+  const retry = commands.find(command => command.label === failure?.label)
+  const retryRows = retry && failure ? items.filter(item =>
+    failure.errors.has(signature(retry, item)) && (!retry.available || retry.available(item))) : []
+
   async function execute(command: RowCommand<T>, rows: T[]) {
     if (busy || !rows.length) return
     const names = rows.slice(0, 3).map(describe).join('、')
@@ -67,22 +76,24 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
     if (!await confirm('确定' + command.label + '「' + subject + '」吗？' + command.impact, command.label, !!command.danger)) return
     if (!mounted.current) return
     setPending(command.label)
-    setFailures([])
-    const errors: string[] = []
+    setFailure(undefined)
+    const errors = new Map<string, string>()
     const completed = new Set<string>()
     // 串行提交，复用结果未知的幂等键。会话失效或页面离开后不再发起后续写入。
     for (const item of rows) {
       if (!mounted.current) break
       const id = identify(item)
-      const signature = JSON.stringify([command.label, id, 'row_version' in item ? item.row_version : null])
-      const key = keys.current.get(signature) ?? crypto.randomUUID()
-      keys.current.set(signature, key)
+      const intent = signature(command, item)
+      const key = keys.current.get(intent) ?? crypto.randomUUID()
+      keys.current.set(intent, key)
       try {
         await command.run(item, key)
-        keys.current.delete(signature)
+        keys.current.delete(intent)
         completed.add(id)
       } catch (error) {
-        errors.push(describe(item) + ' · ' + errorMessage(error))
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        const reference = error instanceof ApiError && error.requestId ? ' · 请求标识 ' + error.requestId : ''
+        errors.set(intent, describe(item) + ' · ' + errorMessage(error) + reference)
         if (error instanceof ApiError && [0, 401, 403, 429].includes(error.status)) break
       }
     }
@@ -90,9 +101,9 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
     setPending('')
     setSelection(current => current.filter(id => !completed.has(id)))
     const summary = command.label + '成功 ' + completed.size + ' 项'
-    if (errors.length) {
-      const skipped = rows.length - completed.size - errors.length
-      setFailures([summary + '，失败 ' + errors.length + ' 项，未执行 ' + skipped + ' 项。', ...errors])
+    if (errors.size) {
+      const skipped = rows.length - completed.size - errors.size
+      setFailure({ label: command.label, summary: summary + '，失败 ' + errors.size + ' 项，未执行 ' + skipped + ' 项。', errors })
     } else if (completed.size) void message.success(summary)
     if (command.removes && completed.size === items.length && onPageEmptied) onPageEmptied()
     else reload?.()
@@ -159,8 +170,14 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
         {buttons(selected, true)}
       </>}
     </div>
-    {!!failures.length && <Alert type="error" showIcon closable onClose={() => setFailures([])} title={failures[0]}
-      description={<ul>{failures.slice(1).map((error, index) => <li key={index}>{error}</li>)}</ul>} />}
+    {failure && <Alert type="error" showIcon closable onClose={() => setFailure(undefined)} title={failure.summary}
+      description={<>
+        <ul>{Array.from(failure.errors, ([key, error]) => <li key={key}>{error}</li>)}</ul>
+        {retryRows.length < failure.errors.size && <p>部分记录已变化或不在本页，请核对最新状态后单独处理。</p>}
+        {retry && retryRows.length > 0 && <Button disabled={busy} onClick={() => void execute(retry, retryRows)}>
+          仅重试失败项（{retryRows.length}）
+        </Button>}
+      </>} />}
     {!groupBy ? table(items, label) : Array.from(groups, ([name, rows]) => {
       const date = groupMode === 'date'
       const open = date || !collapsed.has(name)
@@ -199,10 +216,16 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
 export function EditName({ path, item, csrf, reload }: {
   path: string; item: { id: string; display_name?: string; row_version?: number }; csrf: string; reload: () => void
 }) {
-  const [draft, setDraft] = useState<{ name: string; version: number }>()
+  const [draft, setDraft] = useState<{ name: string; original: string; version: number }>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const { message } = App.useApp()
+  const confirm = useConfirm()
+  const dirty = draft?.name !== draft?.original
+  async function close() {
+    if (pending || (dirty && !await confirm('关闭后会丢失未保存的显示名称。', '放弃修改'))) return
+    setDraft(undefined)
+  }
   async function save() {
     if (!draft || pending) return
     setPending(true)
@@ -216,14 +239,17 @@ export function EditName({ path, item, csrf, reload }: {
   return <>
     <Button type="link" aria-label={'编辑名称 ' + item.id} onClick={() => {
       setError('')
-      setDraft({ name: item.display_name ?? '', version: item.row_version ?? 0 })
+      const name = item.display_name ?? ''
+      setDraft({ name, original: name, version: item.row_version ?? 0 })
     }}>编辑名称</Button>
     <Modal title="编辑显示名称" open={!!draft} okText="保存" confirmLoading={pending} onOk={save}
-      onCancel={() => { if (!pending) setDraft(undefined) }}>
-      <p>只影响名称，保留原始输入和快照。留空恢复默认显示。</p>
-      <Input aria-label="显示名称" maxLength={80} value={draft?.name ?? ''} disabled={pending} onPressEnter={save}
-        onChange={event => draft && setDraft({ ...draft, name: event.target.value })} />
-      {error && <p role="alert" className="error-message">{error}</p>}
+      onCancel={close}>
+      <form data-unsaved={dirty} onSubmit={event => { event.preventDefault(); void save() }}>
+        <p>只影响名称，保留原始输入和快照。留空恢复默认显示。</p>
+        <Input aria-label="显示名称" maxLength={80} value={draft?.name ?? ''} disabled={pending}
+          onChange={event => draft && setDraft({ ...draft, name: event.target.value })} />
+        {error && <p role="alert" className="error-message">{error}</p>}
+      </form>
     </Modal>
   </>
 }

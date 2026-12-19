@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/engine/finding"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
@@ -21,7 +22,7 @@ type SandboxTask struct {
 	DatasetID string            `json:"dataset_id"`
 	Status    string            `json:"status"`
 	ErrorCode string            `json:"error_code,omitempty"`
-	Snapshot  Snapshot          `json:"snapshot"`
+	Snapshot  Snapshot          `json:"snapshot,omitzero"`
 	Findings  []finding.Finding `json:"findings"`
 	Stats     engine.RunStats   `json:"stats"`
 	CreatedAt int64             `json:"created_at_us"`
@@ -49,15 +50,15 @@ func scanSandbox(row scanner) (SandboxTask, error) {
 	if err != nil {
 		return task, err
 	}
-	for _, item := range []struct {
-		raw  string
-		dest any
-	}{{snapshot, &task.Snapshot}, {result, &task.Findings}, {stats, &task.Stats}} {
-		if err := decodeStoredJSON(item.raw, item.dest); err != nil {
-			return task, err
-		}
+	if err := decodeStoredJSON(snapshot, &task.Snapshot); err != nil || task.Snapshot.DatasetID != task.DatasetID {
+		task.Snapshot = Snapshot{}
+		task.ErrorCode = "INPUT_SNAPSHOT_INVALID"
 	}
-	return task, nil
+	if err := decodeStoredJSON(result, &task.Findings); err != nil {
+		return task, err
+	}
+	err = decodeStoredJSON(stats, &task.Stats)
+	return task, err
 }
 
 func (s *Service) Sandbox(ctx context.Context, actor, id string) (SandboxTask, error) {
@@ -85,18 +86,21 @@ func (s *Service) CreateSandbox(ctx context.Context, actor, requestID, key, data
 	if _, err := sandboxActor(ctx, tx, actor); err != nil {
 		return SandboxTask{}, err
 	}
+	// 已过期的运行中任务仍持有唯一键，等它完成后才能复用。
+	now := time.Now()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sandbox_tasks WHERE expires_at<=? AND status!='running'`, now.UnixMicro()); err != nil {
+		return SandboxTask{}, err
+	}
 	var existing, previous string
-	err = tx.QueryRowContext(ctx, `SELECT id,request_hash FROM sandbox_tasks WHERE actor_id=? AND idempotency_key=? AND expires_at>?`, actor, key, time.Now().UnixMicro()).Scan(&existing, &previous)
+	var expires int64
+	err = tx.QueryRowContext(ctx, `SELECT id,request_hash,expires_at FROM sandbox_tasks WHERE actor_id=? AND idempotency_key=?`, actor, key).Scan(&existing, &previous, &expires)
 	if err == nil {
-		if previous != requestHash {
+		if expires <= now.UnixMicro() || previous != requestHash {
 			return SandboxTask{}, ErrConflict
 		}
 		return scanSandbox(tx.QueryRowContext(ctx, `SELECT `+sandboxColumns+` FROM sandbox_tasks WHERE id=?`, existing))
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return SandboxTask{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sandbox_tasks WHERE expires_at<=? AND status!='running'`, time.Now().UnixMicro()); err != nil {
 		return SandboxTask{}, err
 	}
 	var d dataset.Dataset
@@ -129,9 +133,8 @@ func (s *Service) CreateSandbox(ctx context.Context, actor, requestID, key, data
 	if err != nil {
 		return SandboxTask{}, err
 	}
-	now := time.Now()
 	id := rand.Text()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sandbox_tasks(id,actor_id,dataset_id,idempotency_key,request_hash,request_id,snapshot_json,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)`, id, actor, d.ID, key, requestHash, requestID, string(raw), now.UnixMicro(), now.Add(24*time.Hour).UnixMicro()); err != nil {
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO sandbox_tasks(id,actor_id,dataset_id,idempotency_key,request_hash,request_id,snapshot_json,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)`, id, actor, d.ID, key, requestHash, requestID, string(raw), now.UnixMicro(), now.Add(24*time.Hour).UnixMicro()); err != nil {
 		return SandboxTask{}, err
 	}
 	if err := audit(ctx, tx, actor, "sandbox.create", "sandbox", id, requestID, map[string]any{"dataset_id": d.ID, "spec_hash": draft.Hash}, "success"); err != nil {
@@ -174,7 +177,7 @@ func (s *Service) recoverSandbox(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	for _, task := range tasks {
-		if _, err := tx.ExecContext(ctx, `UPDATE sandbox_tasks SET status='failed',error_code='PROCESS_INTERRUPTED',result_json='[]' WHERE id=?`, task.id); err != nil {
+		if err := repository.ExecRows(ctx, tx, 1, `UPDATE sandbox_tasks SET status='failed',error_code='PROCESS_INTERRUPTED',result_json='[]' WHERE id=?`, task.id); err != nil {
 			return err
 		}
 		if err := audit(ctx, tx, task.actor, "sandbox.failed", "sandbox", task.id, task.request, map[string]any{"error_code": "PROCESS_INTERRUPTED"}, "failure"); err != nil {
@@ -189,19 +192,34 @@ func (s *sandboxSink) Write(_ context.Context, f finding.Finding) error {
 	return nil
 }
 
-func (s *Service) processSandbox(ctx context.Context) (bool, error) {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sandbox_tasks WHERE expires_at<=? AND status!='running'`, time.Now().UnixMicro()); err != nil {
-		return false, err
+func (s *Service) claimSandbox(ctx context.Context, task *SandboxTask) ([]byte, error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, err
 	}
-	task, err := scanSandbox(s.db.QueryRowContext(ctx, `SELECT `+sandboxColumns+` FROM sandbox_tasks WHERE status='queued' AND expires_at>? ORDER BY created_at,id LIMIT 1`, time.Now().UnixMicro()))
-	if errors.Is(err, ErrNotFound) {
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `DELETE FROM sandbox_tasks WHERE expires_at<=? AND status!='running'`, time.Now().UnixMicro()); err != nil {
+		return nil, err
+	}
+	// 由同一条语句选择和领取，未取得执行权时不会读到任务。
+	var raw []byte
+	err = conn.QueryRowContext(ctx, `UPDATE sandbox_tasks SET status='running'
+		WHERE id=(SELECT id FROM sandbox_tasks WHERE status='queued' AND expires_at>? ORDER BY created_at,id LIMIT 1)
+		RETURNING id,dataset_id,snapshot_json`, time.Now().UnixMicro()).Scan(&task.ID, &task.DatasetID, &raw)
+	return raw, err
+}
+
+func (s *Service) processSandbox(ctx context.Context) (bool, error) {
+	var task SandboxTask
+	raw, err := s.claimSandbox(ctx, &task)
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE sandbox_tasks SET status='running' WHERE id=? AND status='queued'`, task.ID); err != nil {
-		return true, err
+	if json.Unmarshal(raw, &task.Snapshot) != nil || task.Snapshot.DatasetID != task.DatasetID {
+		return true, s.completeSandbox(ctx, task.ID, "failed", "INPUT_SNAPSHOT_INVALID", []finding.Finding{}, engine.RunStats{})
 	}
 	runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -211,7 +229,7 @@ func (s *Service) processSandbox(ctx context.Context) (bool, error) {
 	compiled, runErr := rule.Compile(task.Snapshot.Rule)
 	if inputErr != nil {
 		runErr = inputErr
-	} else if digest != task.Snapshot.DatasetDigest || parser != task.Snapshot.ParserVersion || status != "ready" || task.DatasetID != task.Snapshot.DatasetID {
+	} else if digest != task.Snapshot.DatasetDigest || parser != task.Snapshot.ParserVersion || status != "ready" {
 		runErr = ErrInput
 	}
 	sink := &sandboxSink{findings: []finding.Finding{}}
@@ -234,17 +252,21 @@ func (s *Service) processSandbox(ctx context.Context) (bool, error) {
 		}
 		sink.findings = []finding.Finding{}
 	}
-	// 失败前输出仅存在内存中；统一保存终态，绝不调用正式结果发布逻辑。
+	return true, s.completeSandbox(ctx, task.ID, state, code, sink.findings, stats)
+}
+
+func (s *Service) completeSandbox(ctx context.Context, id, state, code string, findings []finding.Finding, stats engine.RunStats) error {
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer finishCancel()
-	err = s.finishSandbox(finishCtx, task.ID, state, code, sink.findings, stats)
-	if err != nil {
-		fallbackCtx, fallbackCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer fallbackCancel()
-		fallback := s.finishSandbox(fallbackCtx, task.ID, "failed", "SANDBOX_COMMIT_FAILED", []finding.Finding{}, stats)
-		return true, errors.Join(err, fallback)
+	err := s.finishSandbox(finishCtx, id, state, code, findings, stats)
+	if err == nil {
+		return nil
 	}
-	return true, nil
+	// 未更新行也可能是写入被跳过。兜底仍限定 running，不能覆盖已提交的终态。
+	fallbackCtx, fallbackCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer fallbackCancel()
+	fallback := s.finishSandbox(fallbackCtx, id, "failed", "SANDBOX_COMMIT_FAILED", []finding.Finding{}, stats)
+	return errors.Join(err, fallback)
 }
 
 func (s *Service) finishSandbox(ctx context.Context, id, state, code string, findings []finding.Finding, stats engine.RunStats) error {
@@ -261,11 +283,13 @@ func (s *Service) finishSandbox(ctx context.Context, id, state, code string, fin
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE sandbox_tasks SET status=?,error_code=?,result_json=?,stats_json=? WHERE id=? AND status='running'`, state, code, string(findingsJSON), string(statsJSON), id); err != nil {
-		return err
-	}
 	var actor, requestID string
-	if err := tx.QueryRowContext(ctx, `SELECT actor_id,request_id FROM sandbox_tasks WHERE id=?`, id).Scan(&actor, &requestID); err != nil {
+	err = tx.QueryRowContext(ctx, `UPDATE sandbox_tasks SET status=?,error_code=?,result_json=?,stats_json=?
+		WHERE id=? AND status='running' RETURNING actor_id,request_id`, state, code, string(findingsJSON), string(statsJSON), id).Scan(&actor, &requestID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrConflict
+	}
+	if err != nil {
 		return err
 	}
 	result := "success"

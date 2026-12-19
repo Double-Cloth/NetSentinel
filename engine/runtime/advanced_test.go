@@ -17,7 +17,7 @@ import (
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
 )
 
-func advancedRule(t *testing.T, id string, change func(map[string]any)) rule.CompiledRule {
+func advancedRule(t testing.TB, id string, change func(map[string]any)) rule.CompiledRule {
 	t.Helper()
 	raw, err := os.ReadFile("../testdata/rules/" + id + ".json")
 	if err != nil {
@@ -88,7 +88,7 @@ func TestDistinctCompleteEvidenceBoundaryAndMissing(t *testing.T) {
 	for _, tc := range []struct {
 		end  int64
 		hits int
-	}{{60e6, 1}, {60e6 + 1, 0}} {
+	}{{60e6 - 1, 1}, {60e6, 1}, {60e6 + 1, 0}} {
 		r, _ := runAdvanced(t, c, httpEvents([]int64{0, 0, tc.end}, []string{"/a", "/a", "/b"}, 404))
 		if len(r) != tc.hits {
 			t.Fatal("微秒边界错误", tc.end, len(r))
@@ -116,6 +116,7 @@ func TestSequenceFinishConsumptionAndOrdering(t *testing.T) {
 		hits     int
 		evidence int
 	}{
+		{"窗口内一微秒", []int64{0, 60e6, 120e6, 180e6, 240e6, 300e6 - 1}, []int{5}, 1, 6},
 		{"闭合边界", []int64{0, 60e6, 120e6, 180e6, 240e6, 300e6}, []int{5}, 1, 6},
 		{"超过一微秒", []int64{0, 60e6, 120e6, 180e6, 240e6, 300e6 + 1}, []int{5}, 0, 0},
 		{"同时间成功在后", []int64{0, 0, 0, 0, 0, 0}, []int{5}, 1, 6},
@@ -433,5 +434,51 @@ func TestAdvancedAgainstFullPrefixReference(t *testing.T) {
 				t.Fatalf("%s seed=%d 与完整前缀参考不一致\n实际=%v\n期望=%v", id, seed, actual, want)
 			}
 		}
+	}
+}
+
+// 三组轮换时，配额恰好只够保留窗口内的引用。过期、消费和同名组重建
+// 不应改变命中、证据、指纹，窗口外的引用也不应占用下一个周期的配额。
+func TestRotatingGroupsAtReferenceLimit(t *testing.T) {
+	for _, id := range []string{"R-001", "R-002", "R-003"} {
+		t.Run(id, func(t *testing.T) {
+			compiled := advancedRule(t, id, func(m map[string]any) {
+				m["window_seconds"] = 6
+				if id == "R-003" {
+					m["stages"].([]any)[0].(map[string]any)["min_count"] = 2
+				} else {
+					m["threshold"] = 3
+				}
+			})
+			input := eventsAt(make([]int64, 360)...)
+			for i := range input {
+				e := &input[i]
+				e.TimeUS = int64(i) * 1_000_000
+				e.SourceHost = fmt.Sprintf("host-%d", i%3)
+				if i%12 >= 9 {
+					e.SourceHost += "-isolated"
+				}
+				switch id {
+				case "R-002":
+					e.Source, e.Kind, e.User = "nginx", "http.access", nil
+					e.HTTP = &event.HTTP{Method: "GET", Path: fmt.Sprintf("/%d", i/3%5), Status: 404}
+				case "R-003":
+					if i%24 >= 6 && i%24 < 9 {
+						e.Kind = "ssh.auth_success"
+					}
+				}
+			}
+			want, _ := runAdvanced(t, compiled, input)
+			if len(want) == 0 {
+				t.Fatal("测试应包含重复阈值周期")
+			}
+			output := &sink{}
+			options := engine.DefaultOptions()
+			options.MaxBufferedRefs = 7
+			stats, err := engine.Run(t.Context(), &iterator{events: input}, []rule.CompiledRule{compiled}, options, output)
+			if err != nil || stats.PeakBufferedRefs != 7 || !reflect.DeepEqual(want, output.results) {
+				t.Fatalf("逐步清理后的结果与宽松配额不同，命中 %d/%d，统计 %+v，错误 %v", len(output.results), len(want), stats, err)
+			}
+		})
 	}
 }

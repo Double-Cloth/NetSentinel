@@ -25,6 +25,9 @@ func handleNotifications(w http.ResponseWriter, r *http.Request, deps Dependenci
 	if status != 0 {
 		return status
 	}
+	if r.URL.RawQuery != "" && (write || path == "config") {
+		return businessError(result, 422, "NOTIFICATION_INPUT_INVALID", "此操作不接受查询参数")
+	}
 	svc := deps.Notifications
 	if svc == nil {
 		return businessError(result, 503, "NOTIFICATION_UNAVAILABLE", "通知服务暂不可用")

@@ -3,6 +3,8 @@ package dataset
 import (
 	"bytes"
 	"context"
+	"encoding/base32"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"os"
@@ -50,6 +52,126 @@ func BenchmarkImport1000(b *testing.B) {
 		if err != nil || result.Reused || result.Dataset.ValidLines != 1000 {
 			b.Fatal(result, err)
 		}
+	}
+}
+
+func BenchmarkReimport1000(b *testing.B) {
+	s, _ := setup(b)
+	input := Input{Format: "ssh_rfc3339", SourceHost: "lab"}
+	raw := bytes.Repeat([]byte(sshLine+"\n"), 1000)
+	first, err := s.Import(b.Context(), input, raw, "admin", "first")
+	if err != nil || first.Reused || first.Dataset.ValidLines != 1000 {
+		b.Fatal(first, err)
+	}
+	b.SetBytes(int64(len(raw)))
+	for b.Loop() {
+		result, err := s.Import(b.Context(), input, raw, "admin", "repeat")
+		if err != nil || !result.Reused || result.Dataset != first.Dataset {
+			b.Fatal(result, err)
+		}
+	}
+}
+
+// 只测启动核对，使用独立临时库和已被引用的空原文，排除文件创建与删除成本。
+func BenchmarkRecoverRaw1000(b *testing.B) {
+	s, store := setup(b)
+	tx, err := store.DB.Begin()
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer tx.Rollback()
+	encoding := base32.StdEncoding.WithPadding(base32.NoPadding)
+	for i := range 1000 {
+		var key [16]byte
+		binary.BigEndian.PutUint64(key[:8], uint64(i))
+		id := encoding.EncodeToString(key[:])
+		if _, err := tx.Exec(`INSERT INTO datasets VALUES (?,?,'ssh_rfc3339','lab','1.0.0',0,'','failed',0,0,0,0,0)`, id, hash(key[:])); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := tx.Exec(`INSERT INTO source_files VALUES (?,?,?,?,0)`, id, id, id+".raw", hash(nil)); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(s.directory, id+".raw"), nil, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		if err := s.RecoverRaw(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if files, err := os.ReadDir(s.directory); err != nil || len(files) != 1000 {
+		b.Fatal("恢复检查误删了已发布原文", len(files), err)
+	}
+}
+
+func TestReimportReturnsCurrentLabelAndVersion(t *testing.T) {
+	s, store := setup(t)
+	ctx := t.Context()
+	input := Input{Format: "ssh_rfc3339", SourceHost: "lab"}
+	raw := []byte(sshLine)
+	first, err := s.Import(ctx, input, raw, "admin", "initial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := first.Dataset.ID
+	if err := s.Rename(ctx, id, "交接记录", 0, "admin", "rename"); err != nil {
+		t.Fatal(err)
+	}
+	want, err := s.Get(ctx, id)
+	if err != nil || want.DisplayName != "交接记录" || want.RowVersion != 1 {
+		t.Fatal(want, err)
+	}
+	got, err := s.Import(ctx, input, raw, "admin", "retry")
+	if err != nil || !got.Reused || got.Dataset != want {
+		t.Fatalf("重复补录返回的名称或版本与详情不符：%+v %v", got, err)
+	}
+	if _, err := store.DB.Exec("UPDATE users SET enabled=0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Import(ctx, input, raw, "admin", "revoked"); !errors.Is(err, ErrPermission) {
+		t.Fatal("重复补录未复核管理员权限", err)
+	}
+}
+
+func TestRecoverRawKeepsPublishedAndUnmanagedFiles(t *testing.T) {
+	s, _ := setup(t)
+	ctx := t.Context()
+	first, err := s.Import(ctx, Input{Format: "ssh_rfc3339", SourceHost: "lab"}, []byte(sshLine), "admin", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, first.Dataset.ID, "admin", "hide"); err != nil {
+		t.Fatal(err)
+	}
+	orphan := "ABCDEFGHIJKLMNOPQRSTUVWXYZ.raw"
+	for _, name := range []string{orphan, "keep.log"} {
+		if err := s.writeRaw(name, []byte("合成数据")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stopped, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.RecoverRaw(stopped); !errors.Is(err, context.Canceled) {
+		t.Fatal("已取消仍开始恢复", err)
+	}
+	if files, err := os.ReadDir(s.directory); err != nil || len(files) != 3 {
+		t.Fatal(files, err)
+	}
+	if err := s.RecoverRaw(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := s.RawLine(ctx, first.Dataset.ID, 1); err != nil || line.Text != sshLine {
+		t.Fatal("逻辑删除的历史证据丢失", line, err)
+	}
+	if _, err := os.Stat(filepath.Join(s.directory, orphan)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("未清理未引用的托管原文", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.directory, "keep.log")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -190,6 +312,35 @@ func TestAuditFailureRollsBackAndRemovesRaw(t *testing.T) {
 	files, err := os.ReadDir(s.directory)
 	if err != nil || len(files) != 0 {
 		t.Fatal("失败原文未清理", files, err)
+	}
+}
+
+func TestSkippedAuditRollsBackDatasetChanges(t *testing.T) {
+	s, store := setup(t)
+	ctx := t.Context()
+	created, err := s.Import(ctx, Input{Format: "ssh_rfc3339", SourceHost: "lab"}, []byte(sshLine), "admin", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.Dataset.ID
+	if _, err := store.DB.Exec("CREATE TRIGGER skip_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(IGNORE); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Rename(ctx, id, "不会保存", 0, "admin", "rename"); err == nil {
+		t.Fatal("缺少审计仍修改了名称")
+	}
+	if err := s.Delete(ctx, id, "admin", "delete"); err == nil {
+		t.Fatal("缺少审计仍删除了数据集")
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER skip_audit; CREATE TRIGGER skip_delete BEFORE INSERT ON dataset_deletions BEGIN SELECT RAISE(IGNORE); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, id, "admin", "skip"); err == nil {
+		t.Fatal("未写入删除标记仍返回成功")
+	}
+	got, err := s.Get(ctx, id)
+	if err != nil || got != created.Dataset {
+		t.Fatal("失败操作应保留原数据集", got, err)
 	}
 }
 

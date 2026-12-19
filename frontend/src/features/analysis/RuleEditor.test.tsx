@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as business from '../../shared/api/business'
+import { decodeExactJSON } from '../../shared/api/client'
 import { DraftForm } from './RuleEditor'
 import { RulesPanel } from './RulesPanel'
+import { RuleHistory } from './RuleHistory'
 import { examples, readFormSpec, changeDetection } from './ruleForm'
 import { draftTemplate } from './ruleSpec'
 import { describeRule } from './explainFinding'
@@ -53,6 +55,27 @@ it('单层全部和任意条件可以编辑，复杂规则、损坏结构和超�
     spec: { ...base, where: { any: [{ all: [base.where] }] } } }} />)
   expect(html).toContain('id="rule-json"')
   expect(html).toContain('any')
+})
+
+it('规则 JSON 重复字段不能被表单切换静默覆盖，含转义字段和嵌套条件', () => {
+  const raw = JSON.stringify({ ...draftTemplate('count'), name: '保留 "field": 文本' })
+  expect(readFormSpec(raw)?.name).toBe('保留 "field": 文本')
+  expect(readFormSpec(raw.replace('"threshold":', '"threshold":2,"threshold":'))).toBeUndefined()
+  expect(readFormSpec(raw.replace('"field":', '"fiel\\u0064":"src_ip","field":'))).toBeUndefined()
+})
+
+it('版本对比表按旧、新顺序显示两个值，保留 int64 条件的每一位', () => {
+  const version = (digit: string) => ({
+    name: '流量规则', source: 'nginx', published_at_us: 1, snapshot: { spec: {
+      ...draftTemplate('count'), source: 'nginx', where: { field: 'http.bytes_sent', op: 'gt', value: decodeExactJSON('922337203685477580' + digit) },
+    } },
+  })
+  vi.spyOn(business, 'useAPI').mockImplementation(path => ({
+    data: path.endsWith('/1') ? version('6') : path.endsWith('/2') ? version('7') : undefined,
+    loading: false, error: undefined, reload: vi.fn(),
+  }))
+  const html = renderToStaticMarkup(<RuleHistory {...props} id="R1" version="2" />)
+  expect(html.split('id="compare-heading"')[1]).toMatch(/9223372036854775806.*9223372036854775807/)
 })
 
 it('仅管理员可创建草稿，分析员可校验，审计者不显示弹窗入口', () => {

@@ -3,7 +3,7 @@ import dayjs from 'dayjs'
 import 'dayjs/locale/zh-cn'
 import { FilterForm } from '../../shared/ui/FilterPanel'
 import { useState, type CSSProperties } from 'react'
-import { datetimeValue, formatTime, useAPI } from '../../shared/api/business'
+import { filterTime, formatTime, useAPI } from '../../shared/api/business'
 import { roleNames, roleSummary, type Session } from '../../shared/api/session'
 import { Icon } from '../../shared/ui/Icon'
 import { RecentAlerts } from './RecentAlerts'
@@ -56,10 +56,10 @@ export function calendarURL(from: string, to: string) {
 function StatisticsRange({ search, go }: Pick<Navigation, 'go'> & { search: string }) {
   const [precise, setPrecise] = useState(false)
   const params = new URLSearchParams(search)
-  const from = datetimeValue(params.get('from_us'))
-  const to = datetimeValue(params.get('to_us'))
-  const start = from.slice(0, 10)
-  const end = to.slice(0, 10)
+  const from = filterTime(params.get('from_us'))
+  const to = filterTime(params.get('to_us'))
+  const start = /^\d{4}-/.test(from) ? from.slice(0, 10) : ''
+  const end = /^\d{4}-/.test(to) ? to.slice(0, 10) : ''
   const now = new Date()
   const active = '/?from_us=' + params.get('from_us') + '&to_us=' + params.get('to_us')
   const fullDays = start && end && calendarURL(start, end) === active
@@ -78,7 +78,7 @@ function StatisticsRange({ search, go }: Pick<Navigation, 'go'> & { search: stri
       <Button type="text" aria-label="精确时间筛选" title="精确时间筛选（UTC）" icon={<Icon name="clock" size={16} />}
         onClick={() => setPrecise(true)} />
     </div>
-    {search && !fullDays && <p className="range-note">统计范围 · {from.replace('T', ' ') || '不限起点'} 至 {to.replace('T', ' ') || '不限终点'} UTC</p>}
+    {search && !fullDays && <p className="range-note">统计范围 · {from || '不限起点'} 至 {to || '不限终点'} UTC</p>}
     <Modal centered open={precise} title="精确时间筛选" footer={null} width={640} getContainer=".ant-app" destroyOnHidden onCancel={() => setPrecise(false)}>
       <div className="filter-dialog">
         <FilterForm path="/" params={params} label="按创建时间筛选统计" button="应用范围" inline time

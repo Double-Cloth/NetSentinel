@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	json "encoding/json/v2"
 	"errors"
 	"io"
 	"net"
@@ -57,9 +57,8 @@ func loadEntries(directory string) (map[string]entry, error) {
 		return nil, errors.New("无法读取授权来源清单")
 	}
 	var configs []entry
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&configs) != nil || decoder.Decode(new(any)) != io.EOF || len(configs) > 32 {
+	// 同 Web 和 API 拒绝重名或大小写不符的授权字段，避免静默使用最后一个目标。
+	if json.Unmarshal(raw, &configs, json.RejectUnknownMembers(true)) != nil || configs == nil || len(configs) > 32 {
 		return nil, errors.New("授权来源清单格式无效")
 	}
 	for _, config := range configs {

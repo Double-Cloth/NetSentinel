@@ -18,6 +18,7 @@ type distinctItem struct {
 	key      string
 }
 type distinctGroup struct {
+	expiry groupExpiry
 	values []any
 	items  []distinctItem
 	counts map[string]distinctValue
@@ -27,6 +28,7 @@ type distinctGroup struct {
 type Distinct struct {
 	config      rule.Config
 	groups      map[string]*distinctGroup
+	queue       expiryQueue
 	refs, bytes int
 }
 
@@ -59,13 +61,17 @@ func (d *Distinct) expire(group *distinctGroup, cutoff int64) {
 }
 
 func (d *Distinct) Prune(now int64) {
-	for key, group := range d.groups {
-		d.expire(group, now-d.config.WindowSeconds*1000000)
+	cutoff := now - d.config.WindowSeconds*1000000
+	d.queue.prune(cutoff, func(key string) (int64, bool) {
+		group := d.groups[key]
+		d.expire(group, cutoff)
 		if len(group.items) == 0 {
 			delete(d.groups, key)
 			d.bytes -= len(key)
+			return 0, false
 		}
-	}
+		return group.items[0].evidence.TimeUS, true
+	})
 }
 
 func (d *Distinct) Push(ctx context.Context, e event.Event, key string, values []any) (*finding.Finding, error) {
@@ -80,7 +86,8 @@ func (d *Distinct) Push(ctx context.Context, e event.Event, key string, values [
 	valueKey := string(raw)
 	group := d.groups[key]
 	if group == nil {
-		group = &distinctGroup{values: values, counts: map[string]distinctValue{}, armed: true}
+		group = &distinctGroup{values: groupValues(d.config, e, values), counts: map[string]distinctValue{}, armed: true}
+		d.queue.add(&group.expiry, key, e.TimeUS)
 		d.groups[key] = group
 		d.bytes += len(key)
 	}

@@ -31,7 +31,7 @@ const App = lazy(async () => {
 type AuthState =
   | { phase: 'loading' | 'anonymous' }
   | { phase: 'error'; message: string }
-  | { phase: 'authenticated'; session: Session }
+  | { phase: 'authenticated'; session: Session; generation: number }
 
 export function AuthGate() {
   const [state, setState] = useState<AuthState>({ phase: 'loading' })
@@ -58,7 +58,9 @@ export function AuthGate() {
   }, [])
 
   function enter(session: Session, switching = false) {
-    bindAccount(session.user.id)
+    const same = state.phase === 'authenticated' && state.session.user.id === session.user.id &&
+      state.session.csrf_token === session.csrf_token
+    const generation = same ? state.generation : bindAccount(session.user.id)
     setDialog(null)
     setError('')
     if (switching) window.scrollTo(0, 0)
@@ -67,7 +69,7 @@ export function AuthGate() {
       window.history.replaceState(null, '', '/')
       setPath('/')
     }
-    setState({ phase: 'authenticated', session })
+    setState({ phase: 'authenticated', session, generation })
   }
 
   function navigate(target: '/login' | '/register') {
@@ -204,6 +206,8 @@ export function AuthGate() {
         body: JSON.stringify(values),
       })
       if (typeof values !== 'string') notifyAccount(session.user.id)
+      // 登录期间旧会话失效可能已触发一次账号列表重读。
+      checking.current?.abort()
       enter(session, state.phase === 'authenticated' && state.session.user.id !== session.user.id)
     } catch (failure) {
       if (typeof values === 'string') {
@@ -266,7 +270,7 @@ export function AuthGate() {
   if (state.phase === 'authenticated') {
     const open = () => { setAccounts([state.session.user]); setError(''); setDialog('choose') }
     return <Suspense fallback={<p role="status">正在加载工作台…</p>}>
-      <App key={state.session.user.id} session={state.session} logoutPending={pending} logoutError={dialog ? '' : error}
+      <App key={state.generation} session={state.session} logoutPending={pending} logoutError={dialog ? '' : error}
         onSwitch={open} onLogout={() => void logout(state.session)} />
       <Modal centered open={!!dialog} getContainer=".ant-app" title={dialog === 'add' ? '登录其他账号' : '切换账号'}
         width={420} footer={null} destroyOnHidden closable={!pending} onCancel={() => {

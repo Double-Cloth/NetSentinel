@@ -61,7 +61,7 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
 
   return <section className="panel notification-panel" aria-labelledby="config-heading">
     <h2 id="config-heading">飞书机器人 · {config.enabled ? '已启用' : '已停用'} · v{config.revision}</h2>
-    {!config.key_available ? <p>未配置服务端通知密钥，投递已暂停。请配置 NETSENTINEL_NOTIFICATION_KEY 并重启服务后刷新。</p> : <>
+    {!config.key_available ? <p>服务端通知密钥缺失或无法读取当前配置。请核对 NETSENTINEL_NOTIFICATION_KEY，恢复原密钥并重启服务后刷新。</p> : <>
       <form data-unsaved={dirty} aria-labelledby="config-heading" className="business-form" autoComplete="off" method="post" onSubmit={submit} onChange={() => { onEdit(config); setDirty(true) }}>
         <div className="field">
           <label htmlFor="notify-webhook">Webhook 地址（{config.configured ? '已配置，留空保留' : '启用时必填'}）</label>

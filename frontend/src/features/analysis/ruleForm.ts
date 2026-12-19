@@ -1,4 +1,5 @@
 import { decodeExactJSON } from '../../shared/api/client'
+import { hasDuplicateFields } from '../../shared/api/jsonFields'
 import { draftTemplate } from './ruleSpec'
 import type { RuleKind, RuleSpec } from './types'
 
@@ -89,5 +90,5 @@ export function readFormSpec(raw: string): RuleSpec | undefined {
       || 'where' in spec || 'threshold' in spec || 'distinct_field' in spec) return
   } else if ('stages' in spec || !number(spec.threshold) || !predicate(spec.where)
     || (spec.type === 'distinct' ? !distinct.includes(spec.distinct_field ?? '') : 'distinct_field' in spec)) return
-  return spec
+  if (!hasDuplicateFields(raw, spec)) return spec
 }

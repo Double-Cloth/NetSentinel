@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
@@ -522,6 +523,83 @@ func TestPartialRunQuotaAndPermissions(t *testing.T) {
 	}
 	if _, err := s.Alerts(ctx, Filter{Limit: 25, IP: strings.Repeat("x", 65)}); !errors.Is(err, ErrInput) {
 		t.Fatal(err)
+	}
+}
+
+func TestClaimTimeExcludesWaitingForImportConnection(t *testing.T) {
+	s, datasets, store := setup(t)
+	importSSH(t, datasets, "ssh_r001_hit.log")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	tx, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	// 在单连接上复现长批次尚未提交时 Worker 已就绪的情况。
+	before := store.DB.Stats().WaitCount
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.processNext(ctx)
+		done <- err
+	}()
+	for store.DB.Stats().WaitCount == before {
+		if ctx.Err() != nil {
+			t.Fatal("Worker 未等待数据库连接")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	released := time.Now().UnixMicro()
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var started int64
+	if err := store.DB.QueryRow("SELECT started_at FROM analysis_tasks").Scan(&started); err != nil || started < released {
+		t.Fatalf("领取时间早于释放连接 %d 微秒，%v", released-started, err)
+	}
+}
+
+func TestInvalidSnapshotCannotPublishOrBlockNextTask(t *testing.T) {
+	s, datasets, store := setup(t)
+	ctx := t.Context()
+	d := importSSH(t, datasets, "ssh_r001_hit.log")
+	if _, err := store.DB.Exec(`INSERT INTO analysis_tasks(id,dataset_id,origin,created_at,request_id,snapshot_json,snapshot_hash,total_events)
+		SELECT 'wrong-hash',dataset_id,origin,1,'first',snapshot_json,hex(zeroblob(32)),total_events FROM analysis_tasks`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO analysis_tasks(id,dataset_id,origin,created_at,request_id,snapshot_json,snapshot_hash,total_events)
+		VALUES('bad-type',?,'manual',2,'second','[]',?,?)`, d.ID, hash([]byte("[]")), d.ValidLines); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"wrong-hash", "bad-type"} {
+		if worked, err := s.processNext(ctx); !worked || err == nil {
+			t.Fatalf("应隔离损坏快照 %s %v %v", id, worked, err)
+		}
+		var status, code, request string
+		err := store.DB.QueryRow(`SELECT t.status,t.error_code,l.request_id FROM analysis_tasks t
+			JOIN audit_logs l ON l.object_id=t.id AND l.action='analysis.failed'
+			WHERE t.id=? AND l.request_id=t.request_id`, id).Scan(&status, &code, &request)
+		if err != nil || status != "failed" || code != "INPUT_SNAPSHOT_INVALID" || count(t, store, "alerts") != 0 {
+			t.Fatal(status, code, err)
+		}
+		if _, err := s.Create(ctx, "admin", "retry", "retry-"+id, "", id); err == nil {
+			t.Fatal("损坏快照不能用新摘要重跑")
+		}
+	}
+	if worked, err := s.processNext(ctx); !worked || err != nil || count(t, store, "alerts") != 1 {
+		t.Fatal("队首损坏不应阻塞正常任务", worked, err)
+	}
+	page, err := s.Tasks(ctx, Filter{Limit: 25})
+	if err != nil || len(page.Items) != 3 {
+		t.Fatal("损坏快照不应影响任务列表", err)
+	}
+	for _, item := range page.Items {
+		if (item.Snapshot.DatasetID == "") != (item.ErrorCode == "INPUT_SNAPSHOT_INVALID") {
+			t.Fatal("只能展示通过校验的快照", item.ID)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 // 分块只减少 SQL 编译与调用次数。所有块仍由发布事务一起提交，先写行再写引用行的事件。
@@ -23,7 +24,7 @@ func insertParsed(ctx context.Context, tx *sql.Tx, datasetID, fileID string, par
 			args = append(args, fileID, l.LineNo, l.ByteOffset, l.ByteLength, l.RawHash, l.Classification, l.Code)
 		}
 		query := "INSERT INTO raw_lines VALUES " + line + strings.Repeat(","+line, len(lines)-1)
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		if err := repository.ExecRows(ctx, tx, len(lines), query, args...); err != nil {
 			return err
 		}
 	}
@@ -41,7 +42,7 @@ func insertParsed(ctx context.Context, tx *sql.Tx, datasetID, fileID string, par
 			args = append(args, e.ID, datasetID, e.Index, e.TimeUS, e.Source, e.SrcIP, username, fileID, e.RawRef.LineNo, string(payload))
 		}
 		query := "INSERT INTO events VALUES " + event + strings.Repeat(","+event, len(events)-1)
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		if err := repository.ExecRows(ctx, tx, len(events), query, args...); err != nil {
 			return err
 		}
 	}

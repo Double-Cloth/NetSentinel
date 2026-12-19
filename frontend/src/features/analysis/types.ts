@@ -51,7 +51,7 @@ export interface Task {
   reused_alerts: number
   error_code?: string
   snapshot_hash: string
-  snapshot: { source_scope?: { source_id: string }; dataset_id: string; dataset_digest: string; parser_version: string; rule?: PublishedRule['snapshot']; rules?: PublishedRule['snapshot'][]; engine_build: string }
+  snapshot?: { source_scope?: { source_id: string }; dataset_id: string; dataset_digest: string; parser_version: string; rule?: PublishedRule['snapshot']; rules?: PublishedRule['snapshot'][]; engine_build: string }
   stats: { input_events?: number; findings?: number; evidence_refs?: number; engine_elapsed_ns?: number }
 }
 export interface Alert {
@@ -81,6 +81,7 @@ export const phases: Record<string, string> = { queued: '等待执行', reading:
 export const severityNames: Record<string, string> = { low: '低', medium: '中', high: '高', critical: '严重' }
 export const alertStatus: Record<string, string> = { open: '待处置', acknowledged: '已认领', closed: '已关闭', false_positive: '误报' }
 export const isActive = (task: Task) => !['succeeded', 'failed'].includes(task.status)
+export const canRerun = (task: Task) => !isActive(task) && !!task.snapshot
 
 export interface Finding {
   dataset_id: string; rule_id: string; rule_version: number; spec_hash: string; engine_semantics_version: string

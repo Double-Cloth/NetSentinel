@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
 
@@ -25,6 +26,7 @@ var (
 	ErrInput              = errors.New("分析参数无效，请选择就绪数据集及来源匹配的已发布规则版本")
 	ErrNoMatchingRules    = errors.New("这台主机没有启用适合该日志的规则。请指定规则版本，或请管理员在规则库中启用规则。")
 	ErrEngineVersion      = errors.New("当前引擎不支持快照中的规则语义版本")
+	ErrSnapshot           = errors.New("任务快照校验失败，请联系管理员核对备份与原任务")
 	ErrPermission         = errors.New("当前角色无权创建分析任务")
 	ErrNotFound           = errors.New("任务、规则或告警不存在")
 	ErrConflict           = errors.New("幂等键已用于其他请求，或原任务尚未结束")
@@ -45,7 +47,7 @@ type Task struct {
 	CreatedBy       string          `json:"created_by"`
 	Origin          string          `json:"origin"`
 	CreatedAt       int64           `json:"created_at_us"`
-	Snapshot        Snapshot        `json:"snapshot"`
+	Snapshot        Snapshot        `json:"snapshot,omitzero"`
 	SnapshotHash    string          `json:"snapshot_hash"`
 	TotalEvents     int             `json:"total_events"`
 	ProcessedEvents int             `json:"processed_events"`
@@ -133,7 +135,7 @@ func audit(ctx context.Context, tx *sql.Tx, actor, action, kind, id, requestID s
 	if actor != "" {
 		actorValue = actor
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs VALUES(?,?,?,?,?,?,?,?,?)`, rand.Text(), actorValue, action, kind, id, requestID, string(raw), result, time.Now().UnixMicro())
+	err = repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs VALUES(?,?,?,?,?,?,?,?,?)`, rand.Text(), actorValue, action, kind, id, requestID, string(raw), result, time.Now().UnixMicro())
 	return err
 }
 
@@ -199,7 +201,7 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO analysis_intents VALUES(?,?,?)`, d.ID, ruleSetHash, id)
+	err = repository.ExecRows(ctx, tx, 1, `INSERT INTO analysis_intents VALUES(?,?,?)`, d.ID, ruleSetHash, id)
 	if err == nil {
 		select {
 		case s.wake <- struct{}{}:
@@ -210,6 +212,14 @@ func (s *Service) EnqueueReady(ctx context.Context, tx *sql.Tx, d dataset.Datase
 }
 
 func (s *Service) enqueue(ctx context.Context, tx *sql.Tx, actor, origin, requestID string, snapshot Snapshot, total int) (string, error) {
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return "", err
+	}
+	return enqueueSnapshot(ctx, tx, actor, origin, requestID, snapshot.DatasetID, raw, total)
+}
+
+func enqueueSnapshot(ctx context.Context, tx *sql.Tx, actor, origin, requestID, datasetID string, raw []byte, total int) (string, error) {
 	var pending int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM analysis_tasks WHERE status IN ('queued','running','committing')`).Scan(&pending); err != nil {
 		return "", err
@@ -217,20 +227,17 @@ func (s *Service) enqueue(ctx context.Context, tx *sql.Tx, actor, origin, reques
 	if pending >= 256 {
 		return "", ErrQueueFull
 	}
-	raw, err := json.Marshal(snapshot)
-	if err != nil {
-		return "", err
-	}
+	digest := hash(raw)
 	id := rand.Text()
 	var actorValue any
 	if actor != "" {
 		actorValue = actor
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO analysis_tasks(id,dataset_id,created_by,origin,created_at,request_id,snapshot_json,snapshot_hash,total_events) VALUES(?,?,?,?,?,?,?,?,?)`, id, snapshot.DatasetID, actorValue, origin, time.Now().UnixMicro(), requestID, string(raw), hash(raw), total)
+	err := repository.ExecRows(ctx, tx, 1, `INSERT INTO analysis_tasks(id,dataset_id,created_by,origin,created_at,request_id,snapshot_json,snapshot_hash,total_events) VALUES(?,?,?,?,?,?,?,?,?)`, id, datasetID, actorValue, origin, time.Now().UnixMicro(), requestID, string(raw), digest, total)
 	if err != nil {
 		return "", err
 	}
-	if err := audit(ctx, tx, actor, "analysis.create", "task", id, requestID, map[string]any{"dataset_id": snapshot.DatasetID, "origin": origin, "snapshot_hash": hash(raw)}, "success"); err != nil {
+	if err := audit(ctx, tx, actor, "analysis.create", "task", id, requestID, map[string]any{"dataset_id": datasetID, "origin": origin, "snapshot_hash": digest}, "success"); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -278,26 +285,33 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Task{}, err
 	}
-	var snapshot Snapshot
-	var total int
-	origin := "manual"
 	if original != "" {
-		previous, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM analysis_tasks WHERE id=?`, original))
+		var previous Task
+		var raw []byte
+		err = tx.QueryRowContext(ctx, `SELECT status,dataset_id,total_events,snapshot_json,snapshot_hash FROM analysis_tasks WHERE id=?`, original).
+			Scan(&previous.Status, &previous.DatasetID, &previous.TotalEvents, &raw, &previous.SnapshotHash)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Task{}, ErrNotFound
+		}
 		if err != nil {
 			return Task{}, err
 		}
 		if previous.Status != "succeeded" && previous.Status != "failed" {
 			return Task{}, ErrConflict
 		}
-		snapshot, total, origin = previous.Snapshot, previous.TotalEvents, "rerun"
-		for _, entry := range snapshot.selectedRules() {
+		if err := previous.decodeSnapshot(raw); err != nil {
+			return Task{}, err
+		}
+		for _, entry := range previous.Snapshot.selectedRules() {
 			if entry.SemanticsVersion != rule.SemanticsVersion {
 				return Task{}, ErrEngineVersion
 			}
 		}
+		// 使用原始字节，避免重新序列化改变历史字段顺序或转义及其摘要。
+		id, err = enqueueSnapshot(ctx, tx, actor, "rerun", requestID, previous.DatasetID, raw, previous.TotalEvents)
 	} else {
 		var d dataset.Dataset
-		err := tx.QueryRowContext(ctx, `SELECT id,digest,parser_version,format,source_host,status,valid_lines FROM active_datasets WHERE id=?`, datasetID).Scan(&d.ID, &d.Digest, &d.ParserVersion, &d.Format, &d.SourceHost, &d.Status, &d.ValidLines)
+		err = tx.QueryRowContext(ctx, `SELECT id,digest,parser_version,format,source_host,status,valid_lines FROM active_datasets WHERE id=?`, datasetID).Scan(&d.ID, &d.Digest, &d.ParserVersion, &d.Format, &d.SourceHost, &d.Status, &d.ValidLines)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Task{}, ErrNotFound
 		}
@@ -311,14 +325,14 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 		if scopeErr != nil && !errors.Is(scopeErr, sql.ErrNoRows) {
 			return Task{}, scopeErr
 		}
-		selected, err := selectRules(ctx, tx, d.Format, d.SourceHost, refs)
-		if err != nil {
-			return Task{}, err
+		selected, selectErr := selectRules(ctx, tx, d.Format, d.SourceHost, refs)
+		if selectErr != nil {
+			return Task{}, selectErr
 		}
 		if len(selected) == 0 {
 			return Task{}, ErrNoMatchingRules
 		}
-		snapshot, total = s.snapshot(d, selected), d.ValidLines
+		snapshot, total := s.snapshot(d, selected), d.ValidLines
 		if scopeErr == nil {
 			snapshot.SourceScope = &scope
 			snapshot.OrderingVersion = scope.ordering()
@@ -327,12 +341,12 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 				return Task{}, err
 			}
 		}
+		id, err = s.enqueue(ctx, tx, actor, "manual", requestID, snapshot, total)
 	}
-	id, err = s.enqueue(ctx, tx, actor, origin, requestID, snapshot, total)
 	if err != nil {
 		return Task{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO idempotency_records VALUES(?,?,?,?,?)`, actor, operation, key, requestHash, id); err != nil {
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO idempotency_records VALUES(?,?,?,?,?)`, actor, operation, key, requestHash, id); err != nil {
 		return Task{}, err
 	}
 	task, err := scanTask(tx.QueryRowContext(ctx, `SELECT `+taskColumns+` FROM analysis_tasks WHERE id=?`, id))
@@ -349,34 +363,38 @@ func (s *Service) Create(ctx context.Context, actor, requestID, key, datasetID, 
 	return task, nil
 }
 
-const taskColumns = taskRunColumns + `,display_name,row_version,deleted`
-const taskRunColumns = `id,dataset_id,COALESCE(created_by,''),origin,created_at,snapshot_json,snapshot_hash,total_events,processed_events,status,phase,error_code,new_alerts,reused_alerts,stats_json,started_at,finished_at,
+func (task *Task) decodeSnapshot(raw []byte) error {
+	if hash(raw) != task.SnapshotHash || json.Unmarshal(raw, &task.Snapshot) != nil || task.Snapshot.DatasetID != task.DatasetID {
+		return ErrSnapshot
+	}
+	return nil
+}
+
+const taskColumns = `id,dataset_id,COALESCE(created_by,''),origin,created_at,snapshot_json,snapshot_hash,total_events,processed_events,status,phase,error_code,new_alerts,reused_alerts,stats_json,started_at,finished_at,
  (SELECT source_host FROM datasets WHERE id=analysis_tasks.dataset_id),
  (SELECT event_time_us FROM events WHERE dataset_id=analysis_tasks.dataset_id ORDER BY event_time_us LIMIT 1),
- (SELECT event_time_us FROM events WHERE dataset_id=analysis_tasks.dataset_id ORDER BY event_time_us DESC LIMIT 1)`
+ (SELECT event_time_us FROM events WHERE dataset_id=analysis_tasks.dataset_id ORDER BY event_time_us DESC LIMIT 1),
+ display_name,row_version,deleted`
 
 type scanner interface{ Scan(...any) error }
 
 func scanTask(row scanner) (Task, error) {
-	return scanTaskFields(row, true)
-}
-
-func scanTaskFields(row scanner, metadata bool) (Task, error) {
 	var task Task
 	var snapshot, stats string
-	fields := []any{&task.ID, &task.DatasetID, &task.CreatedBy, &task.Origin, &task.CreatedAt, &snapshot, &task.SnapshotHash, &task.TotalEvents, &task.ProcessedEvents, &task.Status, &task.Phase, &task.ErrorCode, &task.NewAlerts, &task.ReusedAlerts, &stats, &task.StartedAt, &task.FinishedAt, &task.SourceHost, &task.FirstEventUS, &task.LastEventUS}
-	if metadata {
-		fields = append(fields, &task.DisplayName, &task.RowVersion, &task.Deleted)
-	}
-	err := row.Scan(fields...)
+	err := row.Scan(&task.ID, &task.DatasetID, &task.CreatedBy, &task.Origin, &task.CreatedAt, &snapshot, &task.SnapshotHash,
+		&task.TotalEvents, &task.ProcessedEvents, &task.Status, &task.Phase, &task.ErrorCode, &task.NewAlerts, &task.ReusedAlerts,
+		&stats, &task.StartedAt, &task.FinishedAt, &task.SourceHost, &task.FirstEventUS, &task.LastEventUS,
+		&task.DisplayName, &task.RowVersion, &task.Deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return task, ErrNotFound
 	}
 	if err != nil {
 		return task, err
 	}
-	if err := json.Unmarshal([]byte(snapshot), &task.Snapshot); err != nil {
-		return task, err
+	if err := task.decodeSnapshot([]byte(snapshot)); err != nil {
+		// 仅隔离本条快照。保留原任务状态、计数和摘要供审计，不展示未验证的规则。
+		task.Snapshot = Snapshot{}
+		task.ErrorCode = "INPUT_SNAPSHOT_INVALID"
 	}
 	task.Stats = json.RawMessage(stats)
 	return task, nil
@@ -410,9 +428,9 @@ func (s *Service) ManageTask(ctx context.Context, id string, version int64, name
 	action := "task.rename"
 	if remove {
 		action = "task.delete"
-		_, err = tx.ExecContext(ctx, "UPDATE analysis_tasks SET deleted=1,row_version=row_version+1 WHERE id=?", id)
+		err = repository.ExecRows(ctx, tx, 1, "UPDATE analysis_tasks SET deleted=1,row_version=row_version+1 WHERE id=?", id)
 	} else {
-		_, err = tx.ExecContext(ctx, "UPDATE analysis_tasks SET display_name=?,row_version=row_version+1 WHERE id=?", name, id)
+		err = repository.ExecRows(ctx, tx, 1, "UPDATE analysis_tasks SET display_name=?,row_version=row_version+1 WHERE id=?", name, id)
 	}
 	if err != nil {
 		return err

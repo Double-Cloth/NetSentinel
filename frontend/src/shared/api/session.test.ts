@@ -65,6 +65,20 @@ it('标签页存储不可写时仍区分已退出与从未选择，旧存储不�
   expect(savedAccount()).toBe('')
 })
 
+it.each([200, 401])('同一账号重新登录后丢弃旧会话的迟到响应（%i）', async status => {
+  const dispatchEvent = vi.fn()
+  vi.stubGlobal('window', { dispatchEvent })
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ data: ['旧会话'] }, { status }))
+    .mockResolvedValueOnce(Response.json({ data: ['新会话'] })))
+  bindAccount('reader')
+  const old = send('/alerts', {}, 'business')
+  bindAccount('reader')
+  await expect(old).rejects.toMatchObject({ name: 'AbortError' })
+  expect(dispatchEvent).not.toHaveBeenCalled()
+  await expect(send('/alerts', {}, 'business')).resolves.toMatchObject({ data: ['新会话'] })
+})
+
 it('没有有效账号时允许登录，账号清单不完整和切换身份不符时拒绝进入', async () => {
   const signal = new AbortController().signal
   const user = { id: 'reader', username: 'reader', role: 'auditor' }

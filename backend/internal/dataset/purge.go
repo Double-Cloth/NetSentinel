@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 var (
@@ -110,23 +112,26 @@ func (s *Service) Purge(ctx context.Context, revision, actorID, requestID string
 		return result, err
 	}
 	auditID := rand.Text()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+	if err = repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
  VALUES (?,?,'dataset.purge','dataset','all',?,?,'success',?)`, auditID, actorID, requestID, string(change), time.Now().UTC().UnixMicro()); err != nil {
 		return result, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO log_purge_commands(audit_id) VALUES (?)`, auditID); err != nil {
+	if err = repository.ExecRows(ctx, tx, 1, `INSERT INTO log_purge_commands(audit_id) VALUES (?)`, auditID); err != nil {
 		return result, err
 	}
 	// 迁移损坏或清除触发器未完整执行时，绝不移除仍有引用的原文。
 	var remaining bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM log_purge_commands)
 		OR EXISTS(SELECT 1 FROM datasets) OR EXISTS(SELECT 1 FROM source_files)
+		OR EXISTS(SELECT 1 FROM events) OR EXISTS(SELECT 1 FROM raw_lines)
+		OR EXISTS(SELECT 1 FROM dataset_labels) OR EXISTS(SELECT 1 FROM dataset_deletions)
 		OR EXISTS(SELECT 1 FROM analysis_tasks) OR EXISTS(SELECT 1 FROM analysis_intents)
 		OR EXISTS(SELECT 1 FROM task_findings) OR EXISTS(SELECT 1 FROM task_alerts)
 		OR EXISTS(SELECT 1 FROM idempotency_records) OR EXISTS(SELECT 1 FROM sandbox_tasks)
 		OR EXISTS(SELECT 1 FROM alerts) OR EXISTS(SELECT 1 FROM alert_actions) OR EXISTS(SELECT 1 FROM alert_evidence)
 		OR EXISTS(SELECT 1 FROM notification_deliveries WHERE alert_id IS NOT NULL)
-		OR EXISTS(SELECT 1 FROM collection_attempts)`).Scan(&remaining); err != nil {
+		OR EXISTS(SELECT 1 FROM collection_batches) OR EXISTS(SELECT 1 FROM collection_attempts)
+		OR EXISTS(SELECT 1 FROM collection_requests WHERE operation LIKE 'retry/%' OR operation LIKE 'test/%')`).Scan(&remaining); err != nil {
 		return result, err
 	}
 	if remaining {

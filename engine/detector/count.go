@@ -10,6 +10,7 @@ import (
 )
 
 type countGroup struct {
+	expiry groupExpiry
 	values []any
 	items  []finding.Evidence
 	armed  bool
@@ -18,6 +19,7 @@ type countGroup struct {
 type Count struct {
 	config rule.Config
 	groups map[string]*countGroup
+	queue  expiryQueue
 	refs   int
 	bytes  int
 }
@@ -45,19 +47,23 @@ func (c *Count) expire(group *countGroup, cutoff int64) {
 // Prune 在配额检查前回收其他已过期分组。
 func (c *Count) Prune(now int64) {
 	cutoff := now - c.config.WindowSeconds*1000000
-	for key, group := range c.groups {
+	c.queue.prune(cutoff, func(key string) (int64, bool) {
+		group := c.groups[key]
 		c.expire(group, cutoff)
 		if len(group.items) == 0 {
 			delete(c.groups, key)
 			c.bytes -= len(key)
+			return 0, false
 		}
-	}
+		return group.items[0].TimeUS, true
+	})
 }
 
 func (c *Count) Push(ctx context.Context, e event.Event, key string, values []any) (*finding.Finding, error) {
 	group := c.groups[key]
 	if group == nil {
-		group = &countGroup{values: values, armed: true}
+		group = &countGroup{values: groupValues(c.config, e, values), armed: true}
+		c.queue.add(&group.expiry, key, e.TimeUS)
 		c.groups[key] = group
 		c.bytes += len(key)
 	}

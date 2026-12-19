@@ -89,6 +89,7 @@ export function SandboxDetail({ id, session, onNavigate }: { id: string; session
 
 function SandboxResult({ task, onNavigate }: { task: SandboxTask } & Pick<Navigation, 'onNavigate'>) {
   const [page, setPage] = useState(0)
+  if (!task.snapshot) return <p className="error-message" role="alert">{diagnostic(task.error_code)}</p>
   const matched = task.stats.rules?.[task.snapshot.rule?.spec.rule_id ?? '']?.matched_events ?? 0
   const total = task.stats.input_events ?? 0
   return <div>

@@ -59,7 +59,11 @@ func validCSRF(r *http.Request, token string) bool {
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, input any) error {
-	raw, err := readJSONBody(w, r, 8192)
+	return readJSONLimit(w, r, input, 8192)
+}
+
+func readJSONLimit(w http.ResponseWriter, r *http.Request, input any, limit int64) error {
+	raw, err := readJSONBody(w, r, limit)
 	if err != nil {
 		return err
 	}

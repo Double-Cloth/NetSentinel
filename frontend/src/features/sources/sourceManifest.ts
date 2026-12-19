@@ -1,4 +1,5 @@
 import type { Connection } from './ConnectionFields'
+import { hasDuplicateFields } from '../../shared/api/jsonFields'
 
 export const maxManifestBytes = 64 * 1024
 export type ManifestEntry = Connection & { ref: string; label: string }
@@ -66,10 +67,7 @@ export function readManifest(raw: string): { entries: ManifestEntry[]; error: st
     const message = entryError(item)
     if (message && !error) error = prefix + message
   }
-  // 已确认条目为扁平对象。JSON.parse 会覆盖重名字段，须在格式化和保存前拒绝。
-  const tokens = raw.match(/"(?:[^"\\]|\\.)*"(?:\s*:)?/g)
-  const keys = tokens?.filter(token => token.endsWith(':'))
-  if (keys?.length !== data.reduce((count, item) => count + Object.keys(item).length, 0)) return fail('同一条目中不能重复填写字段。')
+  if (hasDuplicateFields(raw, data)) return fail('同一条目中不能重复填写字段。')
   // 空字段仍能切回表单补齐。只有完整清单才允许下载或按 JSON 保存。
   return { entries: data, error }
 }

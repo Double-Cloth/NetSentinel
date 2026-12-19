@@ -87,6 +87,8 @@ func handleDatasets(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 				result.Data = map[string]bool{"deleted": true}
 			}
 		}
+	} else if upload && r.URL.RawQuery != "" {
+		err = dataset.ErrFilter
 	} else if upload {
 		var input dataset.Input
 		var raw []byte

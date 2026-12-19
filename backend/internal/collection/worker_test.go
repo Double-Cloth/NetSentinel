@@ -93,6 +93,19 @@ func TestPurgeKeepsSFTPCursorAndRemoteFile(t *testing.T) {
 	if err != nil || scope.Attempts != 1 || scope.Lines != 1 {
 		t.Fatal(scope, err)
 	}
+	// 重试的幂等记录没有到尝试表的外键，必须避免清除后继续返回不存在的尝试。
+	if _, err := s.db.Exec("CREATE TRIGGER skip_retry BEFORE DELETE ON collection_requests BEGIN SELECT RAISE(IGNORE); END"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.datasets.Purge(ctx, scope.Revision, "admin", "incomplete"); err == nil {
+		t.Fatal("重试记录残留仍提交了清除")
+	}
+	if _, err := s.datasets.RawLine(ctx, *first.BatchID, 1); err != nil {
+		t.Fatal("清除失败应保留原文", err)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER skip_retry"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.datasets.Purge(ctx, scope.Revision, "admin", "purge"); err != nil {
 		t.Fatal(err)
 	}
@@ -110,6 +123,73 @@ func TestPurgeKeepsSFTPCursorAndRemoteFile(t *testing.T) {
 	next := run()
 	if line, err := s.datasets.RawLine(ctx, *next.BatchID, 2); err != nil || line.Text != "new\n" {
 		t.Fatal(line, err)
+	}
+}
+
+func TestCollectionRequiresCompleteLastBlock(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	logfile := filepath.Join(dir, "ssh.log")
+	s, _, config := setupSFTPCollection(t, dir, logfile, filepath.Join(dir, "generation"))
+	now := time.Date(2026, 11, 26, 3, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	input := Input{Name: "lab", Format: "ssh_rfc3339", Interval: 30, Enabled: true}
+	src, err := s.Create(ctx, config.Ref, input, "admin", "create", "create-block")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 第 65 条事件和最后一条忽略行都位于第二个写入块。
+	line := []byte("2026-11-26T10:00:00Z lab sshd[1]: Failed password for root from 192.0.2.10 port 22 ssh2\n")
+	raw := append(bytes.Repeat(line, 65), '\n')
+	writeTestFile(t, logfile, raw)
+	run := func() Attempt {
+		t.Helper()
+		j, err := s.claim(ctx)
+		if err != nil || j.Source.ID != src.ID {
+			t.Fatal(j.Attempt, err)
+		}
+		s.execute(ctx, j, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		attempt, err := s.Attempt(ctx, src.ID, j.Attempt.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return attempt
+	}
+	for _, condition := range []string{"raw_lines WHEN NEW.line_no=66", "events WHEN NEW.event_index=65", "audit_logs WHEN NEW.result='success'"} {
+		if _, err := s.db.Exec("CREATE TRIGGER skip_last BEFORE INSERT ON " + condition + " BEGIN SELECT RAISE(IGNORE); END"); err != nil {
+			t.Fatal(err)
+		}
+		failed := run()
+		if failed.Error == nil || failed.Error.Code != "SOURCE_COMMIT_FAILED" || failed.BatchID != nil || failed.Consumed != 0 {
+			t.Fatal("末块少写仍发布了采集结果", condition, failed)
+		}
+		current, err := s.Get(ctx, src.ID)
+		if err != nil || current.NextOffset != 0 || current.NextLine != 1 || current.Generation != "" || current.LastSuccess != nil {
+			t.Fatal("少写推进了断点", current, err)
+		}
+		for _, table := range []string{"datasets", "source_files", "raw_lines", "events", "collection_batches", "analysis_tasks", "analysis_intents"} {
+			var n int
+			if err := s.db.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != 0 {
+				t.Fatal(table, n, err)
+			}
+		}
+		if files, err := os.ReadDir(filepath.Join(dir, "raw")); err != nil || len(files) != 0 {
+			t.Fatal("失败后残留原文", files, err)
+		}
+		if _, err := s.db.Exec("DROP TRIGGER skip_last"); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(30 * time.Second)
+	}
+	done := run()
+	if done.Status != "succeeded" || done.BatchID == nil || done.Valid != 65 || done.Ignored != 1 || done.Consumed != int64(len(raw)) {
+		t.Fatal("重试未完整消费", done)
+	}
+	if last, err := s.datasets.RawLine(ctx, *done.BatchID, 66); err != nil || last.Text != "\n" {
+		t.Fatal("末行丢失", last, err)
+	}
+	now = now.Add(30 * time.Second)
+	if empty := run(); empty.Status != "succeeded" || empty.BatchID != nil || empty.Consumed != 0 {
+		t.Fatal("重复消费", empty)
 	}
 }
 

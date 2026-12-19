@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"time"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 const leaseDuration = 30 * time.Second
@@ -20,15 +22,23 @@ type deliveryJob struct {
 
 // Run 每秒至多处理一条投递，网络请求不占用数据库事务。
 func (s *Service) Run(ctx context.Context, logger *slog.Logger) {
-	if s.aead == nil {
-		return
-	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	keyFailure := false
 	for ctx.Err() == nil {
-		if err := s.process(ctx); err != nil && ctx.Err() == nil {
+		if s.aead == nil {
+			// 无密钥的单机进程不会新增租约，回收重启前的在途记录后退出。
+			var sending bool
+			if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM notification_deliveries WHERE status='sending')").Scan(&sending); err == nil && !sending {
+				return
+			}
+		}
+		err := s.process(ctx)
+		unavailable := errors.Is(err, ErrUnavailable)
+		if err != nil && ctx.Err() == nil && !(keyFailure && unavailable) {
 			logger.Warn("通知处理未完成", "error", err)
 		}
+		keyFailure = unavailable
 		select {
 		case <-ctx.Done():
 			return
@@ -57,18 +67,11 @@ func (s *Service) process(ctx context.Context) error {
 }
 
 func (s *Service) claim(ctx context.Context) (deliveryJob, error) {
-	if s.aead == nil {
-		return deliveryJob{}, nil
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return deliveryJob{}, err
 	}
 	defer tx.Rollback()
-	cfg, _, err := currentConfig(ctx, tx)
-	if err != nil {
-		return deliveryJob{}, err
-	}
 	now := s.now()
 	var expired deliveryJob
 	err = tx.QueryRowContext(ctx, `SELECT id,attempts,cycle_attempts FROM notification_deliveries
@@ -82,8 +85,12 @@ func (s *Service) claim(ctx context.Context) (deliveryJob, error) {
 		return deliveryJob{}, tx.Commit()
 	case !errors.Is(err, sql.ErrNoRows):
 		return deliveryJob{}, err
-	case !cfg.Enabled:
+	case s.aead == nil:
 		return deliveryJob{}, nil
+	}
+	cfg, current, err := currentConfig(ctx, tx)
+	if err != nil || !cfg.Enabled {
+		return deliveryJob{}, err
 	}
 
 	var job deliveryJob
@@ -102,7 +109,19 @@ func (s *Service) claim(ctx context.Context) (deliveryJob, error) {
 	}
 	job.credentials, err = s.open(revision, sealed)
 	if err != nil {
-		return deliveryJob{}, err
+		// 部署密钥整体不可用时保留队列。仅历史修订损坏时隔离该条，
+		// 不替换投递目标，也不虚增网络尝试次数。
+		if revision == cfg.Revision {
+			return deliveryJob{}, err
+		}
+		if _, currentErr := s.open(cfg.Revision, current); currentErr != nil {
+			return deliveryJob{}, currentErr
+		}
+		if err := repository.ExecRows(ctx, tx, 1, `UPDATE notification_deliveries SET status='dead',error_code='CONFIG_UNAVAILABLE',
+			next_at=NULL,updated_at=?,row_version=row_version+1 WHERE id=? AND status IN ('pending','retry_wait')`, now.UnixMicro(), job.id); err != nil {
+			return deliveryJob{}, err
+		}
+		return deliveryJob{}, tx.Commit()
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE notification_deliveries SET status='sending',attempts=attempts+1,
 		cycle_attempts=cycle_attempts+1,next_at=NULL,lease_until=?,updated_at=?,row_version=row_version+1
@@ -116,7 +135,7 @@ func (s *Service) claim(ctx context.Context) (deliveryJob, error) {
 	}
 	job.attempt++
 	job.cycleAttempt++
-	if _, err := tx.ExecContext(ctx, `INSERT INTO notification_attempts(delivery_id,attempt_no,started_at) VALUES(?,?,?)`,
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO notification_attempts(delivery_id,attempt_no,started_at) VALUES(?,?,?)`,
 		job.id, job.attempt, now.UnixMicro()); err != nil {
 		return deliveryJob{}, err
 	}
