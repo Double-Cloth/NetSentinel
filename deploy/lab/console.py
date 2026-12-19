@@ -2,10 +2,10 @@
 
 import base64
 import json
-import os
 import re
 import secrets
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,17 +15,12 @@ SCENES = ("test", "R-001", "R-003", "R-004", "R-005", "normal")
 
 
 def console_password(path):
-    # 仅首次启动创建。文件损坏时拒绝启动，避免静默更换密码或接受空值。
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        password = path.read_text(encoding="ascii").rstrip("\n")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{22}", password):
-            raise ValueError("模拟台密码文件损坏，请按演练手册重置密码")
-        return password
-    with os.fdopen(fd, "w", encoding="ascii") as file:
-        password = secrets.token_urlsafe(16)
-        file.write(password + "\n")
+    # 每个进程只认本次生成的密码。先写入权限为 0600 的临时文件，再原子替换。
+    password = secrets.token_urlsafe(16)
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        with tempfile.NamedTemporaryFile(dir=folder, mode="w", encoding="ascii", delete=False) as file:
+            file.write(password + "\n")
+        Path(file.name).replace(path)
     return password
 
 

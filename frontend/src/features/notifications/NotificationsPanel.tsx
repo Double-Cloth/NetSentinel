@@ -1,3 +1,4 @@
+import { DetailDialog } from '../../shared/ui/DetailDialog'
 import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable } from '../../shared/ui/ResourceTable'
 import { column } from '../../shared/ui/column'
@@ -72,11 +73,9 @@ function Retry({ item, csrf, onQueued }: { item: Delivery; csrf: string; onQueue
 }
 
 function History({ item }: { item: Delivery }) {
-  const [open, setOpen] = useState(false)
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>查看尝试历史（{item.attempts}）</summary>
-    {open && <Attempts key={item.row_version} item={item} />}
-  </details>
+  return <DetailDialog title={`查看尝试历史（${item.attempts}）`}>
+    <Attempts key={item.row_version} item={item} />
+  </DetailDialog>
 }
 
 export function NotificationsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {

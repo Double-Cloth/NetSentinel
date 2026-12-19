@@ -23,6 +23,10 @@ function reveal(visible) {
 
 function showLogin(message) {
   authorization = null
+  byId('record').close()
+  byId('lines').textContent = ''
+  byId('records').replaceChildren()
+  delete byId('records').dataset.latest
   byId('console').hidden = true
   byId('login').hidden = false
   byId('login-error').textContent = message
@@ -65,7 +69,8 @@ byId('signin').onsubmit = async event => {
 
 function select(key) {
   selected = key
-  byId('preview').textContent = scenes[key][0] + ' · 每轮 ' + scenes[key][1].split(' · ')[0]
+  byId('preview').textContent = scenes[key][0]
+  byId('quantity').textContent = '每轮 ' + scenes[key][1].split(' · ')[0]
   byId('feedback').textContent = ''
 }
 
@@ -73,6 +78,7 @@ for (const [key, [title, hint]] of Object.entries(scenes)) {
   const label = document.createElement('label')
   label.innerHTML = '<input type="radio" name="scene"><span><strong></strong><small></small></span>'
   const radio = label.querySelector('input')
+  radio.value = key
   radio.checked = key === selected
   radio.onchange = () => select(key)
   label.querySelector('strong').textContent = title
@@ -100,13 +106,13 @@ function countdown() {
 function renderPlan(data, status) {
   clearTimeout(tick)
   const active = Boolean(data?.scene)
-  byId('next').hidden = !active
   byId('status').classList.toggle('active', active)
   if (byId('status').textContent !== status) byId('status').textContent = status
   if (!active) {
     deadline = null
-    byId('countdown').textContent = ''
-    byId('plan').textContent = data ? '可单次生成一轮日志。首次采集也会读取已保存的历史日志。' : ''
+    byId('countdown').textContent = '--:--'
+    byId('countdown').classList.remove('waiting')
+    byId('plan').textContent = data ? '首次采集会读取历史日志。' : ''
     return
   }
   // 服务端按整秒取近似值，保留秒内相位，避免每次轮询都推迟下一跳。
@@ -116,28 +122,46 @@ function renderPlan(data, status) {
   byId('plan').textContent = scenes[data.scene][0] + ' · 每 ' + data.interval + ' 秒'
 }
 
-function render(data) {
-  renderPlan(data, data.scene ? '运行中' : '自动写入已停止')
-  const list = byId('records')
-  if (list.dataset.latest !== data.records[0]?.timestamp || !list.children.length) {
-    const opened = new Set([...list.querySelectorAll('details[open]')].map(el => el.dataset.time))
-    const focused = list.contains(document.activeElement) && document.activeElement.closest('details')?.dataset.time
-    list.replaceChildren()
-    list.dataset.latest = data.records[0]?.timestamp || ''
-    if (!data.records.length) list.textContent = '暂无写入记录'
-    for (const {timestamp, scene, lines} of data.records) {
-      const row = document.createElement('details')
-      row.dataset.time = timestamp
-      row.open = opened.has(timestamp)
-      const summary = document.createElement('summary')
-      summary.textContent = timestamp.replace('T', ' ') + ' · ' + scenes[scene][0] + ' · ' + lines.length + ' 行'
-      const pre = document.createElement('pre')
-      pre.textContent = lines.join('\n')
-      row.append(summary, pre)
-      list.append(row)
-      if (focused === timestamp) summary.focus({ preventScroll: true })
-    }
+function recordRow({ timestamp, scene, lines }) {
+  const row = document.createElement('button')
+  row.type = 'button'
+  row.dataset.time = timestamp
+  row.setAttribute('aria-haspopup', 'dialog')
+  row.innerHTML = '<time></time><strong></strong><span></span><b>查看日志</b>'
+  const time = row.querySelector('time')
+  time.dateTime = timestamp
+  time.textContent = timestamp.replace('T', ' ').replace('Z', '')
+  row.querySelector('strong').textContent = scenes[scene][0]
+  row.querySelector('span').textContent = lines.length + ' 行'
+  row.onclick = () => {
+    byId('record-title').textContent = scenes[scene][0] + ' · ' + lines.length + ' 行'
+    byId('record-time').textContent = time.textContent + ' UTC'
+    byId('lines').textContent = lines.join('\n')
+    byId('record').showModal()
+    byId('lines').scrollTop = 0
   }
+  return row
+}
+
+byId('close-record').onclick = () => byId('record').close()
+
+function render(data) {
+  renderPlan(data, data.scene ? '持续生成中' : '自动写入已停止')
+  const list = byId('records')
+  const latest = data.records[0]?.timestamp ?? ''
+  if (list.dataset.latest === latest) return
+  list.dataset.latest = latest
+  if (!latest) {
+    list.textContent = '暂无写入记录。选择场景后，点击「单次生成」即可查看日志。'
+    return
+  }
+  // 轮询只插入新增记录，保留旧按钮焦点和已打开的日志。
+  const existing = new Set(Array.from(list.children, row => row.dataset.time))
+  if (!existing.size) list.replaceChildren()
+  for (const record of data.records.slice().reverse()) {
+    if (!existing.has(record.timestamp)) list.prepend(recordRow(record))
+  }
+  while (list.children.length > data.records.length) list.lastElementChild.remove()
 }
 
 async function sync(action) {
@@ -193,11 +217,10 @@ async function sync(action) {
     renderPlan(null, denied ? '无访问权限' : '连接中断')
     byId('feedback').textContent = ''
     if (denied || signingIn) {
-      byId('records').replaceChildren()
       byId('error').textContent = ''
       lastRead = null
       if (denied === 403) return showLogin('访问受限，请使用启动窗口中的本机地址。')
-      if (denied === 401) return showLogin(signingIn ? '密码错误，请核对模拟台密码后重试。' : '密码已失效，请重新登录。')
+      if (denied === 401) return showLogin(signingIn ? '密码错误，请核对模拟台密码后重试。' : '密码已失效，请使用本次启动的新密码登录。')
       return showLogin('无法连接模拟台，请检查 stream 服务后重试。')
     }
     byId('error').textContent = (message || (action ? '操作结果未知。' : '')) + '无法确认当前状态，请重试连接并核对记录。' + (lastRead ? '上次读取 UTC ' + lastRead : '')
