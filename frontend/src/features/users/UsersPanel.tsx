@@ -155,17 +155,27 @@ function UserAdministration({ session, search, go }: UsersProps) {
 function RegistrationSettingsPanel({ session }: { session: Session }) {
   const confirm = useConfirm()
   const query = useAPI<RegistrationSettings>('/registration-settings')
+  const [editing, setEditing] = useState<RegistrationSettings>()
+  const [reset, setReset] = useState(0)
+  const changed = !!editing && editing.row_version !== query.data?.row_version
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  function resetSettings() {
+    setEditing(undefined)
+    setError('')
+    setReset(value => value + 1)
+    query.reload()
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending || !query.data) return
+    if (pending || changed || query.error || !query.data) return
     const requireApproval = (event.currentTarget.elements.namedItem('require_approval') as HTMLInputElement).checked
     if (!requireApproval && query.data.require_approval && !await confirm('关闭审核后，新注册用户可直接登录。确定继续？', '关闭审核')) return
     setPending(true); setError(''); setNotice('')
     try {
       await requestAPI<RegistrationSettings>('/registration-settings', jsonRequest('PATCH', { require_approval: requireApproval, row_version: query.data.row_version }), session.csrf_token)
+      setEditing(undefined)
       setNotice(`注册审核已${requireApproval ? '开启' : '关闭'}。`)
       query.reload()
     } catch (failure) { setError(errorMessage(failure)) }
@@ -174,11 +184,14 @@ function RegistrationSettingsPanel({ session }: { session: Session }) {
   return <section className="panel" aria-labelledby="registration-settings-heading">
     <h2 id="registration-settings-heading">注册审核</h2>
     <QueryState {...query} retry={query.reload} />
-    {query.data && <form key={query.data.row_version} onSubmit={submit} onChange={() => setNotice('')}>
-      <Checkbox id="registration-require-approval" name="require_approval" defaultChecked={query.data.require_approval} disabled={pending}>新注册账号需要管理员审核后才能登录</Checkbox>
+    {query.data && <form key={reset + ':' + (editing?.row_version ?? query.data.row_version)} onSubmit={submit}
+      onChange={() => { setNotice(''); setEditing(editing ?? query.data) }}>
+      {changed && <Alert type="warning" showIcon title="审核设置已变化，请核对最新设置。"
+        action={<Button onClick={resetSettings}>重新读取审核设置</Button>} />}
+      <Checkbox id="registration-require-approval" name="require_approval" defaultChecked={(editing ?? query.data).require_approval} disabled={pending}>新注册账号需要管理员审核后才能登录</Checkbox>
       <p className="muted">关闭后，访客选择的审计者或安全分析员账号将在注册时立即启用。已有待审核账号仍需逐一审核。</p>
-      <Button htmlType="submit" loading={pending}>{pending ? '正在保存…' : '保存审核设置'}</Button>
-      {error && <p className="error-message" role="alert">{error} <Button disabled={pending} onClick={() => { setError(''); query.reload() }}>重新读取审核设置</Button></p>}
+      <Button htmlType="submit" loading={pending} disabled={changed || !!query.error}>{pending ? '正在保存…' : '保存审核设置'}</Button>
+      {error && <p className="error-message" role="alert">{error} <Button disabled={pending} onClick={resetSettings}>重新读取审核设置</Button></p>}
       {notice && <Alert showIcon type="info" title={notice} />}
     </form>}
   </section>

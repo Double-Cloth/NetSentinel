@@ -1,6 +1,8 @@
 import { Alert, Avatar, Button, Form, Input, Modal, Radio } from 'antd'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ThemeToggle } from '../../app/DesignProvider'
 import { Brand, Icon } from '../../shared/ui/Icon'
+import { dataChanged } from '../../shared/api/business'
 import { accountHeader, ApiError, bindAccount, savedAccount, sessionExpired, sessionCheck } from '../../shared/api/client'
 import { browserAccounts, requestSession, roleNames, selectAccount, validPassword, type Session } from '../../shared/api/session'
 import { requestRegistration, type RegistrationRole, type RegistrationStatus } from '../../shared/api/registration'
@@ -144,13 +146,18 @@ export function AuthGate() {
 
   useEffect(() => {
     if (dialog !== 'choose') return
+    const refresh = () => setListRevision(value => value + 1)
+    window.addEventListener(dataChanged, refresh)
     const controller = new AbortController()
     browserAccounts(controller.signal).then(users => {
       if (!controller.signal.aborted) setAccounts(users)
     }, (failure: ApiError) => {
       if (!controller.signal.aborted) setError(failure.message)
     })
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      window.removeEventListener(dataChanged, refresh)
+    }
   }, [dialog, listRevision])
 
   useEffect(() => {
@@ -281,6 +288,7 @@ export function AuthGate() {
 
   return (
     <main className="sign-in">
+      <ThemeToggle />
       <div className="sign-in-art">
         <Brand />
         <p>日志分析与告警平台</p>

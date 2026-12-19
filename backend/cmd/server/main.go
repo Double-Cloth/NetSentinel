@@ -125,13 +125,16 @@ func serve(ctx, startup context.Context, cfg config.Config, store *repository.St
 	if err != nil {
 		return err
 	}
+	changes := repository.NewChanges()
 	handler := api.New(api.Dependencies{
+		Changes:       changes,
 		DatabaseReady: store.Ready, DirectoryReady: func() error { return repository.WritableDirectory(cfg.DataDir) },
 		Logger: logger, Auth: identity, PublicOrigin: cfg.PublicOrigin, Datasets: datasets, Analysis: analyses, Collection: collector,
 		Notifications: notifications,
 	})
 	workerCtx, cancelWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	workers.Go(func() { store.WatchChanges(workerCtx, changes) })
 	workers.Go(func() { analyses.Run(workerCtx, logger) })
 	workers.Go(func() { collector.Run(workerCtx, logger) })
 	workers.Go(func() { notifications.Run(workerCtx, logger) })

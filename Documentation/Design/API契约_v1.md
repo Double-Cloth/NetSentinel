@@ -30,6 +30,7 @@
 | --- | --- | --- |
 | `GET /api/v1/health/live` | 公开 | 返回 `status=ok` |
 | `HEAD /api/v1/health/live` | 公开 | 检查存活状态码 |
+| `GET /api/v1/changes` | 全部，需 `metrics.read` | 返回随机变更标识 `{revision}`。可选唯一参数 `since`（非空，最多 64 字节）。缺省或不同立即返回，相同则等待变化或最多 8 秒。标识仅提示客户端重新按权限读取，不代表对象版本，也不承诺逐次通知。 |
 | `GET /api/v1/health/ready` | 公开 | 返回 `status,checks,engine_semantics_version`。检查项为 `api,database,directory`，未就绪时 503 仍返回 `data`，失败项值为 `unavailable` |
 | `HEAD /api/v1/health/ready` | 公开 | 同一就绪检查，200 或 503 |
 | `POST /api/v1/auth/login` | 公开 | `username,password`，上限 4 KiB。设置会话 Cookie，返回会话 |

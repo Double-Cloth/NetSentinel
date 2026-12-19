@@ -1,20 +1,30 @@
 import { settingsPath } from '../features/notifications/delivery'
 
-export const modules = [
-  { path: '/', label: '工作台', icon: 'home' },
-  { path: '/alerts', label: '告警', icon: 'bell' },
-  { path: '/rules', label: '规则库', icon: 'layers' },
-  { path: '/sources', label: '源主机', icon: 'server', groupStart: true },
-  { path: '/datasets', label: '数据集', icon: 'database' },
-  { path: '/tasks', label: '分析任务', icon: 'task' },
-  { path: '/settings', label: '系统设置', icon: 'settings', groupStart: true },
+export const navigationGroups = [
+  { label: '监控与处置', items: [
+    { path: '/', label: '工作台', icon: 'home' },
+    { path: '/alerts', label: '告警', icon: 'bell' },
+  ] },
+  { label: '检测分析', items: [
+    { path: '/tasks', label: '分析任务', icon: 'task' },
+    { path: '/rules', label: '规则库', icon: 'layers' },
+  ] },
+  { label: '日志接入', items: [
+    { path: '/sources', label: '源主机', icon: 'server' },
+    { path: '/datasets', label: '数据集', icon: 'database' },
+  ] },
+  { label: '系统管理', items: [
+    { path: '/audit', label: '审计记录', icon: 'audit' },
+    { path: '/settings', label: '系统设置', icon: 'settings' },
+  ] },
 ] as const
+
+export const modules = navigationGroups.map(group => group.items).flat()
 
 export const settingsLinks = [
   { path: '/settings', label: '账号与权限', icon: 'users' },
-  { path: settingsPath, label: '飞书通知与投递记录', icon: 'bell' },
-  { path: '/audit', label: '审计记录', icon: 'audit' },
-  { path: '/settings/logs', label: '日志数据管理', icon: 'database' },
+  { path: settingsPath, label: '飞书通知与投递记录', icon: 'send' },
+  { path: '/settings/logs', label: '日志数据管理', icon: 'archive' },
 ] as const
 
 const details = [

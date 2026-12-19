@@ -7,13 +7,15 @@ import { deliveryCommand, type Config, type Delivery } from './delivery'
 
 interface Props {
   config: Config
+  changed: boolean
+  onEdit: (config: Config) => void
   csrf: string
   reload: () => void
   onSaved: (value: Config) => void
   onQueued: (result: Delivery) => void
 }
 
-export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) {
+export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, onQueued }: Props) {
   const confirm = useConfirm()
   const [test] = useState(deliveryCommand)
   const [pending, setPending] = useState<'save' | 'test'>()
@@ -26,7 +28,7 @@ export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) 
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending || conflict || !dirty) return
+    if (pending || changed || conflict || !dirty) return
     const fields = new FormData(event.currentTarget)
     const effects = [
       clear && '删除签名密钥后需要重新填写才能恢复。',
@@ -60,7 +62,7 @@ export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) 
   return <section className="panel notification-panel" aria-labelledby="config-heading">
     <h2 id="config-heading">飞书机器人 · {config.enabled ? '已启用' : '已停用'} · v{config.revision}</h2>
     {!config.key_available ? <p>未配置服务端通知密钥，投递已暂停。请配置 NETSENTINEL_NOTIFICATION_KEY 并重启服务后刷新。</p> : <>
-      <form data-unsaved={dirty} aria-labelledby="config-heading" className="business-form" autoComplete="off" method="post" onSubmit={submit} onChange={() => setDirty(true)}>
+      <form data-unsaved={dirty} aria-labelledby="config-heading" className="business-form" autoComplete="off" method="post" onSubmit={submit} onChange={() => { onEdit(config); setDirty(true) }}>
         <div className="field">
           <label htmlFor="notify-webhook">Webhook 地址（{config.configured ? '已配置，留空保留' : '启用时必填'}）</label>
           <Input.Password key={credentialKey} id="notify-webhook" name="webhook" autoComplete="new-password" disabled={!!pending} required={enabled && !config.configured} />
@@ -74,11 +76,12 @@ export function ConfigPanel({ config, csrf, reload, onSaved, onQueued }: Props) 
         <Checkbox checked={enabled} disabled={!!pending} onChange={event => setEnabled(event.target.checked)}>启用高危和严重告警的自动通知</Checkbox>
         <div className="form-actions">
           {config.enabled && <Button disabled={!!pending || conflict || dirty} onClick={sendTest}>{pending === 'test' ? '正在提交…' : '发送测试消息'}</Button>}
-          <Button htmlType="submit" type="primary" disabled={!!pending || conflict || !dirty}>{pending === 'save' ? '正在保存…' : '保存通知配置'}</Button>
+          <Button htmlType="submit" type="primary" disabled={!!pending || changed || conflict || !dirty}>{pending === 'save' ? '正在保存…' : '保存通知配置'}</Button>
         </div>
         {config.enabled && <small>测试会向已保存的机器人发送消息。修改后请先保存。停用后暂停投递，正在发送的消息仍可能送达。</small>}
       </form>
     </>}
+    {changed && <Alert showIcon type="warning" title="通知配置已更新。已保留当前输入，重新读取后可编辑最新配置。" />}
     {error && <Alert showIcon type="error" title={error} />}
     {(conflict || error || dirty || !config.key_available) && <Button type="text" danger={dirty} disabled={!!pending} onClick={async () => { if (!dirty || await confirm('放弃未保存的通知配置并重新读取？', '放弃修改')) reload() }}>{dirty ? '放弃输入并重新读取配置' : '重新读取配置'}</Button>}
   </section>

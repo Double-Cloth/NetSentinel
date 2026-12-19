@@ -80,6 +80,8 @@ function History({ item }: { item: Delivery }) {
 
 export function NotificationsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const manager = session.permissions.includes('notifications.manage')
+  const [editing, setEditing] = useState<Config>()
+  const [reset, setReset] = useState(0)
   const config = useAPI<Config>('/notifications/config', { enabled: manager })
   const [notice, setNotice] = useState('')
   const params = new URLSearchParams(search)
@@ -97,8 +99,10 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
   return <>
     <p className="page-description">飞书通知失败不影响站内告警和处置。</p>
     {manager ? <QueryState {...config} retry={config.reload} /> : <p>当前为只读访问。请联系管理员核对配置或重投。</p>}
-    {manager && config.data && <ConfigPanel key={config.data.revision} config={config.data} csrf={session.csrf_token} reload={config.reload}
-      onSaved={saved => { setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
+    {manager && config.data && <ConfigPanel key={reset + ':' + (editing?.revision ?? config.data.revision)} config={editing ?? config.data}
+      changed={!!editing && editing.revision !== config.data.revision} onEdit={setEditing}
+      csrf={session.csrf_token} reload={() => { setEditing(undefined); setReset(value => value + 1); config.reload() }}
+      onSaved={saved => { setEditing(undefined); setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
     {notice && <Alert showIcon type="info" title={notice} />}
     <section className="panel notification-panel" aria-labelledby="deliveries-heading">
       <div className="section-heading">

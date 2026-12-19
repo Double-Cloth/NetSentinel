@@ -120,7 +120,8 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
   const deleted = query.data?.health === 'deleted'
   const managed = session.permissions.includes('sources.manage') && !deleted
   const attempts = useAPI<Page<Attempt>>(apiPath + '/attempts?' + params, { pollWhen: !deleted && offset === 0 ? refreshSources : pendingAttempts })
-  const [editing, setEditing] = useState(false)
+  const [editingVersion, setEditingVersion] = useState<number>()
+  const editing = editingVersion !== undefined
   const [reset, setReset] = useState(0)
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
@@ -182,8 +183,9 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
       </section>}
       {managed && query.data && <section className="panel" aria-labelledby="edit-source-heading">
         <div className="section-heading"><h2 id="edit-source-heading">编辑采集设置</h2></div>
-        <SourceForm key={id + ':' + reset} session={session} stale={!!query.error} source={query.data}
-          onEditing={setEditing} onReset={() => { setEditing(false); setReset(reset + 1) }} onSaved={updated => {
+        <SourceForm key={id + ':' + reset + ':' + (editingVersion ?? query.data.row_version)} session={session} stale={!!query.error} source={query.data}
+          onEditing={dirty => setEditingVersion(previous => dirty ? previous ?? query.data?.row_version : undefined)}
+          onReset={() => { setEditingVersion(undefined); setReset(reset + 1) }} onSaved={updated => {
             if (updated.id !== id) go(sourcePath + '/' + updated.id)
             else { query.reload(); attempts.reload() }
           }} />
@@ -276,7 +278,8 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const summary = useRef<HTMLParagraphElement>(null)
   const request = useRef<{ signature: string; key: string }>(null)
   const title = source ? 'edit-source-heading' : 'create-source-heading'
-  const disabled = pending || stale || conflict || incomplete || (sendConnection && !available) ||
+  const changed = dirty && source && version !== source.row_version
+  const disabled = pending || stale || changed || conflict || incomplete || (sendConnection && !available) ||
     (json && (!selected || !!manifest.error))
 
   async function switchMethod(next: typeof mode) {
@@ -426,7 +429,8 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
         }} />}
     </div>
     <p id={title + '-error'} ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
-    {conflict && source && <Button disabled={pending} onClick={async () => {
+    {changed && <Alert type="warning" showIcon title="采集设置已更新，请核对最新版本。当前输入已保留。" />}
+    {(conflict || changed) && source && <Button disabled={pending} onClick={async () => {
       setPending(true)
       try {
         const current = await requestAPI<Source>('/log-sources/' + source.id)

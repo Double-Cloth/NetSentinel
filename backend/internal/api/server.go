@@ -16,10 +16,12 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/notify"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
 
 type Dependencies struct {
+	Changes        *repository.Changes
 	DatabaseReady  func(context.Context) error
 	DirectoryReady func() error
 	Logger         *slog.Logger
@@ -79,6 +81,8 @@ func New(deps Dependencies) http.Handler {
 			status = handleRegistration(w, r, deps, &result)
 		case "/api/v1/registration-settings":
 			status = handleRegistrationSettings(w, r, deps, &result)
+		case "/api/v1/changes":
+			status = handleChanges(w, r, deps, &result)
 		case "/api/v1/audit-logs":
 			status = handleAudit(w, r, deps, &result)
 		case "/api/v1/metrics/summary":
@@ -132,6 +136,38 @@ func New(deps Dependencies) http.Handler {
 		}
 		deps.Logger.Info("HTTP 请求完成", "request_id", requestID, "method", r.Method, "status", status, "duration_ms", time.Since(start).Milliseconds())
 	})
+}
+
+// 每个前台工作台只保持一个等待请求，等待期间不占用 SQLite 连接。
+func handleChanges(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
+	if _, status := businessSession(r, deps, result, "metrics.read", false); status != 0 {
+		return status
+	}
+	if r.Method != http.MethodGet {
+		return methodNotAllowed(w, result, "GET")
+	}
+	q, err := uniqueQuery(r.URL.RawQuery)
+	if err != nil || len(q) > 0 && (len(q) != 1 || q.Get("since") == "" || len(q.Get("since")) > 64) {
+		return businessError(result, 422, "INPUT_INVALID", "变更标识无效")
+	}
+	if deps.Changes == nil {
+		return businessError(result, 503, "CHANGES_UNAVAILABLE", "暂时无法同步变更")
+	}
+	revision, changed := deps.Changes.Snapshot()
+	if q.Get("since") == revision {
+		select {
+		case <-r.Context().Done():
+			return http.StatusNoContent
+		case <-changed:
+			revision, _ = deps.Changes.Snapshot()
+		case <-time.After(8 * time.Second):
+		}
+		if _, status := businessSession(r, deps, result, "metrics.read", false); status != 0 {
+			return status
+		}
+	}
+	result.Data = map[string]string{"revision": revision}
+	return http.StatusOK
 }
 
 func resourcePath(path, root string) bool {

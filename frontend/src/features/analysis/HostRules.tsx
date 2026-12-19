@@ -19,7 +19,7 @@ export function HostRules({ session, onEditing }: { session: Session; onEditing:
   const [host, setHost] = useState<Host>()
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
-  const [draft, setSelection] = useState<{ catalog: string; ids: string[] }>()
+  const [draft, setSelection] = useState<{ version: number; catalog: string; ids: string[] }>()
   function setDraft(next: typeof draft) {
     setSelection(next)
     onEditing(!!next)
@@ -34,7 +34,7 @@ export function HostRules({ session, onEditing }: { session: Session; onEditing:
   const selection = useAPI<Selection>(path, { enabled: !!host })
   const current = selection.data
   const ids = draft?.ids ?? current?.rules.filter(rule => rule.enabled).map(rule => rule.rule_id) ?? []
-  const changed = !!draft && !!current && draft.catalog !== current.catalog
+  const changed = !!draft && !!current && (draft.catalog !== current.catalog || draft.version !== current.row_version)
 
   const canSave = editable && current && current.rules.length > 0 && !changed && (!!draft || current.row_version === 0)
 
@@ -91,14 +91,14 @@ export function HostRules({ session, onEditing }: { session: Session; onEditing:
             disabled={!editable || pending || changed || (!ids.includes(rule.rule_id) && ids.length >= 100)}
             onChange={event => {
               const next = event.target.checked ? [...ids, rule.rule_id] : ids.filter(id => id !== rule.rule_id)
-              setDraft({ catalog: current.catalog, ids: next })
+              setDraft({ version: current.row_version, catalog: current.catalog, ids: next })
             }}>
             {rule.name} <small>{rule.rule_id} · v{rule.version}</small>
           </Checkbox>)}
         </div>
         {changed && <Alert showIcon type="warning" title="设置已更新，请核对你的勾选。"
           description={'最新启用的规则为 ' + (current.rules.filter(rule => rule.enabled).map(rule => rule.name).join('、') || '无')}
-          action={<Button onClick={() => setDraft({ catalog: current.catalog, ids: ids.filter(id => current.rules.some(rule => rule.rule_id === id)) })}>保留勾选并核对</Button>} />}
+          action={<Button onClick={() => setDraft({ version: current.row_version, catalog: current.catalog, ids: ids.filter(id => current.rules.some(rule => rule.rule_id === id)) })}>保留勾选并核对</Button>} />}
         {error && <Alert type="error" showIcon title={error} />}
         <div className="form-actions">
           <span role="status">已选 {ids.length} / {current.rules.length} 条{!ids.length && '，不自动分析'}</span>

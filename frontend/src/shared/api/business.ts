@@ -1,5 +1,5 @@
 import { diagnostic } from './diagnostics'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { ApiError, send, type JSONDecoder } from './client'
 export { sessionCheck, sessionExpired } from './client'
 
@@ -76,7 +76,70 @@ export function notifyLogPurge() {
   channel.close()
 }
 
-export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, decode, view, retainOnRefresh = !!pollWhen, refreshAfterPurge }: QueryOptions<T> = {}) {
+export const dataChanged = 'netsentinel:data-changed'
+
+// 一个工作台共用一个长轮询。只通知查询重新读取，不跨账号传递业务数据。
+export function watchChanges(reportFailure: (failed: boolean) => void) {
+  let timer: number | undefined
+  let controller: AbortController | undefined
+  let revision = ''
+  function refresh() {
+    window.dispatchEvent(new Event(dataChanged))
+  }
+  async function wait(signal: AbortSignal) {
+    let delay = 0
+    try {
+      const path = '/changes' + (revision ? '?since=' + encodeURIComponent(revision) : '')
+      const next = await requestAPI<{ revision: string }>(path, { signal })
+      if (signal.aborted) return
+      if (!next.revision) throw new Error('缺少变更标识')
+      reportFailure(false)
+      // 首次握手也复查，避免漏掉页面首次读取到订阅建立之间的提交。
+      if (next.revision !== revision) refresh()
+      revision = next.revision
+    } catch (failure) {
+      if (signal.aborted || (failure instanceof ApiError && failure.status === 401)) return
+      reportFailure(true)
+      revision = ''
+      refresh()
+      delay = Math.max(3000, failure instanceof ApiError && failure.retryAt ? failure.retryAt - Date.now() : 0)
+    }
+    if (!signal.aborted) timer = window.setTimeout(() => void wait(signal), delay)
+  }
+  function stop() {
+    controller?.abort()
+    window.clearTimeout(timer)
+  }
+  function resume() {
+    stop()
+    if (document.hidden) return
+    revision = ''
+    controller = new AbortController()
+    void wait(controller.signal)
+  }
+  function offline() {
+    stop()
+    reportFailure(true)
+  }
+  document.addEventListener('visibilitychange', resume)
+  window.addEventListener('online', resume)
+  window.addEventListener('offline', offline)
+  resume()
+  return () => {
+    stop()
+    document.removeEventListener('visibilitychange', resume)
+    window.removeEventListener('online', resume)
+    window.removeEventListener('offline', offline)
+  }
+}
+
+export function useLiveUpdates() {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => watchChanges(setFailed), [])
+  return failed
+}
+
+export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, decode, view, retainOnRefresh = true, refreshAfterPurge }: QueryOptions<T> = {}) {
   // 表示形式参与请求身份，不写入用户筛选条件或返回地址。
   const path = view ? resource + (resource.includes('?') ? '&' : '?') + 'view=' + view : resource
   const [revision, setRevision] = useState(0)
@@ -89,15 +152,9 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
       setState(previous => ({ path: previous.path, revision: previous.revision }))
       setRevision(value => value + 1)
     }
-    function resume() {
-      if (!document.hidden) setRevision(value => value + 1)
-    }
-    document.addEventListener('visibilitychange', resume)
-    return () => {
-      channel?.close()
-      document.removeEventListener('visibilitychange', resume)
-    }
+    return () => channel?.close()
   }, [enabled, refreshAfterPurge])
+  const needsPoll = useEffectEvent((data: T) => pollWhen?.(data))
   useEffect(() => {
     if (!enabled) {
       setState({ path, revision })
@@ -105,37 +162,55 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
     }
     setState(previous => previous.path === path ? previous : { path, revision })
     const controller = new AbortController()
-    const request = load ? load(controller.signal) : requestAPI<T>(path, { signal: controller.signal }, undefined, decode)
-    request.then(
-      data => { if (!controller.signal.aborted) setState({ path, revision, data, receivedAt: Date.now(), signal: controller.signal }) },
-      error => {
-        if (controller.signal.aborted) return
+    const signal = controller.signal
+    let busy = false
+    let queued = false
+    let timer: number | undefined
+    let retryAt = 0
+
+    // 后台更新保留节点、焦点和输入。慢请求期间的变更只补读一次，避免持续写入时饿死查询。
+    async function refresh() {
+      if (signal.aborted || document.hidden) return
+      if (busy) { queued = true; return }
+      window.clearTimeout(timer)
+      if (retryAt > Date.now()) {
+        timer = window.setTimeout(refresh, Math.min(2147483647, retryAt - Date.now()))
+        return
+      }
+      busy = true
+      let poll = false
+      try {
+        const data = await (load ? load(signal) : requestAPI<T>(path, { signal }, undefined, decode))
+        if (signal.aborted) return
+        setState({ path, revision, data, receivedAt: Date.now(), signal })
+        poll = !!needsPoll(data)
+      } catch (error) {
+        if (signal.aborted) return
+        retryAt = error instanceof ApiError ? error.retryAt ?? 0 : 0
         const failed = { path, revision, error: errorMessage(error),
           reference: error instanceof ApiError ? [error.code, error.requestId].filter(Boolean).join(' · ') : undefined,
-          retryAt: error instanceof ApiError ? error.retryAt : undefined, signal: controller.signal }
-        // 仅临时断网或服务故障保留同一查询的快照，权限变化或资源消失立即清空。
-        setState(previous => transientFailure(error) && retainOnRefresh && path === previous.path
+          retryAt, signal }
+        poll = transientFailure(error)
+        // 权限变化或资源消失立即清空。
+        setState(previous => poll && retainOnRefresh && path === previous.path
           ? { ...failed, data: previous.data, receivedAt: previous.receivedAt } : failed)
-      },
-    )
-    return () => controller.abort()
+      } finally {
+        busy = false
+        if (!signal.aborted && !document.hidden && (queued || poll)) {
+          timer = window.setTimeout(refresh, queued ? 0 : 2000)
+        }
+        queued = false
+      }
+    }
+    void refresh()
+    window.addEventListener(dataChanged, refresh)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      window.removeEventListener(dataChanged, refresh)
+    }
   }, [path, revision, enabled, decode, retainOnRefresh, load])
   const current = state.path === path && state.revision === revision && !state.signal?.aborted
-  const shouldPoll = enabled && current && !state.error && state.data !== undefined && !!pollWhen?.(state.data)
-  useEffect(() => {
-    if (!shouldPoll || state.signal?.aborted) return
-    let timer: number | undefined
-    function schedule() {
-      window.clearTimeout(timer)
-      if (!document.hidden) timer = window.setTimeout(() => setRevision(value => value + 1), 2000)
-    }
-    schedule()
-    document.addEventListener('visibilitychange', schedule)
-    return () => {
-      window.clearTimeout(timer)
-      document.removeEventListener('visibilitychange', schedule)
-    }
-  }, [shouldPoll, state.signal, decode])
   const refreshing = retainOnRefresh && revision !== state.revision
   const data = enabled && state.path === path && (current || refreshing) ? state.data : undefined
   const failed = enabled && current && state.error

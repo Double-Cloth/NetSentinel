@@ -1,9 +1,10 @@
 import { lazy, Suspense, useState } from 'react'
 import { Alert, Avatar, Button, Drawer, Dropdown, Result, Skeleton } from 'antd'
-import { useMedia } from './DesignProvider'
+import { ThemeToggle, useMedia } from './DesignProvider'
+import { useLiveUpdates } from '../shared/api/business'
 import { useNavigation } from './useNavigation'
 import { Brand, Icon } from '../shared/ui/Icon'
-import { modules, settingsLinks, type matchRoute } from './modules'
+import { modules, navigationGroups, settingsLinks, type matchRoute } from './modules'
 import type { Navigation } from '../shared/ui/navigation'
 import type { Session } from '../shared/api/session'
 import { Shortcuts } from './Shortcuts'
@@ -60,6 +61,7 @@ interface AppProps {
 export function App({ session, logoutPending, logoutError, onLogout, onSwitch }: AppProps) {
   const { route, back, onNavigate: navigate, go, menuOpen, setMenuOpen, leave } = useNavigation()
   const { page, path, search, title, kind, id, version } = route
+  const syncFailed = useLiveUpdates()
   const mobile = useMedia('(max-width: 960px)')
   const [collapsed, setCollapsed] = useState(false)
   const can = (permission: string) => session.permissions.includes(permission)
@@ -105,6 +107,7 @@ export function App({ session, logoutPending, logoutError, onLogout, onSwitch }:
           icon={<Icon name="menu" />} onClick={() => setMenuOpen(true)} />}
         <a className="home-link" href="/" onClick={event => navigate(event, '/')}><Brand /></a>
         <Shortcuts session={session} onNavigate={navigate} />
+        <ThemeToggle />
         <Dropdown trigger={['click']} placement="bottomRight" classNames={{ root: 'account-popup' }} menu={{ items: [
           { key: 'role', type: 'group', label: <div className="account-role">
             <strong>{session.user.username} · {roleNames[session.user.role]}</strong>
@@ -135,6 +138,7 @@ export function App({ session, logoutPending, logoutError, onLogout, onSwitch }:
           </aside>}
       <main id="main" tabIndex={-1}>
         <div key={path} className="content">
+          {syncFailed && <Alert type="warning" showIcon title="实时同步中断，数据可能已过期。连接恢复后将自动更新。" />}
           {logoutError && <Alert type="error" showIcon title={logoutError} />}
           {back && <a className="back-link" href={back.href} onClick={event => navigate(event, back.href)}>
             <Icon name="arrow" size={16} />返回{back.label}
@@ -163,18 +167,22 @@ function Sidebar({ route, onNavigate, canPurge, canAudit }: Pick<Navigation, 'on
   }
 
   return <nav className="side-menu" aria-label="主要导航">
-    {modules.map(item => item.path === '/settings'
-      ? <div key={item.path} className="nav-group-start">
+    {navigationGroups.map(group => <div key={group.label} role="group" aria-label={group.label} className="nav-group">
+      <div className="nav-caption" aria-hidden="true">{group.label}</div>
+      {group.items.map(item => {
+        if (item.path === '/audit' && !canAudit) return null
+        if (item.path !== '/settings') return link(item, route.page === item)
+        return <div key={item.path}>
           <button className="nav-link" type="button" title={item.label} aria-label={item.label}
             aria-expanded={expanded} aria-controls="settings-links" data-active={settings}
             onClick={() => setExpanded(value => !value)}>
             <Icon name={item.icon} size={16} /><span>{item.label}</span><Icon name="down" />
           </button>
           <div id="settings-links" hidden={!expanded}>
-            {settingsLinks.filter(tab => (tab.path !== '/settings/logs' || canPurge) && (tab.path !== '/audit' || canAudit))
-              .map(tab => link(tab, route.tab === tab))}
+            {settingsLinks.filter(tab => tab.path !== '/settings/logs' || canPurge).map(tab => link(tab, route.tab === tab))}
           </div>
         </div>
-      : <div key={item.path} className={'groupStart' in item ? 'nav-group-start' : undefined}>{link(item, route.page === item)}</div>)}
+      })}
+    </div>)}
   </nav>
 }

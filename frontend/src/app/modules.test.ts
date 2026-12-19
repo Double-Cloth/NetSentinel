@@ -1,17 +1,16 @@
 import { expect, it } from 'vitest'
-import { detailReturn, matchRoute, modules, settingsLinks } from './modules'
+import { detailReturn, matchRoute, navigationGroups, settingsLinks } from './modules'
 
 it('导航优先展示工作台和告警，再分组展示采集分析与系统管理', () => {
-  expect(modules.map(item => item.path)).toEqual([
-    '/', '/alerts', '/rules', '/sources', '/datasets', '/tasks', '/settings',
+  expect(navigationGroups.map(group => group.items.map(item => item.path))).toEqual([
+    ['/', '/alerts'], ['/tasks', '/rules'], ['/sources', '/datasets'], ['/audit', '/settings'],
   ])
-  expect(modules.filter(item => 'groupStart' in item).map(item => item.path)).toEqual(['/sources', '/settings'])
   expect(matchRoute('/alerts/A1').page?.path).toBe('/alerts')
 })
 
-it('审计深链接归入系统设置，保留原筛选条件', () => {
+it('审计深链接独立高亮，保留原筛选条件', () => {
   expect(matchRoute('/audit?action=auth.login&offset=25')).toMatchObject({
-    page: { path: '/settings' }, tab: { path: '/audit' }, kind: '/audit', valid: true, search: 'action=auth.login&offset=25',
+    page: { path: '/audit' }, tab: undefined, kind: '/audit', valid: true, search: 'action=auth.login&offset=25',
   })
   expect(matchRoute('/audit?offset=1&offset=2').valid).toBe(false)
 })
@@ -53,7 +52,7 @@ it('无效视图不能改变当前数据范围', () => {
 })
 
 it('日志源主机独立于系统设置，旧链接仍保留分页及执行记录', () => {
-  expect(settingsLinks.map(item => item.path)).toEqual(['/settings', '/settings/notifications', '/audit', '/settings/logs'])
+  expect(settingsLinks.map(item => item.path)).toEqual(['/settings', '/settings/notifications', '/settings/logs'])
   expect(matchRoute('/settings/logs')).toMatchObject({ page: { path: '/settings' }, title: '日志数据管理', valid: true })
   expect(matchRoute('/settings/logs?source=ssh').valid).toBe(false)
   for (const path of ['/sources', '/settings/sources']) {

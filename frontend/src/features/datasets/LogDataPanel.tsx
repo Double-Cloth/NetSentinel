@@ -22,7 +22,8 @@ function describe(scope: Scope) {
 export function LogDataPanel({ session }: { session: Session }) {
   const query = useAPI<Scope>(path)
   const scope = query.data
-  const [open, setOpen] = useState(false)
+  const [reviewed, setReviewed] = useState<Scope>()
+  const changed = !!reviewed && (reviewed.revision !== scope?.revision || !!query.error)
   const [confirmation, setConfirmation] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -30,15 +31,15 @@ export function LogDataPanel({ session }: { session: Session }) {
   const cancel = useRef<HTMLButtonElement>(null)
 
   function close() {
-    setOpen(false)
+    setReviewed(undefined)
     setConfirmation('')
   }
 
   async function purge() {
-    if (!scope || pending || confirmation !== phrase) return
+    if (!reviewed || changed || pending || confirmation !== phrase) return
     setPending(true)
     try {
-      setResult(await requestAPI<Result>(path, jsonRequest('POST', { revision: scope.revision, confirmation }), session.csrf_token))
+      setResult(await requestAPI<Result>(path, jsonRequest('POST', { revision: reviewed.revision, confirmation }), session.csrf_token))
       notifyLogPurge()
     } catch (failure) {
       setError(errorMessage(failure))
@@ -74,21 +75,22 @@ export function LogDataPanel({ session }: { session: Session }) {
         <p><strong>不会修改源服务器上的日志。</strong>平台保留账号、规则、审计记录、通知配置和日志源主机。已启用的采集会从原断点继续。</p>
         <div className="management-actions">
           <span>此操作无法撤销。需要留存数据时，请先备份。</span>
-          <Button danger onClick={() => {
+          <Button danger disabled={!!query.error} onClick={() => {
             setError('')
             setResult(undefined)
-            setOpen(true)
+            setReviewed(scope)
           }}>清除全部日志</Button>
         </div>
       </>)}
-    <Modal title="确认清除平台内的全部日志？" open={open} onCancel={close}
+    <Modal title="确认清除平台内的全部日志？" open={!!reviewed} onCancel={close}
       mask={{ closable: false }} closable={false} keyboard={!pending}
       afterOpenChange={visible => { if (visible) cancel.current?.focus() }}
       footer={<>
         <Button ref={cancel} disabled={pending} onClick={close}>取消</Button>
-        <Button type="primary" danger loading={pending} disabled={confirmation !== phrase || pending} onClick={purge}>永久清除</Button>
+        <Button type="primary" danger loading={pending} disabled={changed || confirmation !== phrase || pending} onClick={purge}>永久清除</Button>
       </>}>
-      {scope && <p>将永久删除 {describe(scope)}。源服务器日志和采集断点将保留。</p>}
+      {changed && <Alert type="warning" showIcon title="清除范围已变化或无法确认，请取消后重新核对。" />}
+      {reviewed && <p>将永久删除 {describe(reviewed)}。源服务器日志和采集断点将保留。</p>}
       <div className="field">
         <label htmlFor="purge-confirmation">请输入“{phrase}”确认</label>
         <Input id="purge-confirmation" autoComplete="off" disabled={pending} value={confirmation} onChange={event => setConfirmation(event.target.value)} />
