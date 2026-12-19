@@ -99,9 +99,26 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .source-connection, .rule-detection { border-top: 1px solid var(--border); padding-top: var(--inset); }
 .source-form .field-heading button { height: auto; min-height: 26px; padding: 0 4px; }
 .source-form .form-actions small { margin-right: auto; }
+.source-json { gap: 10px; border: 0; padding: 0; }
+.source-json .field-heading { flex-wrap: wrap; gap: 4px 12px; }
+.source-json .actions { gap: 6px; }
+.source-json details { overflow-wrap: anywhere; color: var(--muted); font-size: 13px; }
+.source-json summary { cursor: pointer; color: var(--accent); }
+.source-json .error-message:empty { display: none; }
+.source-form .setup-modes { display: flex; flex-wrap: wrap; }
+@container (max-width: 560px) {
+  .source-form .setup-modes { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .source-form .setup-modes .ant-radio-button-wrapper {
+    border: 1px solid var(--control); border-radius: var(--control-radius); text-align: center;
+    padding-inline: 3px; height: 44px; line-height: 42px; font-size: 13px;
+  }
+  .source-form .setup-modes .ant-radio-button-wrapper-checked { border-color: var(--primary); }
+  .source-form .setup-modes .ant-radio-button-wrapper::before { display: none; }
+}
 @container (min-width: 810px) {
   .source-fields:has(.source-connection), .rule-fields { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .source-connection, .rule-detection { border: 0; border-left: 1px solid var(--border); padding: 0 0 0 var(--inset); }
+  .source-json { grid-column: 2; grid-row: 1; }
   .source-plan:only-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .source-plan:only-child .field.full { grid-column: span 2; }
 }
@@ -194,13 +211,13 @@ details[open] > summary::before { transform: translateY(-65%) rotate(135deg); }
 .host-toggle[aria-expanded] > .chevron { transform: rotate(-90deg); }
 .host-toggle[aria-expanded="true"] > .chevron { transform: none; }
 summary:hover { text-decoration: underline; text-underline-offset: 4px; }
-pre, code, #rule-json { font-family: var(--mono); font-size: 13px; }
-pre, #rule-json { background: var(--subtle); border-radius: var(--control-radius); white-space: pre-wrap; padding: 16px; line-height: 1.7; }
+pre, code, #rule-json, #source-json { font-family: var(--mono); font-size: 13px; }
+pre, #rule-json, #source-json { background: var(--subtle); border-radius: var(--control-radius); white-space: pre-wrap; padding: 16px; line-height: 1.7; }
 pre { margin-block: 12px; }
 
 #rule-kind { max-width: 340px; }
-#rule-json { color: var(--text); tab-size: 2; border-color: var(--control); }
-#rule-json:focus { border-color: var(--primary); }
+#rule-json, #source-json { color: var(--text); tab-size: 2; border-color: var(--control); }
+#rule-json:focus, #source-json:focus { border-color: var(--primary); }
 .sandbox-finding + .sandbox-finding, .action-history-section { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 12px; }
 .delivery-list, .action-history, .recent-list { list-style: none; padding: 0; }
 :is(.delivery-list, .action-history, .recent-list) > li { padding-block: 14px; }
