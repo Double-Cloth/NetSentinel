@@ -183,7 +183,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
       const open = date || !collapsed.has(name)
       const checked = rows.filter(row => ids.has(identify(row))).length
       return <div key={name} className={date ? 'table-group' : 'table-group host-group'}>
-        {date ? <h3 className="day-divider"><Icon name="calendar" size={16} />{name} UTC</h3> :
+        {date ? <h3 className="day-divider"><Icon name="calendar" size={16} />{name} 本地时间</h3> :
           <div className="host-heading">
             <Checkbox aria-label={'选择本页主机 ' + name + ' 的全部记录'} disabled={!!pending}
               checked={checked === rows.length} indeterminate={checked > 0 && checked < rows.length}

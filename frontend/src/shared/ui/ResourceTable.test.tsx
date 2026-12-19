@@ -47,7 +47,7 @@ it('日期分隔不引入主机折叠操作', () => {
   const html = renderToStaticMarkup(<ResourceTable label="任务" items={items} identify={item => item.id}
     groupBy={item => item.ready ? '2026-12-18' : '2026-12-17'} groupMode="date" columns={[]} />)
   expect(html.match(/day-divider/g)).toHaveLength(2)
-  expect(html).toContain('2026-12-18 UTC')
+  expect(html).toContain('2026-12-18 本地时间')
   expect(html).not.toContain('host-toggle')
 })
 
@@ -60,9 +60,9 @@ it('收起筛选时显示中文条件，已应用的编号在展开后可见', (
   expect(render(true)).toContain('class="advanced-filters" open=""')
 })
 
-it('筛选摘要准确展示不足一秒的 UTC 范围', () => {
+it('筛选摘要准确展示不足一秒的本地时间范围', () => {
   const html = renderToStaticMarkup(<FilterForm path="/alerts" label="告警" time
     params={new URLSearchParams('from_us=-1&to_us=1')} go={vi.fn()} />)
-  expect(html).toContain('1969-12-31 23:59:59.999999 UTC')
-  expect(html).toContain('1970-01-01 00:00:00.000001 UTC')
+  expect(html).toContain('1969-12-31 23:59:59.999999 本地时间')
+  expect(html).toContain('1970-01-01 00:00:00.000001 本地时间')
 })

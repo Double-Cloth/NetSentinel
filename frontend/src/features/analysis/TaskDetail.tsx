@@ -70,7 +70,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
             <span className="muted">{source && (source === 'nginx' ? 'Nginx' : source.toUpperCase()) + ' · '}{taskOrigin(task)}{task.display_name && ' · ' + task.display_name}</span>
           </div>
         </div>
-        <div><span><Icon name="calendar" size={16} />本批日志时段（UTC）</span>{eventRange(task)}</div>
+        <div><span><Icon name="calendar" size={16} />本批日志时段（本地时间）</span>{eventRange(task)}</div>
         <div><span><Icon name="clock" size={16} />任务创建时间</span>{formatTime(task.created_at_us)}</div>
       </div>
       <dl className="task-numbers">

@@ -24,7 +24,7 @@ it('折叠的快照不执行序列化', () => {
   expect(toJSON).not.toHaveBeenCalled()
 })
 
-it('筛选数量不含分页，回填 UTC 时间并约束结束时间', () => {
+it('筛选数量不含分页，回填本地时间并约束结束时间', () => {
   const params = new URLSearchParams('offset=25&view=events&back=x&line=3&limit=25&from_us=1000000&rule_id=R-001')
   const render = (inline: boolean) => renderToStaticMarkup(<FilterForm inline={inline} time path="/alerts" label="筛选告警" params={params} go={vi.fn()} />)
   const html = render(false)

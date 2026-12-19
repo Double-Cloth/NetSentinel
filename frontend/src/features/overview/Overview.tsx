@@ -39,18 +39,22 @@ function datesURL(start: number, end: number) {
   return '/?from_us=' + BigInt(start) * 1000n + '&to_us=' + (BigInt(end) * 1000n - 1n)
 }
 
-// 按 UTC 自然日计算，右端点取下一周期零点前的最后一微秒。
+// 按本地自然日计算，右端点取下一周期零点前的最后一微秒。
 export function periodURL(now: Date, period: typeof periods[number][1]) {
-  const year = now.getUTCFullYear()
-  const month = now.getUTCMonth()
-  if (period === 'year') return datesURL(Date.UTC(year, 0), Date.UTC(year + 1, 0))
-  if (period === 'month') return datesURL(Date.UTC(year, month), Date.UTC(year, month + 1))
-  const start = now.getUTCDate() - (period === 7 ? (now.getUTCDay() + 6) % 7 : 0)
-  return datesURL(Date.UTC(year, month, start), Date.UTC(year, month, start + period))
+  const year = now.getFullYear()
+  const month = now.getMonth()
+  if (period === 'year') return datesURL(new Date(year, 0).getTime(), new Date(year + 1, 0).getTime())
+  if (period === 'month') return datesURL(new Date(year, month).getTime(), new Date(year, month + 1).getTime())
+  const start = now.getDate() - (period === 7 ? (now.getDay() + 6) % 7 : 0)
+  return datesURL(new Date(year, month, start).getTime(), new Date(year, month, start + period).getTime())
 }
 
 export function calendarURL(from: string, to: string) {
-  return datesURL(Date.parse(from + 'T00:00:00Z'), Date.parse(to + 'T00:00:00Z') + 86_400_000)
+  // 夏令时切换日可能只有 23 小时或长达 25 小时。
+  const end = new Date(to + 'T00:00:00')
+  end.setDate(end.getDate() + 1)
+  end.setHours(0, 0, 0, 0)
+  return datesURL(Date.parse(from + 'T00:00:00'), end.getTime())
 }
 
 function StatisticsRange({ search, go }: Pick<Navigation, 'go'> & { search: string }) {
@@ -74,11 +78,11 @@ function StatisticsRange({ search, go }: Pick<Navigation, 'go'> & { search: stri
         placeholder={['开始日期', '结束日期']} format="YYYY-MM-DD"
         value={[start ? dayjs(start) : null, end ? dayjs(end) : null]}
         onChange={(_, [first, last]) => go(first && last ? calendarURL(first, last) : '/')}
-        renderExtraFooter={() => <span>按 UTC 自然日统计，含首尾两天</span>} />
-      <Button type="text" aria-label="精确时间筛选" title="精确时间筛选（UTC）" icon={<Icon name="clock" size={16} />}
+        renderExtraFooter={() => <span>按本地自然日统计，含首尾两天</span>} />
+      <Button type="text" aria-label="精确时间筛选" title="精确时间筛选（本地时间）" icon={<Icon name="clock" size={16} />}
         onClick={() => setPrecise(true)} />
     </div>
-    {search && !fullDays && <p className="range-note">统计范围 · {from || '不限起点'} 至 {to || '不限终点'} UTC</p>}
+    {search && !fullDays && <p className="range-note">统计范围 · {from || '不限起点'} 至 {to || '不限终点'} 本地时间</p>}
     <Modal centered open={precise} title="精确时间筛选" footer={null} width={640} getContainer=".ant-app" destroyOnHidden onCancel={() => setPrecise(false)}>
       <div className="filter-dialog">
         <FilterForm path="/" params={params} label="按创建时间筛选统计" button="应用范围" inline time

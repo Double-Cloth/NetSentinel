@@ -35,5 +35,5 @@ it('跨批次证据按各自数据集定位原文，小屏列名与触发阶段�
   expect(html).toContain('data-label="来源 / 原始位置"')
   expect(html).toContain('触发告警')
   expect(html).toContain('完成阶段（finish）')
-  expect(html).toContain('1970-01-01 00:00:01.000 UTC')
+  expect(html).toContain('1970-01-01 00:00:01.000 本地时间')
 })

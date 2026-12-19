@@ -99,7 +99,7 @@ export function FilterForm({ path, params, label, fields = [], time, inline, vie
   const summary = conditions.map(({ name, label, options }: Field) => {
     const value = params.get(name)
     if (!value) return null
-    const text = name.endsWith('_us') ? filterTime(value) + ' UTC'
+    const text = name.endsWith('_us') ? filterTime(value) + ' 本地时间'
       : options && Object.hasOwn(options, value) ? options[value] : value
     const caption = label + ' ' + text
     return <Button key={name} type="text" className="filter-chip" title={caption} aria-label={'移除筛选 ' + caption}
@@ -126,12 +126,12 @@ function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams
   }
   return <>
     <div className="field field-time">
-      <label htmlFor={prefix + '-from'}>起始时间（UTC）</label>
+      <label htmlFor={prefix + '-from'}>起始时间（本地时间）</label>
       <Input id={prefix + '-from'} name="from_us" type="datetime-local" step="1" defaultValue={from}
         onInput={event => checkOrder(event.currentTarget)} />
     </div>
     <div className="field field-time">
-      <label htmlFor={prefix + '-to'}>结束时间（UTC）</label>
+      <label htmlFor={prefix + '-to'}>结束时间（本地时间）</label>
       <Input id={prefix + '-to'} name="to_us" type="datetime-local" step="1" defaultValue={to} min={from}
         onInput={event => checkOrder(event.currentTarget)} />
     </div>

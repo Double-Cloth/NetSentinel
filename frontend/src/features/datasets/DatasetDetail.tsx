@@ -100,7 +100,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
         {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>没有符合条件的{view === 'events' ? '事件' : '原始行'}。</>} /> : <>{view === 'events' ?
           <ResourceTable key={queryParams.toString() + view} label="有序事件" responsive={false} identify={item => String(item.event_id)} items={query.data.items as LogEvent[]}
             columns={[
-              { title: '序号 / 时间（UTC）', key: '序号 / 时间（UTC）',
+              { title: '序号 / 时间（本地时间）', key: '序号 / 时间（本地时间）',
                 render: (_, event) => <>#{event.event_index}<br />{formatTime(event.event_time_us)}<DetailDialog title="UTC 微秒"><code>{JSON.stringify(event.event_time_us)}</code></DetailDialog></> },
               { title: '类型 / 来源 IP', key: '类型 / 来源 IP',
                 render: (_, event) => <>{displayValue('kind', event.kind)}<br />{event.src_ip}</> },
