@@ -1,5 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { App, ConfigProvider, theme, type ThemeConfig } from 'antd'
+import { createContext, useContext, useLayoutEffect, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { App, Button, ConfigProvider, theme, type ThemeConfig } from 'antd'
 import { Icon } from '../shared/ui/Icon'
 import zhCN from 'antd/locale/zh_CN'
 
@@ -17,8 +17,42 @@ export function useMedia(query: string) {
   return matches
 }
 
+const preferenceKey = 'netsentinel:theme'
+const ThemeContext = createContext({ dark: false, toggle: () => {} })
+
+function preference() {
+  try {
+    const value = localStorage.getItem(preferenceKey)
+    return value === 'dark' || value === 'light' ? value : null
+  } catch { return null }
+}
+
+export function ThemeToggle() {
+  const { dark, toggle } = useContext(ThemeContext)
+  const label = dark ? '切换到浅色模式' : '切换到深色模式'
+  return <Button className="theme-toggle" type="text" aria-label={label} title={label}
+    icon={<Icon name={dark ? 'sun' : 'moon'} />} onClick={toggle} />
+}
+
 export function DesignProvider({ children }: { children: ReactNode }) {
-  const dark = useMedia('(prefers-color-scheme: dark)')
+  const systemDark = useMedia('(prefers-color-scheme: dark)')
+  const [mode, setMode] = useState(preference)
+  const dark = mode ? mode === 'dark' : systemDark
+  function toggle() {
+    const next = dark ? 'light' : 'dark'
+    setMode(next)
+    try { localStorage.setItem(preferenceKey, next) } catch { /* 存储受限时仍可在当前页面切换。 */ }
+  }
+  useLayoutEffect(() => {
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  }, [dark])
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (!event.key || event.key === preferenceKey) setMode(preference())
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
   const mobile = useMedia('(max-width: 760px)')
   const reduced = useMedia('(prefers-reduced-motion: reduce)')
   const primary = dark ? '#69b1ff' : '#1677ff'
@@ -49,7 +83,7 @@ export function DesignProvider({ children }: { children: ReactNode }) {
     },
   }
   return <ConfigProvider locale={zhCN} select={{ suffix: <Icon name="down" /> }} button={{ autoInsertSpace: false }} theme={config} csp={nonce ? { nonce } : undefined}>
-    <Workspace>{children}</Workspace>
+    <ThemeContext value={{ dark, toggle }}><Workspace>{children}</Workspace></ThemeContext>
   </ConfigProvider>
 }
 

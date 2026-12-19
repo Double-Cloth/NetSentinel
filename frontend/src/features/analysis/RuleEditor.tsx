@@ -2,9 +2,9 @@ import { describeRule } from './explainFinding'
 import { Alert, Button, Input, Radio, Select } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { SandboxPanel } from './SandboxPanel'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError, decodeExactJSON } from '../../shared/api/client'
-import { errorMessage, jsonRequest, requestAPI, type Page } from '../../shared/api/business'
+import { errorMessage, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { QueryState } from '../../shared/ui/QueryState'
 import type { Navigation } from '../../shared/ui/navigation'
@@ -40,28 +40,21 @@ async function loadDraft(id: string, signal?: AbortSignal): Promise<EditableDraf
 }
 
 export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
-  const [loaded, setLoaded] = useState<EditableDraft>()
-  const [error, setError] = useState('')
-  const [retry, setRetry] = useState(0)
   const allowed = session.permissions.includes('rules.validate')
-  useEffect(() => {
-    if (!id || !allowed) return
-    const controller = new AbortController()
-    void (session.permissions.includes('rules.draft') ? loadDraft(id, controller.signal) :
-      requestAPI<Page<PublishedRule>>('/rules/' + id + '/versions?limit=1', { signal: controller.signal }, undefined, decodeExactJSON).then(page => {
-        const rule = page.items[0]
-        if (!rule) throw new ApiError('规则没有已发布版本。', 404)
-        return { rule_id: id, draft_revision: 0, row_version: rule.row_version, spec: rule.snapshot.spec } as EditableDraft
-      })).then(
-      draft => { if (!controller.signal.aborted) setLoaded(draft) },
-      failure => { if (!controller.signal.aborted) setError(errorMessage(failure)) },
-    )
-    return () => controller.abort()
-  }, [id, allowed, retry, session.permissions])
+  const canDraft = session.permissions.includes('rules.draft')
+  const load = useCallback(async (signal: AbortSignal): Promise<EditableDraft> => {
+    if (!id) throw new ApiError('缺少规则编号。', 422)
+    if (canDraft) return loadDraft(id, signal)
+    const page = await requestAPI<Page<PublishedRule>>('/rules/' + id + '/versions?limit=1', { signal }, undefined, decodeExactJSON)
+    const rule = page.items[0]
+    if (!rule) throw new ApiError('规则没有已发布版本。', 404)
+    return { rule_id: id, draft_revision: 0, row_version: rule.row_version, spec: rule.snapshot.spec }
+  }, [id, canDraft])
+  const query = useAPI('/rules/' + id, { enabled: !!id && allowed, load })
+  if (!allowed) return <p>当前角色仅可访问已发布版本。</p>
   return <>
-    {!allowed ? <p>当前角色仅可访问已发布版本。</p> :
-      !id || loaded ? <DraftForm session={session} initial={loaded} go={go} onNavigate={onNavigate} /> :
-        <QueryState loading={!error} error={error} retry={() => { setError(''); setRetry(value => value + 1) }} />}
+    {id && <QueryState {...query} retry={query.reload} />}
+    {(!id || query.data) && <DraftForm session={session} initial={query.data} go={go} onNavigate={onNavigate} onSaved={query.reload} />}
   </>
 }
 
@@ -89,6 +82,28 @@ export function DraftForm({ session, initial, go, onNavigate, onCancel, keepOpen
     if (error) errorRef.current?.scrollIntoView({ block: 'nearest' })
   }, [message, error])
   const dirty = raw !== baseline
+  // 未修改的表单跟进服务端修订，正在编辑时保留原文和原并发版本。
+  const revision = initial && initial.row_version + ':' + initial.draft_revision
+  const [seen, setSeen] = useState(revision)
+  if (initial && revision !== seen && !pending) {
+    setSeen(revision)
+    if (saved && (initial.row_version !== saved.row_version || initial.draft_revision !== saved.draft_revision)) {
+      if (dirty) {
+        setConflictID(initial.rule_id)
+        setError('服务器上的规则已变化。已保留输入，请读取最新修订并核对。')
+      } else {
+        const next = prettyJSON(initial.spec)
+        setSaved(initial)
+        setPublished(initial.published)
+        setRaw(next)
+        setJSON(!readFormSpec(next))
+        setConflictID('')
+        setError('')
+        setInvalid(false)
+        setMessage('')
+      }
+    }
+  }
   const canSave = session.permissions.includes('rules.draft')
   const canPublish = session.permissions.includes('rules.publish')
   const publishedRevision = published?.draft_revision === saved?.draft_revision && !!published
@@ -108,7 +123,7 @@ export function DraftForm({ session, initial, go, onNavigate, onCancel, keepOpen
         if (!await confirm('规则 ' + id + ' 的草稿修订 ' + saved.draft_revision + ' 发布后，使用该规则的新任务会自动切换到新版本。确定发布吗？', '发布修订', false)) return
         const result = await requestAPI<PublishedRule>('/rules/' + id + '/publish',
           jsonRequest('POST', { draft_revision: saved.draft_revision, row_version: saved.row_version }), session.csrf_token, decodeExactJSON)
-        setSaved({ ...saved, row_version: result.row_version }); setPublished(result)
+        setSaved({ ...saved, row_version: result.row_version }); setPublished(result); onSaved?.()
         setMessage(id + ' 的修订 ' + saved.draft_revision + ' 已发布为 v' + result.snapshot.version + '。')
         return
       }

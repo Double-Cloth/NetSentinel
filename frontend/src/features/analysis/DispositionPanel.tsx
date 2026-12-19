@@ -25,13 +25,16 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   const canAct = session.permissions.includes('alerts.act') && (admin || alert.assignee_id === session.user.id)
   const claimable = session.permissions.includes('alerts.claim') && alert.status === 'open' && !alert.assignee_id
   const active = alert.status === 'acknowledged'
-  const disabled = pending || loading || !!recovery
+  const [editingVersion, setEditingVersion] = useState<number>()
+  const changed = editingVersion !== undefined && editingVersion !== alert.row_version && (!!reason || !!target)
+  const disabled = pending || loading || !!recovery || changed
   const terminal = action === 'close' || action === 'false_positive'
   const canSubmit = !disabled && !!reason.trim() && (action === 'comment' || active)
     && (action !== 'assign' || (admin && !!target && target.id !== alert.assignee_id))
 
   function refresh() {
-    if (recovery) attempt.current = undefined
+    if (recovery || changed) attempt.current = undefined
+    setEditingVersion(alert.row_version)
     setRecovery(undefined); setError('')
     setMessage('已保留输入，请核对最新负责人和状态后再提交。')
     onRefresh()
@@ -52,7 +55,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': attempt.current.key }, body: attempt.current.body,
       }, session.csrf_token)
       attempt.current = undefined
-      if (kind !== 'claim') { setReason(''); setTarget(undefined); setAction('comment') }
+      if (kind !== 'claim') { setEditingVersion(undefined); setReason(''); setTarget(undefined); setAction('comment') }
       setMessage(`${actionNames[result.action]}已保存。`)
       onRefresh()
     } catch (failure) {
@@ -80,6 +83,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
     {claimable && <Button type="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</Button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}
     {session.permissions.includes('alerts.act') && !canAct && <p>{claimable ? '请先认领，再添加备注、关闭或标记误报。' : '仅管理员或当前负责人可处置此告警。'}</p>}
+    {changed && <Alert type="warning" showIcon title="处置记录已变化，输入已保留。请核对负责人和状态后点击刷新。" />}
     {canAct && <form data-unsaved={!!reason.trim() || !!target} className="business-form" onSubmit={submit}>
       {(active || action !== 'comment') && <div className="field"><label htmlFor="alert-action">处置操作</label><Select id="alert-action" value={action} disabled={pending} onChange={setAction}
           options={[
@@ -88,9 +92,9 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
           { value: 'false_positive', label: '标记误报', disabled: !active },
           ...(admin ? [{ value: 'assign', label: '转派负责人', disabled: !active }] : []),
         ]} /></div>}
-      {action === 'assign' && admin && <AssigneeSelector selected={target} current={alert.assignee_id} disabled={pending} onSelect={setTarget} />}
+      {action === 'assign' && admin && <AssigneeSelector selected={target} current={alert.assignee_id} disabled={pending} onSelect={user => { if (!reason && !target) setEditingVersion(alert.row_version); setTarget(user) }} />}
       <div className="field"><label htmlFor="alert-reason">{action === 'comment' ? '备注内容' : '处置理由'}（必填，最多 2000 字符）</label>
-        <Input.TextArea id="alert-reason" rows={4} required maxLength={2000} value={reason} disabled={pending} onChange={event => setReason(event.target.value)} />
+        <Input.TextArea id="alert-reason" rows={4} required maxLength={2000} value={reason} disabled={pending} onChange={event => { if (!reason && !target) setEditingVersion(alert.row_version); setReason(event.target.value) }} />
       </div>
       {!active && <p className="muted">{alert.status === 'open' ? '认领后可关闭、标记误报或转派。' : '该告警已进入终态，管理员或原负责人仍可追加备注。'}</p>}
       <div className="form-actions"><Button htmlType="submit" type={claimable ? 'default' : 'primary'} danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button></div>

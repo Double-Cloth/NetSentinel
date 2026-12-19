@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
@@ -35,7 +36,8 @@ func TestUserAdministrationAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	const origin = "https://netsentinel.example"
-	handler := New(Dependencies{Auth: identity, PublicOrigin: origin})
+	changes := repository.NewChanges()
+	handler := New(Dependencies{Auth: identity, PublicOrigin: origin, Changes: changes})
 	type client struct {
 		cookie  *http.Cookie
 		session auth.Session
@@ -83,6 +85,35 @@ func TestUserAdministrationAndAudit(t *testing.T) {
 		t.Helper()
 		return request(c, "GET", path, "", "", "", expected)
 	}
+	read(client{}, "/changes", 401)
+	for _, query := range []string{"since=a&since=b", "extra=a", "since="} {
+		read(admin, "/changes?"+query, 422)
+	}
+	cursor := func(w *httptest.ResponseRecorder) string {
+		var envelope struct{ Data struct{ Revision string } }
+		if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || envelope.Data.Revision == "" {
+			t.Fatal("缺少变更标识", err)
+		}
+		return envelope.Data.Revision
+	}
+	watchCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	_, initial := changes.Snapshot()
+	go store.WatchChanges(watchCtx, changes)
+	// 等待首次采样完成，随后独立写入以验证唤醒。
+	select {
+	case <-initial:
+	case <-time.After(3 * time.Second):
+		t.Fatal("首次采样超时")
+	}
+	first := cursor(read(admin, "/changes", 200))
+	if _, err := store.DB.Exec("UPDATE users SET username=username WHERE username='admin'"); err != nil {
+		t.Fatal(err)
+	}
+	if next := cursor(read(admin, "/changes?since="+first, 200)); next == first {
+		t.Fatal("写入未唤醒查询")
+	}
+	stop()
 	decodeUser := func(w *httptest.ResponseRecorder) auth.ManagedUser {
 		t.Helper()
 		var envelope struct {

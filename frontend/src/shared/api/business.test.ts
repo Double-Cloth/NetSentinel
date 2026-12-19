@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './client'
-import { timeFilterValue, transientFailure, errorMessage, requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
+import { watchChanges, timeFilterValue, transientFailure, errorMessage, requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -131,4 +132,36 @@ it('业务提示说明解决办法，将请求编号和错误码留给排查信�
   const message = errorMessage(new ApiError('文件或解析配置无效：/source_host', 422, 'request-id', [{ path: '/source_host', message: '' }], 'CONFIG_INVALID'))
   expect(message).toContain('来源主机名')
   expect(message).not.toMatch(/source_host|request-id|CONFIG_INVALID/)
+})
+
+it('共用变更通知只在握手、标识变化和恢复可见时复查，隐藏及卸载取消等待', async () => {
+  vi.useFakeTimers()
+  const doc = Object.assign(new EventTarget(), { hidden: false })
+  const win = Object.assign(new EventTarget(), { setTimeout, clearTimeout })
+  vi.stubGlobal('document', doc)
+  vi.stubGlobal('window', win)
+  const refresh = vi.fn()
+  win.addEventListener('netsentinel:data-changed', refresh)
+  const revisions = ['one', 'one', 'two']
+  const fetch = vi.fn(async (_url: string, options: RequestInit) => {
+    const revision = revisions.shift()
+    if (revision) return new Response(JSON.stringify({ data: { revision } }))
+    return new Promise<Response>((_, reject) => options.signal?.addEventListener('abort', () => reject(options.signal?.reason)))
+  })
+  vi.stubGlobal('fetch', fetch)
+  const stop = watchChanges(vi.fn())
+  await vi.advanceTimersByTimeAsync(20)
+  expect(refresh).toHaveBeenCalledTimes(2)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/changes', '/api/v1/changes?since=one',
+    '/api/v1/changes?since=one', '/api/v1/changes?since=two'])
+  doc.hidden = true
+  doc.dispatchEvent(new Event('visibilitychange'))
+  expect(fetch.mock.calls[3][1].signal?.aborted).toBe(true)
+  doc.hidden = false
+  doc.dispatchEvent(new Event('visibilitychange'))
+  expect(fetch.mock.calls[4][0]).toBe('/api/v1/changes')
+  stop()
+  expect(fetch.mock.calls[4][1].signal?.aborted).toBe(true)
+  win.dispatchEvent(new Event('online'))
+  expect(fetch).toHaveBeenCalledTimes(5)
 })

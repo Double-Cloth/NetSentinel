@@ -11,7 +11,7 @@ const checks = [
 ] as const
 
 export function HealthPanel() {
-  const { data: health, loading, error, reload } = useAPI<Health>('/health/ready', { load: fetchHealth })
+  const { data: health, loading, error, reload } = useAPI<Health>('/health/ready', { load: fetchHealth, pollWhen: () => true })
 
   return (
     <section className="health-panel" aria-labelledby="health-heading" aria-busy={loading}>
