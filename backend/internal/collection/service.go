@@ -27,9 +27,9 @@ var (
 	ErrPermission  = errors.New("仅启用的管理员可管理日志源")
 	ErrVersion     = errors.New("来源配置已更新，请刷新后重试")
 	ErrBusy        = errors.New("此来源已有采集或连接测试，请等待结束")
-	ErrPending     = errors.New("请先绑定部署授权条目")
+	ErrPending     = errors.New("请先配置连接或绑定授权条目")
 	ErrDisabled    = errors.New("请先启用日志源")
-	ErrBound       = errors.New("该授权条目已绑定来源")
+	ErrBound       = errors.New("此连接目标或授权条目已绑定其他主机")
 	ErrIdempotency = errors.New("此幂等键已用于另一请求")
 )
 
@@ -38,12 +38,14 @@ type InputError struct{ Path string }
 func (e *InputError) Error() string { return "日志源参数无效" }
 
 type Input struct {
-	Name     string `json:"name"`
-	Format   string `json:"format"`
-	Year     int    `json:"year,omitempty"`
-	Timezone string `json:"timezone,omitempty"`
-	Interval int    `json:"interval_seconds"`
-	Enabled  bool   `json:"enabled"`
+	Connection *Connection `json:"connection,omitempty"`
+	Replace    bool        `json:"replace_source,omitempty"`
+	Name       string      `json:"name"`
+	Format     string      `json:"format"`
+	Year       int         `json:"year,omitempty"`
+	Timezone   string      `json:"timezone,omitempty"`
+	Interval   int         `json:"interval_seconds"`
+	Enabled    bool        `json:"enabled"`
 }
 
 type Source struct {
@@ -59,6 +61,7 @@ type Source struct {
 	NextLine                   int64    `json:"next_line"`
 	Generation                 string   `json:"generation,omitempty"`
 	ref, binding, anchor, code string
+	connection                 sql.NullString
 	backlogged                 bool
 }
 
@@ -74,7 +77,7 @@ func failure(code string) *Failure {
 	case "":
 		return nil
 	case "SOURCE_CONFIG_INVALID":
-		phase, message = "authorize", "部署授权条目缺失或已变更，请联系部署者"
+		phase, message = "authorize", "连接授权缺失或已变更，请核对目标范围和密钥文件"
 	case "SOURCE_CONFIG_CHANGED":
 		phase, message = "authorize", "来源配置已更新，本次执行未提交"
 	case "SOURCE_UNREACHABLE":
@@ -139,17 +142,22 @@ type Service struct {
 	db       *sql.DB
 	datasets *dataset.Service
 	entries  map[string]entry
+	access   access
 	dial     func(context.Context, entry) (remoteReader, error)
 	now      func() time.Time
 	wake     chan struct{}
 }
 
-func NewService(db *sql.DB, datasets *dataset.Service, directory string) (*Service, error) {
+func NewService(db *sql.DB, datasets *dataset.Service, directory, allowed string) (*Service, error) {
 	entries, err := loadEntries(directory)
 	if err != nil {
 		return nil, err
 	}
-	return &Service{db: db, datasets: datasets, entries: entries, dial: dialRemote, now: time.Now, wake: make(chan struct{}, 2)}, nil
+	access, err := loadAccess(directory, allowed)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{db: db, access: access, datasets: datasets, entries: entries, dial: dialRemote, now: time.Now, wake: make(chan struct{}, 2)}, nil
 }
 
 type Option struct {
@@ -158,25 +166,27 @@ type Option struct {
 }
 
 func (s *Service) Options(ctx context.Context) ([]Option, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT source_ref FROM log_sources WHERE instr(source_ref, ':')=0")
+	rows, err := s.db.QueryContext(ctx, `SELECT source_ref,binding_hash FROM log_sources
+        WHERE source_ref NOT GLOB 'deleted:*' AND source_ref NOT GLOB 'pending:*'`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	bound := make(map[string]bool)
 	for rows.Next() {
-		var ref string
-		if err := rows.Scan(&ref); err != nil {
+		var ref, binding string
+		if err := rows.Scan(&ref, &binding); err != nil {
 			return nil, err
 		}
 		bound[ref] = true
+		bound[":"+binding] = true
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	options := make([]Option, 0, len(s.entries))
 	for _, entry := range s.entries {
-		if bound[entry.Ref] {
+		if bound[entry.Ref] || bound[":"+entry.binding] {
 			continue
 		}
 		options = append(options, Option{entry.Ref, entry.Label})
@@ -186,14 +196,14 @@ func (s *Service) Options(ctx context.Context) ([]Option, error) {
 }
 
 const sourceColumns = `id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,
-	last_success_at,next_at,last_error,backlogged,file_generation,next_offset,next_line,anchor_hash`
+	last_success_at,next_at,last_error,backlogged,file_generation,next_offset,next_line,anchor_hash,connection_json`
 
 type scanner interface{ Scan(...any) error }
 
 func scanSource(row scanner, now int64) (Source, error) {
 	var s Source
 	err := row.Scan(&s.ID, &s.ref, &s.binding, &s.Name, &s.Format, &s.Year, &s.Timezone, &s.Interval, &s.Enabled, &s.Version,
-		&s.LastSuccess, &s.NextAt, &s.code, &s.backlogged, &s.Generation, &s.NextOffset, &s.NextLine, &s.anchor)
+		&s.LastSuccess, &s.NextAt, &s.code, &s.backlogged, &s.Generation, &s.NextOffset, &s.NextLine, &s.anchor, &s.connection)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
@@ -294,43 +304,45 @@ func (s *Service) Create(ctx context.Context, ref string, input Input, actor, re
 		Input Input
 	}{ref, input}
 	result, err := accept(ctx, s.db, actor, "create", key, identity, func(tx *sql.Tx) (Source, error) {
-		id := rand.Text()
-		entry, ok := s.entries[ref]
-		if ref == "" && !input.Enabled {
-			ref = pendingPrefix + id
-			entry.binding = digest([]byte(ref))
-		} else if !ok {
-			return Source{}, &InputError{"/source_ref"}
+		if input.Replace {
+			return Source{}, &InputError{"/replace_source"}
 		}
-		if err := input.validate(); err != nil {
-			return Source{}, err
-		}
-		now := s.now().UnixMicro()
-		var due *int64
-		if input.Enabled {
-			due = &now
-		}
-		created, err := tx.ExecContext(ctx, `INSERT INTO log_sources(id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,next_at)
-			VALUES(?,?,?,?,?,?,?,?,?,1,?) ON CONFLICT(source_ref) DO NOTHING`, id, ref, entry.binding, input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due)
-		if err != nil {
-			return Source{}, err
-		}
-		n, err := created.RowsAffected()
-		if err != nil {
-			return Source{}, err
-		}
-		if n != 1 {
-			return Source{}, ErrBound
-		}
-		if err := audit(ctx, tx, actor, requestID, "source.create", id, "success", map[string]any{"row_version": 1, "authorized": ok, "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
-			return Source{}, err
-		}
-		return scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
+		return s.insert(ctx, tx, ref, input, actor, requestID, "")
 	})
 	if err == nil {
 		s.notify()
 	}
 	return result, err
+}
+
+func (s *Service) insert(ctx context.Context, tx *sql.Tx, ref string, input Input, actor, requestID, previous string) (Source, error) {
+	if err := input.validate(); err != nil {
+		return Source{}, err
+	}
+	id := rand.Text()
+	src := Source{ID: id, Health: "pending", ref: pendingPrefix + id}
+	src.binding = digest([]byte(src.ref))
+	if err := s.configure(ctx, tx, &src, ref, input); err != nil {
+		return Source{}, err
+	}
+	now := s.now().UnixMicro()
+	var due *int64
+	if input.Enabled {
+		due = &now
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO log_sources(id,source_ref,binding_hash,name,format,year,timezone,interval_seconds,enabled,row_version,next_at,connection_json)
+        VALUES(?,?,?,?,?,?,?,?,?,1,?,?)`, id, src.ref, src.binding, input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due, src.connection)
+	if err != nil {
+		return Source{}, err
+	}
+	change := map[string]any{"row_version": 1, "authorized": ref != "" || input.Connection != nil, "direct": input.Connection != nil, "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}
+	if previous != "" {
+		change["previous_source_id"] = previous
+	}
+	if err := audit(ctx, tx, actor, requestID, "source.create", id, "success", change); err != nil {
+		return Source{}, err
+	}
+	return scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
 }
 
 func (s *Service) Update(ctx context.Context, id, ref string, input Input, version int64, actor, requestID string) (Source, error) {
@@ -359,14 +371,23 @@ func (s *Service) Update(ctx context.Context, id, ref string, input Input, versi
 	if current.Version != version {
 		return Source{}, ErrVersion
 	}
-	if ref != "" {
-		entry, ok := s.entries[ref]
-		if current.Health != "pending" || !ok {
-			return Source{}, &InputError{"/source_ref"}
+	err = s.configure(ctx, tx, &current, ref, input)
+	if errors.Is(err, ErrReplace) && input.Replace && !input.Enabled {
+		// 更换已建立断点的目标时保留旧来源，禁止把新文件拼接到原分析范围。
+		if err := archive(ctx, tx, current, actor, requestID); err != nil {
+			return Source{}, err
 		}
-		current.ref, current.binding = ref, entry.binding
-	} else if current.Health == "pending" && input.Enabled {
-		return Source{}, &InputError{"/source_ref"}
+		next, err := s.insert(ctx, tx, ref, input, actor, requestID, id)
+		if err != nil {
+			return Source{}, err
+		}
+		return next, tx.Commit()
+	}
+	if err != nil {
+		return Source{}, err
+	}
+	if input.Replace {
+		return Source{}, &InputError{"/replace_source"}
 	}
 	due := current.NextAt
 	if !input.Enabled {
@@ -374,8 +395,8 @@ func (s *Service) Update(ctx context.Context, id, ref string, input Input, versi
 	} else if due == nil || current.Interval != input.Interval {
 		due = &now
 	}
-	write, err := tx.ExecContext(ctx, `UPDATE log_sources SET source_ref=?,binding_hash=?,name=?,format=?,year=?,timezone=?,interval_seconds=?,enabled=?,row_version=row_version+1,next_at=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM log_sources WHERE source_ref=? AND id<>?)`,
-		current.ref, current.binding, input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due, id, current.ref, id)
+	write, err := tx.ExecContext(ctx, `UPDATE log_sources SET source_ref=?,binding_hash=?,connection_json=?,name=?,format=?,year=?,timezone=?,interval_seconds=?,enabled=?,row_version=row_version+1,next_at=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM log_sources WHERE source_ref=? AND id<>?)`,
+		current.ref, current.binding, current.connection, input.Name, input.Format, input.Year, input.Timezone, input.Interval, input.Enabled, due, id, current.ref, id)
 	if err != nil {
 		return Source{}, err
 	}
@@ -384,7 +405,7 @@ func (s *Service) Update(ctx context.Context, id, ref string, input Input, versi
 	} else if n == 0 {
 		return Source{}, ErrBound
 	}
-	if err := audit(ctx, tx, actor, requestID, "source.update", id, "success", map[string]any{"row_version": version + 1, "bound_now": ref != "", "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
+	if err := audit(ctx, tx, actor, requestID, "source.update", id, "success", map[string]any{"row_version": version + 1, "bound_now": ref != "", "connection_updated": input.Connection != nil, "enabled": input.Enabled, "format": input.Format, "interval_seconds": input.Interval}); err != nil {
 		return Source{}, err
 	}
 	updated, err := scanSource(tx.QueryRowContext(ctx, `SELECT `+sourceColumns+` FROM log_sources WHERE id=?`, id), now)
@@ -418,6 +439,14 @@ func (s *Service) Delete(ctx context.Context, id string, version int64, actor, r
 	if current.Version != version {
 		return ErrVersion
 	}
+	if err := archive(ctx, tx, current, actor, requestID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func archive(ctx context.Context, tx *sql.Tx, current Source, actor, requestID string) error {
+	id, version := current.ID, current.Version
 	result, err := tx.ExecContext(ctx, `UPDATE log_sources SET enabled=0,next_at=NULL,source_ref=?,row_version=row_version+1
 		WHERE id=? AND NOT EXISTS (SELECT 1 FROM collection_attempts WHERE source_id=? AND status IN ('queued','running'))`,
 		deletedPrefix+id, id, id)
@@ -432,7 +461,7 @@ func (s *Service) Delete(ctx context.Context, id string, version int64, actor, r
 	if err := audit(ctx, tx, actor, requestID, "source.delete", id, "success", map[string]any{"row_version": version + 1, "was_enabled": current.Enabled}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 type Accepted struct {

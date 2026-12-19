@@ -2,6 +2,7 @@ services:
   api:
     environment:
       NETSENTINEL_SOURCES_DIR: /sources
+      NETSENTINEL_SOURCE_TARGETS: "172.30.139.10:2222"
     networks: [default, lab]
     volumes:
       - lab-sources:/sources:ro

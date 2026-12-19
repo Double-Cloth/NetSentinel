@@ -1,3 +1,4 @@
+import type { Connection } from './ConnectionFields'
 import { formatTime } from '../../shared/api/business'
 
 export interface SourceInput {
@@ -10,6 +11,7 @@ export interface SourceInput {
 }
 
 export interface Source extends SourceInput {
+  connection?: Connection
   id: string
   row_version: number
   health: 'pending' | 'uncollected' | 'healthy' | 'backlogged' | 'failed' | 'disabled' | 'deleted'

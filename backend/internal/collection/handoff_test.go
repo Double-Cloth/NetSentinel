@@ -51,7 +51,7 @@ func TestScheduledGenerationHandoff(t *testing.T) {
 	}
 	restart := func() {
 		t.Helper()
-		s, err = NewService(s.db, s.datasets, dir)
+		s, err = NewService(s.db, s.datasets, dir, "")
 		if err != nil {
 			t.Fatal(err)
 		}

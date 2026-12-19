@@ -19,6 +19,8 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 	switch {
 	case resource == "":
 		path, expected = "sources", "GET, POST"
+	case len(parts) == 1 && parts[0] == "connection-options":
+		path, expected = "connection-options", "GET"
 	case len(parts) == 1 && parts[0] == "options":
 		path, expected = "options", "GET"
 	case len(parts) == 1 && parts[0] != "":
@@ -37,7 +39,7 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 		permission = "sources." + path
 	case r.Method == http.MethodDelete:
 		permission = "sources.delete"
-	case write || path == "options":
+	case write || path == "options" || path == "connection-options":
 		permission = "sources.manage"
 	}
 	session, status := businessSession(r, deps, result, permission, write)
@@ -59,6 +61,8 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 	var err error
 	status = http.StatusOK
 	switch {
+	case path == "connection-options":
+		result.Data = svc.ConnectionOptions()
 	case path == "options":
 		result.Data, err = svc.Options(ctx)
 	case path == "sources" && r.Method == get:
@@ -80,6 +84,8 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 			result.Data, err = svc.Create(ctx, input.Ref, input.Input, session.User.ID, result.RequestID, key)
 			status = http.StatusCreated
 		}
+	case path == "source" && r.Method == get && session.User.Role == auth.Admin:
+		result.Data, err = svc.GetManaged(ctx, parts[0])
 	case path == "source" && r.Method == get:
 		result.Data, err = svc.Get(ctx, parts[0])
 	case path == "source" && r.Method == patch:
@@ -141,6 +147,8 @@ func collectionError(result *response, err error) int {
 		return businessError(result, 403, "PERMISSION_DENIED", err.Error())
 	case errors.Is(err, collection.ErrVersion):
 		return businessError(result, 409, "VERSION_CONFLICT", err.Error())
+	case errors.Is(err, collection.ErrReplace):
+		return businessError(result, 409, "SOURCE_REPLACE_REQUIRED", err.Error())
 	case errors.Is(err, collection.ErrBusy):
 		return businessError(result, 409, "SOURCE_BUSY", err.Error())
 	case errors.Is(err, collection.ErrPending):

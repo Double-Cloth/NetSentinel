@@ -10,11 +10,12 @@ import (
 )
 
 type Config struct {
-	Address      string
-	DataDir      string
-	DatabasePath string
-	PublicOrigin string
-	SourcesDir   string
+	Address       string
+	DataDir       string
+	DatabasePath  string
+	PublicOrigin  string
+	SourcesDir    string
+	SourceTargets string
 }
 
 func Load() (Config, error) {
@@ -41,5 +42,8 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("NETSENTINEL_PUBLIC_ORIGIN 须为含协议和主机的 Origin")
 		}
 	}
-	return Config{Address: address, DataDir: absolute, DatabasePath: filepath.Join(absolute, "netsentinel.db"), PublicOrigin: origin, SourcesDir: os.Getenv("NETSENTINEL_SOURCES_DIR")}, nil
+	return Config{
+		Address: address, DataDir: absolute, DatabasePath: filepath.Join(absolute, "netsentinel.db"), PublicOrigin: origin,
+		SourcesDir: os.Getenv("NETSENTINEL_SOURCES_DIR"), SourceTargets: os.Getenv("NETSENTINEL_SOURCE_TARGETS"),
+	}, nil
 }
