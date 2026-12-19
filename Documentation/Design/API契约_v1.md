@@ -207,12 +207,14 @@
 
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
-| `GET /api/v1/notifications/config` | 管理 | 返回 `revision,enabled,configured,secret_configured,key_available` 及可选 `webhook_masked` |
-| `PUT /api/v1/notifications/config` | 管理 | `revision,enabled` 及可选 `webhook,secret,clear_secret`，初次修订为 0，返回递增修订后的脱敏配置 |
+| `GET /api/v1/notifications/config` | 管理 | 返回 `revision,enabled,configured,secret_configured,key_available,severities,detection_types` 及可选 `webhook_masked` |
+| `PUT /api/v1/notifications/config` | 管理 | `revision,enabled` 及可选 `webhook,secret,clear_secret,severities,detection_types`，初次修订为 0，返回递增修订后的脱敏配置 |
 | `POST /api/v1/notifications/test` | 管理，需键 | 当前正整数 `revision`，202 返回不关联业务告警的测试投递 |
 | `GET /api/v1/notifications/deliveries` | 全部 | 投递分页，支持 `status,alert_id`，按创建时间倒序 |
 | `GET /api/v1/notifications/deliveries/{id}/attempts` | 全部 | 尝试分页，按序号倒序，返回 `attempt_no,started_at_us,finished_at_us` 和可选 `error_code` |
 | `POST /api/v1/notifications/deliveries/{id}/retry` | 管理，需键 | `row_version,reason`，仅可重投 `dead`。理由为 `remote_recovered`、`configuration_verified` 或 `operator_recheck`。202 返回同一投递，重置本轮次数，保留历史和原配置修订 |
+
+自动投递仅匹配新告警。级别 `severities` 支持 `critical,high,medium,low`，检测类型 `detection_types` 支持 `count,distinct,sequence`。两项均为非空、无重复的字符串数组，组内任选，组间同时满足。省略时保留原选择，首次默认严重、高危及全部检测类型。修改不影响已入队消息。
 
 启用需有符合[服务端校验](../../backend/internal/notify/feishu.go)的飞书机器人地址。省略或留空 `webhook,secret` 会沿用原值。`secret` 最多 256 字节，清除时传 `clear_secret=true` 且不传新密钥。通知停用时提交新测试或重投返回 409 `NOTIFICATION_DISABLED`，版本、状态或幂等冲突返回 409 `VERSION_CONFLICT`，缺少部署密钥或无法解密返回 503 `NOTIFICATION_UNAVAILABLE`。
 

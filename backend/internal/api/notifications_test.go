@@ -62,7 +62,7 @@ func TestNotificationsAPI(t *testing.T) {
 		return w
 	}
 	call("", "GET", "/deliveries", "", "", false, 401)
-	const config = `{"revision":0,"enabled":true,"webhook":"https://open.feishu.cn/open-apis/bot/v2/hook/synthetic-credential","secret":"synthetic-credential"}`
+	const config = `{"revision":0,"enabled":true,"severities":["medium"],"detection_types":["sequence"],"webhook":"https://open.feishu.cn/open-apis/bot/v2/hook/synthetic-credential","secret":"synthetic-credential"}`
 	for _, role := range []string{"analyst", "auditor"} {
 		call(role, "GET", "/config", "", "", false, 403)
 		call(role, "PUT", "/config", config, "", true, 403)
@@ -73,7 +73,11 @@ func TestNotificationsAPI(t *testing.T) {
 	call("admin", "GET", "/config?revision=1", "", "", false, 422)
 	call("admin", "PUT", "/config?enabled=false", config, "", true, 422)
 	call("admin", "PUT", "/config", config, "", true, 200)
-	call("admin", "GET", "/config", "", "", false, 200)
+	saved := call("admin", "GET", "/config", "", "", false, 200).Body.String()
+	if !strings.Contains(saved, `"severities":["medium"]`) || !strings.Contains(saved, `"detection_types":["sequence"]`) {
+		t.Fatal("未保留投递范围", saved)
+	}
+	call("admin", "PUT", "/config", `{"revision":1,"enabled":true,"severities":[]}`, "", true, 422)
 	call("admin", "PUT", "/config", config, "", true, 409)
 	call("admin", "POST", "/test", `{"revision":1}`, "", true, 422)
 	decode := func(w *httptest.ResponseRecorder) notify.Delivery {

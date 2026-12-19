@@ -90,6 +90,9 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .source-links a { gap: 3px; }
 .notify-form.business-form { max-width: none; }
 .notify-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px; }
+.notify-credential { display: flex; gap: 8px; }
+.notify-credential > :first-child { min-width: 0; }
+.notify-form .ant-checkbox-group { gap: 8px 16px; }
 .notify-form .form-actions small { margin-right: auto; }
 .notify-setup { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
 @media (max-width: 640px) {

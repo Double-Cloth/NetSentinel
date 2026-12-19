@@ -40,7 +40,7 @@ func TestPurgeAnalysisAndAlertHistory(t *testing.T) {
 	if _, err := datasets.Purge(ctx, before.Revision, "admin", "stale"); !errors.Is(err, dataset.ErrPurgeChanged) {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES (1,0,X'00',0,0,'');
+	if _, err := store.DB.Exec(`INSERT INTO notification_configs(revision,enabled,sealed,has_webhook,has_secret,public_origin) VALUES (1,0,X'00',0,0,'');
  INSERT INTO notification_deliveries(id,alert_id,config_revision,message,status,lease_until,created_at,updated_at)
  SELECT 'alert',id,1,'synthetic','sending',100,0,0 FROM alerts;
  INSERT INTO notification_deliveries(id,config_revision,message,status,created_at,updated_at) VALUES ('test',1,'test','sent',0,0);

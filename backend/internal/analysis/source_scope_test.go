@@ -231,7 +231,7 @@ func testCrossBatchDistinctAndSequence(t *testing.T, rotated bool) {
 		s, datasets, store := setup(t)
 		ctx := context.Background()
 		publishFixture(t, s, "R-003", 1)
-		if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(1,1,X'00',1,0,'')`); err != nil {
+		if _, err := store.DB.Exec(`INSERT INTO notification_configs(revision,enabled,sealed,has_webhook,has_secret,public_origin) VALUES(1,1,X'00',1,0,'')`); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.DB.Exec(`INSERT INTO log_sources(id,source_ref,binding_hash,name,enabled,interval_seconds,format,year,timezone,row_version,file_generation)

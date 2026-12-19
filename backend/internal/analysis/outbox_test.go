@@ -46,7 +46,7 @@ func TestPublicationRejectsSkippedWrites(t *testing.T) {
 			s, datasets, store := setup(t)
 			ctx := t.Context()
 			publishFixture(t, s, "R-003", 1)
-			if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(1,1,X'00',1,0,'')`); err != nil {
+			if _, err := store.DB.Exec(`INSERT INTO notification_configs(revision,enabled,sealed,has_webhook,has_secret,public_origin) VALUES(1,1,X'00',1,0,'')`); err != nil {
 				t.Fatal(err)
 			}
 			raw, err := os.ReadFile("../../testdata/logs/ssh_r001_hit.log")
@@ -87,7 +87,7 @@ func TestOutboxPublicationRollbackAndReplay(t *testing.T) {
 	s, datasets, store := setup(t)
 	ctx := t.Context()
 	publishFixture(t, s, "R-003", 1)
-	if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(1,1,X'00',1,0,'https://netsentinel.example');
+	if _, err := store.DB.Exec(`INSERT INTO notification_configs(revision,enabled,sealed,has_webhook,has_secret,public_origin) VALUES(1,1,X'00',1,0,'https://netsentinel.example');
 		CREATE TRIGGER reject_outbox BEFORE INSERT ON notification_deliveries BEGIN SELECT RAISE(ABORT,'synthetic'); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestOutboxPublicationRollbackAndReplay(t *testing.T) {
 			t.Fatal("投递终态影响站内告警或证据", terminal, len(evidence.Items), err)
 		}
 	}
-	if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(2,0,X'00',1,0,'')`); err != nil {
+	if _, err := store.DB.Exec(`INSERT INTO notification_configs(revision,enabled,sealed,has_webhook,has_secret,public_origin) VALUES(2,0,X'00',1,0,'')`); err != nil {
 		t.Fatal(err)
 	}
 	newInput := bytes.ReplaceAll(append(raw, finish...), []byte("2026-11-26"), []byte("2026-11-27"))
@@ -173,5 +173,37 @@ func TestOutboxPublicationRollbackAndReplay(t *testing.T) {
 	}
 	if count(t, store, "alerts") != 4 || count(t, store, "notification_deliveries") != 1 {
 		t.Fatal("停用通知应保留新站内告警且不增加投递")
+	}
+}
+
+func TestNotificationScopeOnPublication(t *testing.T) {
+	for _, tc := range []struct {
+		level, kind string
+		want        int
+	}{
+		{"medium", "count", 1}, {"medium", "sequence", 0}, {"low", "count", 0},
+	} {
+		t.Run(tc.level+tc.kind, func(t *testing.T) {
+			s, datasets, store := setup(t)
+			for i, scope := range [][2]string{{"medium", "count"}, {tc.level, tc.kind}} {
+				if _, err := store.DB.Exec(`INSERT INTO notification_configs(revision,enabled,sealed,has_webhook,has_secret,public_origin,severities,detection_types)
+ VALUES(?,1,X'00',1,0,'',json_array(?),json_array(?))`, i+1, scope[0], scope[1]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			importSSH(t, datasets, "ssh_r001_hit.log")
+			if worked, err := s.processNext(t.Context()); !worked || err != nil {
+				t.Fatal(worked, err)
+			}
+			if count(t, store, "alerts") != 1 || count(t, store, "notification_deliveries") != tc.want {
+				t.Fatal("范围未按最新版本生效")
+			}
+			if tc.want == 1 {
+				var message string
+				if err := store.DB.QueryRow("SELECT message FROM notification_deliveries WHERE config_revision=2").Scan(&message); err != nil || !strings.Contains(message, "【中危告警】") || !strings.Contains(message, "匹配 5 次") || !strings.Contains(message, "告警 ID：") {
+					t.Fatal(message, err)
+				}
+			}
+		})
 	}
 }

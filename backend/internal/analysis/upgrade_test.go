@@ -122,7 +122,14 @@ func TestUpgradeAlertActionsPreservesExistingDisposition(t *testing.T) {
 		t.Fatal(err)
 	}
 	importSSH(t, datasets, "ssh_r001_hit.log")
+	// 0006 尚无通知模块，用空视图为当前发布逻辑模拟未配置，升级前移除。
+	if _, err := store.DB.Exec(`CREATE VIEW notification_configs(revision,public_origin,enabled,severities,detection_types) AS SELECT 0,'',0,'[]','[]' WHERE 0`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := service.processNext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("DROP VIEW notification_configs"); err != nil {
 		t.Fatal(err)
 	}
 	alerts, err := service.Alerts(ctx, Filter{Limit: 25})

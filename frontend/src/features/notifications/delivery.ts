@@ -13,6 +13,8 @@ export interface Config {
   secret_configured: boolean
   key_available: boolean
   webhook_masked?: string
+  severities: string[]
+  detection_types: string[]
 }
 
 export interface Delivery {

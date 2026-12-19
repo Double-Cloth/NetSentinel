@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -51,7 +52,28 @@ func NewService(db *sql.DB, key, publicOrigin string) (*Service, error) {
 	return s, err
 }
 
+var severityNames = map[string]string{"critical": "严重", "high": "高危", "medium": "中危", "low": "低危"}
+var detectionNames = map[string]string{"count": "次数统计", "distinct": "去重统计", "sequence": "事件序列"}
+
+type Scope struct {
+	Severities     []string `json:"severities"`
+	DetectionTypes []string `json:"detection_types"`
+}
+
+func validSelection(values []string, names map[string]string) bool {
+	if len(values) == 0 || len(values) > len(names) {
+		return false
+	}
+	for i, v := range values {
+		if names[v] == "" || slices.Contains(values[:i], v) {
+			return false
+		}
+	}
+	return true
+}
+
 type Config struct {
+	Scope
 	Revision         int64  `json:"revision"`
 	Enabled          bool   `json:"enabled"`
 	Configured       bool   `json:"configured"`
@@ -61,6 +83,7 @@ type Config struct {
 }
 
 type ConfigUpdate struct {
+	Scope
 	Revision    *int64 `json:"revision"`
 	Enabled     *bool  `json:"enabled"`
 	Webhook     string `json:"webhook"`
@@ -75,11 +98,19 @@ type configReader interface {
 func currentConfig(ctx context.Context, db configReader) (Config, []byte, error) {
 	var cfg Config
 	var sealed []byte
-	err := db.QueryRowContext(ctx, `SELECT revision,enabled,has_webhook,has_secret,sealed
+	var levels, types string
+	err := db.QueryRowContext(ctx, `SELECT revision,enabled,has_webhook,has_secret,sealed,severities,detection_types
 		FROM notification_configs ORDER BY revision DESC LIMIT 1`).
-		Scan(&cfg.Revision, &cfg.Enabled, &cfg.Configured, &cfg.SecretConfigured, &sealed)
+		Scan(&cfg.Revision, &cfg.Enabled, &cfg.Configured, &cfg.SecretConfigured, &sealed, &levels, &types)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
+		cfg.Scope = Scope{[]string{"critical", "high"}, []string{"count", "distinct", "sequence"}}
+		return cfg, nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(levels), &cfg.Severities)
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(types), &cfg.DetectionTypes)
 	}
 	return cfg, sealed, err
 }
@@ -129,6 +160,15 @@ func (s *Service) UpdateConfig(ctx context.Context, actor, requestID string, in 
 	if *in.Revision != cfg.Revision {
 		return Config{}, ErrConflict
 	}
+	if in.Severities != nil {
+		cfg.Severities = in.Severities
+	}
+	if in.DetectionTypes != nil {
+		cfg.DetectionTypes = in.DetectionTypes
+	}
+	if !validSelection(cfg.Severities, severityNames) || !validSelection(cfg.DetectionTypes, detectionNames) {
+		return Config{}, ErrInput
+	}
 	var creds credentials
 	if cfg.Revision != 0 {
 		creds, err = s.open(cfg.Revision, sealed)
@@ -153,13 +193,16 @@ func (s *Service) UpdateConfig(ctx context.Context, actor, requestID string, in 
 	}
 	sealed = s.aead.Seal(nil, nil, raw, configAAD(cfg.Revision))
 	clear(raw)
-	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO notification_configs VALUES(?,?,?,?,?,?)`,
-		cfg.Revision, cfg.Enabled, sealed, cfg.Configured, cfg.SecretConfigured, s.origin); err != nil {
+	levels, _ := json.Marshal(cfg.Severities)
+	types, _ := json.Marshal(cfg.DetectionTypes)
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO notification_configs
+		(revision,enabled,sealed,has_webhook,has_secret,public_origin,severities,detection_types) VALUES(?,?,?,?,?,?,?,?)`,
+		cfg.Revision, cfg.Enabled, sealed, cfg.Configured, cfg.SecretConfigured, s.origin, string(levels), string(types)); err != nil {
 		return Config{}, err
 	}
 	id := strconv.FormatInt(cfg.Revision, 10)
 	if err := audit(ctx, tx, actor, "notification.config", "notification_config", id, requestID,
-		map[string]any{"revision": cfg.Revision, "enabled": cfg.Enabled, "configured": cfg.Configured, "secret_configured": cfg.SecretConfigured}); err != nil {
+		map[string]any{"revision": cfg.Revision, "enabled": cfg.Enabled, "configured": cfg.Configured, "secret_configured": cfg.SecretConfigured, "scope": cfg.Scope}); err != nil {
 		return Config{}, err
 	}
 	return s.viewConfig(cfg), tx.Commit()

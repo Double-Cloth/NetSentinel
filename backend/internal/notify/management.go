@@ -7,8 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
@@ -132,7 +135,9 @@ func (s *Service) TestDelivery(ctx context.Context, actor, requestID, key string
 		if revision != cfg.Revision {
 			return "", ErrConflict
 		}
-		id, err := enqueue(ctx, tx, revision, "", "NetSentinel 飞书通知测试")
+		message := fmt.Sprintf("【NetSentinel 通知测试】此群已收到机器人测试消息，无需处置。\n配置版本：v%d\n告警级别：%s\n检测类型：%s\n提交时间：%s UTC",
+			revision, selectionText(cfg.Severities, severityNames), selectionText(cfg.DetectionTypes, detectionNames), s.now().UTC().Format(time.DateTime))
+		id, err := enqueue(ctx, tx, revision, "", message)
 		if err != nil {
 			return "", err
 		}
@@ -234,4 +239,12 @@ func (s *Service) command(ctx context.Context, actor, operation, key string, inp
 		return Delivery{}, err
 	}
 	return delivery, tx.Commit()
+}
+
+func selectionText(values []string, names map[string]string) string {
+	labels := make([]string, len(values))
+	for i, v := range values {
+		labels[i] = names[v]
+	}
+	return strings.Join(labels, "、")
 }
