@@ -50,11 +50,11 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
 
   return <section className="panel" aria-labelledby="sandbox-heading">
     <h2 id="sandbox-heading">沙箱试跑</h2>
-    <p>使用编辑框中的候选规则，仅分析所选数据集，不产生正式告警或通知。结果保留 24 小时。</p>
+    <p>使用当前候选规则，仅分析所选数据集，不产生正式告警或通知。结果保留 24 小时。</p>
     <p className="muted">最多 10000 条事件、200 个命中、2000 条证据，运行限时 15 秒。采集批次试跑不包含其他批次上下文。</p>
     {!source ? <p>请先在规则 JSON 中填写有效的 ssh 或 nginx 来源。</p> : <>
       <QueryState {...datasets} retry={datasets.reload} />
-      <form className="business-form" onSubmit={submit}>
+      <form className="business-form" aria-busy={pending} onSubmit={submit}>
         <div className="field"><label htmlFor="sandbox-dataset">试跑数据集（必选）</label>
           <Select id="sandbox-dataset" disabled={busy} value={selected?.id} onChange={value => {
             setSelected(datasets.data?.items.find(item => item.id === value)); setError('')

@@ -2,7 +2,6 @@ import { lazy, Suspense, useState } from 'react'
 import { Alert, Avatar, Button, Drawer, Dropdown, Result, Skeleton } from 'antd'
 import { useMedia } from './DesignProvider'
 import { useNavigation } from './useNavigation'
-import { CreateButton } from '../shared/ui/QueryState'
 import { Brand, Icon } from '../shared/ui/Icon'
 import { modules, settingsLinks, type matchRoute } from './modules'
 import type { Navigation } from '../shared/ui/navigation'
@@ -140,11 +139,8 @@ export function App({ session, logoutPending, logoutError, onLogout, onSwitch }:
           {back && <a className="back-link" href={back.href} onClick={event => navigate(event, back.href)}>
             <Icon name="arrow" size={16} />返回{back.label}
           </a>}
-          {(!['/', '/datasets', '/tasks'].includes(path) || !route.valid) && <div className="page-heading">
+          {(!['/', '/datasets', '/tasks', '/sources', '/rules'].includes(path) || !route.valid) && <div className="page-heading">
             <h1 id="page-heading" tabIndex={-1}>{title}</h1>
-            {route.valid && path === '/rules' && can('rules.validate') && <CreateButton href="/rules/new" onClick={event => navigate(event, '/rules/new')}>
-              {can('rules.draft') ? '新建草稿' : '校验并试跑'}
-            </CreateButton>}
           </div>}
           <Suspense fallback={<div className="panel" role="status" aria-label="正在加载页面"><Skeleton active /></div>}>{renderPage()}</Suspense>
         </div>
