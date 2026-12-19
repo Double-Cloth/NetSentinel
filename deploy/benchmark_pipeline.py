@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from smoke_release import ensure_fixture_rule, get, post, require
+from smoke_release import dataset_request, ensure_fixture_rule, get, post, require
 
 
 RULES = Path(__file__).resolve().parents[1] / "engine/testdata/rules"
@@ -124,14 +124,7 @@ def server(binary):
 
 
 def upload(browser, origin, csrf, fmt, raw):
-    boundary = secrets.token_hex(16)
-    config = json.dumps({"format": fmt, "source_host": "lab"}).encode()
-    data = (f'--{boundary}\r\nContent-Disposition: form-data; name="config"\r\n\r\n'.encode() + config
-            + f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="fixture.log"\r\n\r\n'.encode()
-            + raw + f"\r\n--{boundary}--\r\n".encode())
-    req = urllib.request.Request(origin + "/api/v1/datasets", data=data, headers={
-        "Origin": origin, "X-CSRF-Token": csrf, "Content-Type": "multipart/form-data; boundary=" + boundary,
-    })
+    req = dataset_request(origin, csrf, fmt, "lab", raw, filename="fixture.log")
     with browser.open(req, timeout=150) as response:
         require(response.status == 201, "未发生首次导入")
         return json.load(response)["data"]["dataset"]

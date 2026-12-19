@@ -20,8 +20,8 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def get(browser, origin, path):
-    with browser.open(origin + "/api/v1" + path, timeout=10) as response:
+def get(browser, origin, path, timeout=10):
+    with browser.open(origin + "/api/v1" + path, timeout=timeout) as response:
         return json.load(response)["data"]
 
 
@@ -55,7 +55,8 @@ def completed(browser, origin, task_id):
         task = get(browser, origin, "/tasks/" + task_id)
         if task["status"] == "succeeded":
             return task
-        require(task["status"] != "failed", "分析任务失败")
+        if task["status"] == "failed":
+            raise ValueError(f'分析任务 {task_id} 失败，阶段 {task.get("phase")}，错误码 {task.get("error_code")}')
         time.sleep(0.2)
     raise ValueError("分析未在 30 秒内完成")
 
@@ -184,23 +185,26 @@ def check_roles(admin, origin, session, dataset_id, published):
             "rerun_reused": result["reused_alerts"], "disabled_session": 401, "publish_audits": len(audit)}
 
 
-def check_fixture(browser, origin, csrf, rule, raw, count):
-    boundary = secrets.token_hex(16)
-    config = json.dumps(
-        {"format": "nginx_json_v1", "source_host": "web-node-01"} if rule == "R-002"
-        else {"format": "ssh_rfc3339", "source_host": "server-node-01"}
-    ).encode()
+def dataset_request(origin, csrf, fmt, source_host, raw, *, filename="synthetic.log", boundary=None):
+    """烟测与独立进程基准共用补录格式。重复提交时传入同一个分隔符以复现原请求体。"""
+    boundary = boundary or secrets.token_hex(16)
+    config = json.dumps({"format": fmt, "source_host": source_host}).encode()
     payload = (
         f'--{boundary}\r\nContent-Disposition: form-data; name="config"\r\n\r\n'.encode()
         + config
-        + f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="synthetic.log"\r\n\r\n'.encode()
+        + f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n\r\n'.encode()
         + raw + f'\r\n--{boundary}--\r\n'.encode()
     )
-    upload = urllib.request.Request(
+    return urllib.request.Request(
         origin + "/api/v1/datasets", data=payload,
         headers={"Origin": origin, "X-CSRF-Token": csrf,
                  "Content-Type": f"multipart/form-data; boundary={boundary}"},
     )
+
+
+def check_fixture(browser, origin, csrf, rule, raw, count):
+    fmt, host = ("nginx_json_v1", "web-node-01") if rule == "R-002" else ("ssh_rfc3339", "server-node-01")
+    upload = dataset_request(origin, csrf, fmt, host, raw)
     with browser.open(upload, timeout=15) as response:
         require(response.status == 201, "首次补录未返回 201")
         dataset = json.load(response)["data"]["dataset"]
