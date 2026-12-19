@@ -106,3 +106,107 @@ func TestSessionLifecycle(t *testing.T) {
 		t.Fatalf("应保存初始化、登录及注销审计，实际 %d 条，错误 %v", count, err)
 	}
 }
+
+func TestBrowserAccounts(t *testing.T) {
+	ctx := context.Background()
+	store, err := repository.Open(ctx, filepath.Join(t.TempDir(), "accounts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", "synthetic-password"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at)
+	SELECT 'reader','reader',password_hash,'auditor',0 FROM users WHERE username='admin'`); err != nil {
+		t.Fatal(err)
+	}
+	service, err := auth.NewService(store.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const origin = "https://netsentinel.example"
+	handler := New(Dependencies{Auth: service, PublicOrigin: origin})
+	var cookies []*http.Cookie
+	request := func(path, id, body, csrf string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		method := "GET"
+		if body != "" || path == "/auth/logout" {
+			method = "POST"
+		}
+		r := httptest.NewRequest(method, origin+"/api/v1"+path, strings.NewReader(body))
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		if id != "" {
+			r.Header[http.CanonicalHeaderKey(accountHeader)] = strings.Split(id, ",")
+		}
+		if csrf != "" {
+			r.Header.Set("X-CSRF-Token", csrf)
+		}
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s %s: %d，期望 %d", method, path, w.Code, status)
+		}
+		return w
+	}
+	login := func(mode, name string) auth.Session {
+		t.Helper()
+		w := request("/auth/login", mode, `{"username":"`+name+`","password":"synthetic-password"}`, "", 200)
+		var envelope struct {
+			Data auth.Session `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		c := w.Result().Cookies()[0]
+		if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.MaxAge != 28800 {
+			t.Fatal("会话 Cookie 属性错误")
+		}
+		cookies = append(cookies, c)
+		return envelope.Data
+	}
+	request("/auth/accounts", "", "", "", 401)
+	admin := login("new", "admin")
+	reader := login("new", "reader")
+	if cookies[0].Name == cookies[1].Name {
+		t.Fatal("登录覆盖了其他账号")
+	}
+	list := request("/auth/accounts", "", "", "", 200).Body.String()
+	if strings.Contains(list, "csrf_token") || strings.Contains(list, cookies[0].Value) || !strings.Contains(list, "reader") || !strings.Contains(list, "admin") {
+		t.Fatal("会话清单不正确")
+	}
+	request("/auth/me", "", "", "", 401)
+	request("/auth/me", "missing", "", "", 401)
+	request("/auth/me", "reader,reader", "", "", 401)
+	request("/users", admin.User.ID, "", "", 200)
+	request("/users", "reader", "", "", 403)
+	request("/auth/logout", "reader", "", admin.CSRFToken, 403)
+	request("/auth/login", "new", `{"username":"reader","password":"wrong"}`, "", 401)
+	request("/auth/me", "reader", "", "", 200)
+	out := request("/auth/logout", "reader", "", reader.CSRFToken, 204).Result().Cookies()
+	if len(out) != 1 || out[0].Name != cookies[1].Name || out[0].MaxAge != -1 {
+		t.Fatal("退出未清除当前 Cookie")
+	}
+	request("/auth/me", "reader", "", "", 401)
+	request("/auth/me", admin.User.ID, "", "", 200)
+	if strings.Contains(request("/auth/accounts", "", "", "", 200).Body.String(), "reader") {
+		t.Fatal("已退出账号仍可见")
+	}
+	cookies[1].Value = cookies[0].Value
+	request("/auth/me", "reader", "", "", 401)
+	cookies = cookies[:1]
+	login("", "reader")
+	request("/auth/me", "reader", "", "", 200)
+	request("/auth/me", "unknown", "", "", 401)
+	login("new", "reader")
+	request("/auth/me", "", "", "", 401)
+	request("/auth/me", "reader", "", "", 200)
+	request("/auth/me", admin.User.ID, "", "", 200)
+}

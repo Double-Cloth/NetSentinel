@@ -1,8 +1,11 @@
+import { Icon } from '../../shared/ui/Icon'
+import { settingsPath } from '../notifications/delivery'
+import { actions, AuditResult, type AuditEntry } from '../audit/audit'
 import { ResourceTable } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { column } from '../../shared/ui/column'
-import { Alert, Button, Checkbox, Input, Radio, Empty } from 'antd'
+import { Alert, Avatar, Modal, Tag, Button, Checkbox, Input, Radio, Empty } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { requestAPI, jsonRequest, errorMessage, useAPI, formatTime, sessionCheck, type Page } from '../../shared/api/business'
@@ -15,12 +18,67 @@ interface RegistrationSettings { require_approval: boolean; row_version: number 
 
 type UsersProps = Pick<Navigation, 'go'> & { session: Session; search: string }
 
-export function UsersPanel({ session, search, go }: UsersProps) {
-  if (!session.permissions.includes('users.manage')) return <section className="panel">
-    <h2>当前账号</h2><p>{session.user.username} · {roleNames[session.user.role]}（{session.user.role}）</p>
-    <p>{roleSummary[session.user.role]}</p>
+export function UsersPanel({ session, search, go, onSwitch, onNavigate }: UsersProps & Navigation & { onSwitch: () => void }) {
+  if (session.permissions.includes('users.manage')) return <UserAdministration session={session} search={search} go={go} />
+
+  const { user, permissions } = session
+  const can = (permission: string) => permissions.includes(permission)
+  const areas = [
+    ['alerts', '告警处置', 'bell', '/alerts', '查看证据与处置历史', [
+      ['alerts.claim', '认领告警'], ['alerts.act', '处置本人负责的告警']]],
+    ['rules', '规则库', 'layers', '/rules', '查看已发布规则与历史版本', [
+      ['rules.validate', '校验规则'], ['rules.sandbox', '沙箱试跑']]],
+    ['tasks', '分析任务', 'task', '/tasks', '查看任务结果与规则快照', [
+      ['tasks.create', '手动复核'], ['tasks.rerun', '重跑已结束任务']]],
+    ['sources', '源主机', 'server', '/sources', '查看主机状态与采集记录', []],
+    ['datasets', '数据集', 'database', '/datasets', '核对解析事件与日志原文', []],
+    ['notifications', '通知投递', 'bell', settingsPath, '查看投递状态与失败原因', []],
+    ['audit', '审计记录', 'audit', '/audit', '追溯操作与变更详情', []],
+  ] as const
+  return <>
+    <section className="panel profile">
+      <Avatar size={60}>{user.username[0].toUpperCase()}</Avatar>
+      <div>
+        <div className="actions"><strong>{user.username}</strong><Tag color="blue">{roleNames[user.role]}</Tag></div>
+        <div className="muted">{roleSummary[user.role]}</div>
+      </div>
+      <Button icon={<Icon name="switch" size={16} />} onClick={onSwitch}>切换账号</Button>
+    </section>
+    <div className="profile-details">
+      <section className="panel">
+        <h2>我的权限</h2>
+        {areas.map(([key, name, icon, href, read, write]) => {
+          if (!can(key + '.read')) return null
+          const allowed = write.filter(([permission]) => can(permission)).map(([, label]) => label)
+          return <a key={key} className="permission-row" href={href} onClick={event => onNavigate(event, href)}>
+            <Icon name={icon} />
+            <span><strong>{name}</strong><small>{allowed.length ? allowed.join('、') : read}</small></span>
+            {allowed.length ? <Tag color="blue">可操作</Tag> : <Tag>只读</Tag>}
+            <Icon name="right" size={14} />
+          </a>
+        })}
+      </section>
+      {can('audit.read') && <MyActivity id={user.id} onNavigate={onNavigate} />}
+    </div>
+  </>
+}
+
+function MyActivity({ id, onNavigate }: Pick<Navigation, 'onNavigate'> & { id: string }) {
+  const filter = '?actor_id=' + encodeURIComponent(id)
+  const query = useAPI<Page<AuditEntry>>('/audit-logs' + filter + '&limit=6')
+  const href = '/audit' + filter
+  return <section className="panel">
+    <div className="section-heading"><h2>最近操作</h2>
+      <a href={href} onClick={event => onNavigate(event, href)}>全部记录<Icon name="arrow" size={14} /></a>
+    </div>
+    <QueryState {...query} retry={query.reload} />
+    {query.data && (query.data.items.length ? <ol className="account-history">
+      {query.data.items.map(entry => <li key={entry.id}>
+        <div>{actions[entry.action] ?? entry.action}<small>{formatTime(entry.created_at_us).slice(0, 19)} UTC</small></div>
+        <AuditResult result={entry.result} />
+      </li>)}
+    </ol> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无个人操作记录" />)}
   </section>
-  return <UserAdministration session={session} search={search} go={go} />
 }
 
 function UserAdministration({ session, search, go }: UsersProps) {
@@ -31,25 +89,23 @@ function UserAdministration({ session, search, go }: UsersProps) {
   const [saving, setSaving] = useState(false)
   // undefined 表示编辑区关闭，null 对应新建用户。
   const [editing, setEditing] = useState<ManagedUser | null>()
-  const trigger = useRef<HTMLElement | null>(null)
   const [notice, setNotice] = useState('')
-  async function selectUser(next: ManagedUser | null, button: HTMLElement) {
-    if (saving) return
-    if (editing === undefined || next?.id !== editing?.id || next?.row_version !== editing?.row_version) {
-      if (dirty && !await confirm('放弃当前尚未保存的用户信息？', '放弃修改')) return
-      setDirty(false)
-      setEditing(next)
-    }
-    trigger.current = button
+  function selectUser(next: ManagedUser | null) {
+    setDirty(false)
+    setEditing(next)
     setNotice('')
-    window.requestAnimationFrame(() => document.getElementById(next ? 'user-form-heading' : 'new-username')?.focus())
+  }
+  async function close() {
+    if (saving || (dirty && !await confirm('将丢弃当前用户信息的修改。', '放弃修改'))) return
+    setDirty(false)
+    setEditing(undefined)
   }
   return <>
     <p className="page-description">管理组织内账号、角色与登录权限。需要审核的注册申请排在列表前方。角色、启停或密码变更后，该账号需要重新登录。</p>
     <p role="status" tabIndex={-1} id="user-notice">{notice}</p>
     <section className="panel" aria-labelledby="users-heading">
       <div className="section-heading"><h2 id="users-heading" tabIndex={-1}>用户列表</h2><div className="actions"><RefreshButton loading={query.loading} onClick={query.reload}>刷新用户</RefreshButton>
-        <CreateButton type={editing === undefined ? 'primary' : 'default'} disabled={saving} aria-expanded={editing === null} onClick={event => selectUser(null, event.currentTarget)}>新建用户</CreateButton></div></div>
+        <CreateButton disabled={saving} aria-haspopup="dialog" onClick={() => selectUser(null)}>新建用户</CreateButton></div></div>
       <FilterForm path="/settings" params={params} go={go} label="筛选账号" fields={[
         { name: 'q', label: '用户名或 ID' }, { name: 'role', label: '角色', options: roleNames },
         { name: 'status', label: '状态', options: { pending: '待审核', enabled: '启用', disabled: '停用' } },
@@ -58,7 +114,7 @@ function UserAdministration({ session, search, go }: UsersProps) {
       {query.data && <>
         {query.data.items.length ? <ResourceTable key={search} label="用户列表" items={query.data.items} identify={user => user.id}
             describe={user => user.username} reload={query.reload} disabled={saving || !!query.error || editing !== undefined}
-            actions={user => <Button type="link" disabled={saving} aria-expanded={editing?.id === user.id} onClick={event => selectUser(user, event.currentTarget)}
+            actions={user => <Button type="link" disabled={saving} aria-haspopup="dialog" onClick={() => selectUser(user)}
               aria-label={(user.registration_pending ? '审核 ' : '编辑 ') + user.username}>{user.registration_pending ? '审核' : '编辑'}</Button>}
             commands={[true, false].map(enabled => ({
               label: enabled ? '启用账号' : '停用账号', danger: !enabled,
@@ -79,25 +135,19 @@ function UserAdministration({ session, search, go }: UsersProps) {
         <PageControls page={query.data} onPage={value => go(pageURL('/settings', params, value))} />
       </>}
     </section>
-    {editing !== undefined && <UserForm key={editing ? editing.id + ':' + editing.row_version : 'new'} session={session} user={editing}
-      pending={saving} setPending={setSaving} dirty={dirty} onDirty={() => setDirty(true)}
-      onCancel={async () => {
-        if (dirty && !await confirm('将丢弃当前用户信息的修改。', '放弃修改')) return
-        setDirty(false)
-        setEditing(undefined)
-        window.requestAnimationFrame(() => {
-          const button = trigger.current
-          if (button?.isConnected) button.focus()
-          else document.getElementById('users-heading')?.focus()
-        })
-      }} onSave={user => {
-        setDirty(false)
-        window.requestAnimationFrame(() => document.getElementById('user-notice')?.focus())
-        setNotice(`${user.username} 已${editing ? '更新' : '创建'}。`)
-        setEditing(undefined)
-        query.reload()
-        if (user.id === session.user.id) window.dispatchEvent(new Event(sessionCheck))
-      }} />}
+    <Modal centered open={editing !== undefined} getContainer=".ant-app" destroyOnHidden width={560} footer={null}
+      title={editing ? (editing.registration_pending ? '审核账号' : '编辑账号') : '新建用户'}
+      closable={!saving} onCancel={close}>
+      {editing !== undefined && <UserForm session={session} user={editing}
+        pending={saving} setPending={setSaving} dirty={dirty} onDirty={() => setDirty(true)}
+        onCancel={close} onSave={user => {
+          setDirty(false)
+          setNotice(`${user.username} 已${editing ? '更新' : '创建'}。`)
+          setEditing(undefined)
+          query.reload()
+          if (user.id === session.user.id) window.dispatchEvent(new Event(sessionCheck))
+        }} />}
+    </Modal>
     <RegistrationSettingsPanel session={session} />
   </>
 }
@@ -149,6 +199,7 @@ function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty,
   const confirm = useConfirm()
   const [error, setError] = useState('')
   const summary = useRef<HTMLParagraphElement>(null)
+  const [role, setRole] = useState<Role>(user?.role ?? 'analyst')
   const [secret, setSecret] = useState('')
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -179,19 +230,31 @@ function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty,
     } catch (failure) { setError(errorMessage(failure)); window.requestAnimationFrame(() => summary.current?.focus()) }
     finally { setSecret(''); setPending(false) }
   }
-  return <section className="panel" aria-labelledby="user-form-heading">
-    <h2 id="user-form-heading" tabIndex={-1}>{user ? `编辑 ${user.username}（版本 ${user.row_version}）` : '创建用户'}</h2>
-    {user && <p>{user.registration_pending ? `这是访客申请的${roleNames[user.role]}账号。核对申请后勾选允许登录并保存；待审核期间不可调整角色。` : '并发修改冲突时保留当前输入。可先刷新用户列表核对最新状态，再点击对应“编辑”载入最新版本。提交前请核对角色和启用状态。'}</p>}
-    <form data-unsaved={dirty} className="business-form split" onChange={onDirty} inert={pending} aria-busy={pending} method="post" action="/api/v1/users" aria-labelledby="user-form-heading" onSubmit={submit}>
+  return (
+    <form data-unsaved={dirty} className="business-form user-editor" onChange={onDirty} inert={pending} aria-busy={pending}
+      method="post" action="/api/v1/users" aria-label={user ? '编辑账号' : '新建用户'} onSubmit={submit}>
+      {user && <div className="editor-identity">
+        <Avatar size={42}>{user.username[0].toUpperCase()}</Avatar>
+        <div><strong>{user.username}</strong><small>创建于 {formatTime(user.created_at_us).slice(0, 19)} UTC</small></div>
+        <Tag color={user.registration_pending ? 'gold' : user.enabled ? 'green' : 'default'}>
+          {user.registration_pending ? '待审核' : user.enabled ? '已启用' : '已停用'}
+        </Tag>
+      </div>}
+      {user?.registration_pending && <Alert type="info" showIcon title="请核对申请角色，勾选允许登录后保存。审核期间不能更改角色。" />}
       {!user && <div className="field"><label htmlFor="new-username">用户名（必填）</label><Input id="new-username" name="username" required pattern="[a-z0-9_]{3,32}" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="username-help" /><small id="username-help">3—32 位小写字母、数字或下划线。</small></div>}
-      <fieldset className="full"><legend>角色（必填）</legend><Radio.Group className="role-options" name="role" defaultValue={user?.role ?? 'analyst'}
-        options={(Object.keys(roleNames) as Role[]).map(role => ({
-          value: role, label: <>{roleNames[role]}（{role}）<small>{roleSummary[role]}</small></>, disabled: user?.registration_pending && role !== user.role,
-        }))} /></fieldset>
+      <div className="field">
+        <span id="role-label">账号角色</span>
+        <Radio.Group className="role-options" aria-labelledby="role-label" name="role" value={role}
+          onChange={event => setRole(event.target.value)}
+          options={(Object.keys(roleNames) as Role[]).map(value => ({
+            value, label: roleNames[value], disabled: user?.registration_pending && value !== user.role,
+          }))} />
+        <small>{roleSummary[role]}</small>
+      </div>
       {user && <Checkbox id="user-enabled" name="enabled" defaultChecked={user.enabled}>允许该账号登录</Checkbox>}
       <div className="field"><label htmlFor="user-password">{user ? '重置密码（留空保留原密码）' : '初始密码（必填）'}</label><Input.Password value={secret} onChange={event => setSecret(event.target.value)} id="user-password" name="password" autoComplete="new-password" required={!user} aria-describedby="password-help" /><small id="password-help">至少 12 个字符，最多 72 个 UTF-8 字节。请通过安全渠道告知成员。</small></div>
       <p className="error-message" role="alert" ref={summary} tabIndex={-1}>{error}</p>
       <div className="form-actions"><Button disabled={pending} onClick={onCancel}>{user ? '取消编辑' : '取消新建'}</Button><Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在保存…' : user ? '保存用户' : '创建用户'}</Button></div>
     </form>
-  </section>
+  )
 }

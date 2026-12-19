@@ -1,6 +1,6 @@
 import { withSearch, type Navigation } from './navigation'
-import { Button, Input } from 'antd'
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { Button, Input, Modal } from 'antd'
+import { useId, useState, type ReactNode } from 'react'
 import { datetimeValue, filterParams } from '../api/business'
 import { FilterSelect } from './FilterSelect'
 import { Icon } from './Icon'
@@ -13,27 +13,18 @@ export function appliedCount(params: URLSearchParams) {
 
 export function FilterPanel({ params, children, summary }: { params: URLSearchParams; children: ReactNode; summary?: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const id = useId()
-  const toggle = useRef<HTMLButtonElement>(null)
   const count = appliedCount(params)
-  function collapse() {
-    if (!open || !toggle.current?.offsetWidth) return
-    setOpen(false)
-    toggle.current.focus()
-    toggle.current.scrollIntoView({ block: 'nearest' })
-  }
-  return <search onSubmit={collapse} onReset={collapse} onKeyDown={event => {
-    if (event.defaultPrevented || event.key !== 'Escape' || !open || !toggle.current?.offsetWidth) return
-    event.stopPropagation()
-    collapse()
-  }}>
+  const close = () => setOpen(false)
+  return <search>
     <div className="filter-toolbar">
-      <Button ref={toggle} className="filter-toggle" aria-controls={id} aria-expanded={open} onClick={() => setOpen(value => !value)}>
-        <Icon name="filter" size={16} />筛选条件{count > 0 && ` · 已应用 ${count} 项`}<Icon name="down" />
+      <Button className="filter-toggle" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        <Icon name="filter" size={16} />筛选条件{count > 0 && ` · 已应用 ${count} 项`}
       </Button>
-      {!open && summary}
+      {summary}
     </div>
-    <div id={id} hidden={!open}>{children}</div>
+    <Modal centered open={open} title="筛选条件" footer={null} width={680} getContainer=".ant-app" destroyOnHidden onCancel={close}>
+      <div className="filter-dialog" onSubmit={close} onReset={close}>{children}</div>
+    </Modal>
   </search>
 }
 

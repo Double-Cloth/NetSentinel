@@ -8,7 +8,7 @@
 
 - 表中“公开”无需会话，“全部”包含 `admin`、`analyst`、`auditor`，“管理”仅 `admin`，“分析”包含 `admin` 与 `analyst`。对象级限制另列。服务端按有效会话和实际权限判断。
 - 路径中的 `{id}` 取对应资源标识，按单个路径段编码。GET、HEAD 无正文。除补录和注销外，写请求使用 `application/json` 和单个 UTF-8 对象。请求外层拒绝顶层 `null`、重复键、未知或大小写不匹配的字段。规则内容另由编译器校验。普通 JSON 上限 8 KiB，登录和规则接口另列。ID 为字符串，规则发布版本、对象版本、计数和偏移量为整数，解析器版本和引擎语义版本为字符串，开关为布尔值。时间戳 `*_us` 是 UTC Unix 微秒整数，起止查询包含两端，起点不得晚于终点。
-- 已登录请求携带 `netsentinel_session` Cookie，有效期 8 小时，`HttpOnly`、`SameSite=Lax`、路径 `/`。写请求带匹配的单一 `Origin`，已登录的写操作另带唯一的 `X-CSRF-Token`（重复返回 403），值取登录或会话查询的 `csrf_token`。登录校验来源和凭据，无需 CSRF 令牌。注册使用单独的令牌。部署时优先匹配 `NETSENTINEL_PUBLIC_ORIGIN`，未配置时仅接受本机回环来源。HTTPS 来源下设置 `Secure`。
+- 已登录请求携带单账号或按账号区分的会话 Cookie，有效期 8 小时，`HttpOnly`、`SameSite=Lax`、路径 `/`。写请求带匹配的单一 `Origin`，已登录的写操作另带唯一的 `X-CSRF-Token`（重复返回 403），值取登录或会话查询的 `csrf_token`。登录校验来源和凭据，无需 CSRF 令牌。注册使用单独的令牌。部署时优先匹配 `NETSENTINEL_PUBLIC_ORIGIN`，未配置时仅接受本机回环来源。HTTPS 来源下设置 `Secure`。
 - 表中标“需键”的操作必须发送单个 `Idempotency-Key`，值为 8–128 位 ASCII 字母、数字、下划线或短横线，日志源上限 64 位。对同一操作者的同一操作，超时后用原键和原参数重试可取回原记录，状态可能已推进。在幂等记录有效期内，同一键下的规范化请求摘要不同会触发 409。手动任务仅调整规则排列顺序不改变摘要，沙箱任务过期后原键可能创建新任务。新意图使用新键。并发更新另校验版本，遇到冲突先读取最新对象并核对输入。
 - 成功响应默认为 200，JSON 包含 `data` 和 `request_id`，错误时用 `error` 取代 `data`。同一标识出现在 `X-Request-ID` 响应头，缓存策略为 `no-store`。HEAD 与 204 无正文。可选字段可能省略，部分字段尚无值时返回 `null`。202 表示已受理，仍需查询业务状态。
 - 列表 `q` 最多 256 字节，去除首尾空白，名称与规则 ID 按字面子串匹配，ASCII 不分大小写，其他 ID 精确匹配。时间范围含两端。数据集与任务列表和详情提供 `display_name,row_version`。显示名称最多 80 个字符，空字符串恢复默认显示。列表批量操作按对象分别提交，版本冲突返回 409，每个成功写入单独审计。
@@ -33,6 +33,7 @@
 | `GET /api/v1/health/ready` | 公开 | 返回 `status,checks,engine_semantics_version`。检查项为 `api,database,directory`，未就绪时 503 仍返回 `data`，失败项值为 `unavailable` |
 | `HEAD /api/v1/health/ready` | 公开 | 同一就绪检查，200 或 503 |
 | `POST /api/v1/auth/login` | 公开 | `username,password`，上限 4 KiB。设置会话 Cookie，返回会话 |
+| `GET /api/v1/auth/accounts` | 全部 | 根据请求中有效的会话 Cookie 返回当前浏览器已登录的账号数组，每项含 `id,username,role`。无有效会话返回 401，不返回令牌 |
 | `GET /api/v1/auth/me` | 全部 | 返回会话，含 `user{id,username,role}`、`permissions[]`、`csrf_token` |
 | `POST /api/v1/auth/logout` | 全部 | 无需正文，撤销会话并清除 Cookie，204 |
 | `GET /api/v1/auth/registration-token` | 公开 | 返回 `csrf_token`，同时设置仅限注册路径的 `netsentinel_registration` Cookie，`HttpOnly`、`SameSite=Strict`，有效 15 分钟 |
@@ -45,6 +46,13 @@
 | `GET /api/v1/audit-logs` | 全部 | 分页，可按 `actor_id,action,object_type,object_id,from_us,to_us` 筛选，返回 `id,actor_id,actor_username,action,object_type,object_id,request_id,change,result,created_at_us`，按创建时间倒序 |
 
 账号返回 `id,username,role,enabled,registration_pending,row_version,created_at_us`。用户名为 3–32 位小写英文字母、数字或下划线，新密码至少 12 字符且 UTF-8 最多 72 字节。角色或启用状态变化、重置密码都会撤销目标账号的会话。过期版本返回 409 `VERSION_CONFLICT`，停用或降级最后一个启用的管理员返回 409 `LAST_ADMIN_REQUIRED`。
+
+### 多账号会话
+
+- 旧客户端不传 `X-NetSentinel-Account` 时，登录、会话查询、业务请求和退出仍使用 `netsentinel_session`。
+- Web 登录发送 `X-NetSentinel-Account: new`。成功后设置 `netsentinel_session_<用户 ID>`，只轮换当前浏览器该账号的旧会话。已有 8 个有效账号时新增登录返回 409 `ACCOUNT_LIMIT`。登录失败不影响已有会话。
+- 切换账号时，向 `GET /api/v1/auth/me` 发送 `X-NetSentinel-Account: <用户 ID>`。后续业务请求和退出均带同一标识。服务端核对会话归属，兼容属于同一用户的旧 Cookie。标识重复、所选 Cookie 重复、身份不符或会话已失效返回 401，不会改用其他账号。写入只接受所选会话的 CSRF 令牌。
+- 列表与切换不延长有效期。退出仅清除所选会话。账号停用、角色变化和重置密码仍撤销目标用户的所有会话。部署先更新 API，再更新 Web。
 
 ### 会话权限与按钮
 
