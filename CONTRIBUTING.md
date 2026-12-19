@@ -2,7 +2,7 @@
 
 ## 开始任务
 
-阅读 [README](README.md)、[详细项目计划书](Documentation/Planning/01_详细项目计划书.md) 及相关设计。项目根目录或工作目录存在 `AGENTS.md`、`DESIGN.md` 时，按其约束执行。
+阅读 [README](README.md)、[项目协作规范](AGENTS.md)和[详细项目计划书](Documentation/Planning/01_详细项目计划书.md)。从[文档目录](Documentation/README.md)查找相关设计与验收记录。界面改动同时遵循[设计规范](DESIGN.md)。
 
 通过 Issue 记录需求、缺陷、开发或文档任务、需求变更。关联 UC/US、WP、规则或测试编号，填写负责人、验收标准及目标增量。任务一般拆分为 4—12 人时，依赖任务通过 Issue 关联。同一业务主题的相似需求优先合并为一个 Issue，在正文保留各用户故事和验收编号；避免为每条需求机械创建独立 Issue。只有负责人、依赖或交付边界需要独立跟踪时再拆分。
 
@@ -10,7 +10,7 @@
 
 功能、修复和文档分支沿用 `feat/<issue>-<topic>`、`fix/<issue>-<topic>`、`docs/<issue>-<topic>`，仓库配置使用 `chore/<issue>-<topic>`。提交说明写明意图，可使用 `feat`、`fix`、`docs`、`test`、`ci`、`chore` 类型。
 
-PR 填写变更目的、关联 Issue、验证记录和兼容性影响，邀请至少一名其他成员人工 Review。远端默认分支和集成分支均为 `main`；新建 PR 时以 `main` 为目标分支，并在 `CI 结果` 通过、讨论处理完成及人工批准后合并。
+按 [PR 模板](.github/pull_request_template.md)填写变更目的、关联 Issue、验证记录和兼容性影响，邀请至少一名其他成员人工 Review。PR 以 `main` 为目标分支，待 `CI 结果` 通过、讨论处理完成及人工批准后合并。
 
 需求基线变更先提交需求变更 Issue，记录原需求、新需求、原因、工期及数据/API/测试影响、审批人和生效版本。需求基线使用 `srs-v1.0.0`，产品增量使用 `v0.1.0`、`v0.2.0`、`v0.3.0`。AI 辅助工作按实际记录使用范围、人工核验和修改或拒绝情况。
 
@@ -22,11 +22,14 @@ PR 填写变更目的、关联 Issue、验证记录和兼容性影响，邀请�
 
 ```sh
 python Documentation/check_links.py
+python -m unittest discover -s Documentation -p "test_check_links.py"
 python models/check_models.py
 python Documentation/Delivery/check_delivery.py
 python -m unittest discover -s Documentation/Delivery -p "test_check_delivery.py"
 python -m unittest discover -s deploy -p "test_*.py"
 ```
+
+新增或移动文档时，同步更新[文档目录](Documentation/README.md)和引用它的章节链接。[链接检查](Documentation/check_links.py)验证本地路径及维护范围内 Markdown 的井号标题，跳过围栏代码块和外部网址。修改[交付索引](Documentation/Delivery/README.md)时从清单重新生成。
 
 Markdown 使用以下命令检查。
 
