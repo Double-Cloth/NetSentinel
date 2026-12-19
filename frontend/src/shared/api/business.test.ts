@@ -66,6 +66,14 @@ describe('业务 API', () => {
     expect(datetimeValue('1796032800000000')).toBe('2026-11-30T10:00:00')
     expect(datetimeValue('invalid')).toBe('')
   })
+  it.each(['GET', 'POST'])('%s 请求收到成功头后断流，标记为临时故障', async method => {
+    const response = new Response(new ReadableStream({ start(stream) { stream.error(new TypeError('断流')) } }),
+      { headers: { 'X-Request-ID': 'test-id' } })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+    await expect(requestAPI('/tasks', { method })).rejects.toMatchObject({
+      status: 0, requestId: 'test-id', message: expect.stringContaining(method === 'POST' ? '先核对' : '传输中断'),
+    })
+  })
   it('读取响应正文时取消仍保留取消原因', async () => {
     const controller = new AbortController()
     const response = new Response(new ReadableStream({

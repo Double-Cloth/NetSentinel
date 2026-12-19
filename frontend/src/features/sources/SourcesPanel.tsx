@@ -12,28 +12,7 @@ import type { Session } from '../../shared/api/session'
 import { CreateButton, PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { classifications, formats } from '../datasets/types'
-
-interface SourceInput {
-  name: string
-  format: string
-  year?: number
-  timezone?: string
-  interval_seconds: number
-  enabled: boolean
-}
-
-interface Source extends SourceInput {
-  id: string
-  row_version: number
-  health: 'pending' | 'uncollected' | 'healthy' | 'backlogged' | 'failed' | 'disabled' | 'deleted'
-  last_success_at_us: number | null
-  last_success_age_us: number | null
-  next_collection_at_us: number | null
-  last_error: { code: string; phase: string; message: string } | null
-  next_offset: number
-  next_line: number
-  generation?: string
-}
+import { SourceHealth, refreshSources, sourceHealth, sourcePath, utcTime, type Source, type SourceInput } from './source'
 
 interface Attempt {
   id: string
@@ -51,50 +30,11 @@ interface Attempt {
 
 interface Option { source_ref: string; label: string }
 
-const sourceHealth = { pending: '待授权', uncollected: '尚未采集', healthy: '运行正常', backlogged: '采集积压', failed: '采集失败', disabled: '已停用' }
-const healthLabels = { ...sourceHealth, deleted: '已删除' }
 const attemptLabels = { queued: '排队中', running: '读取与处理', succeeded: '已完成', failed: '失败' }
 const attemptKinds = { scheduled: '定时采集', retry: '手动重试', test: '连接测试' }
 
-const sourcePath = '/sources'
-function utcTime(value: number | null) { return value === null ? '—' : formatTime(value) }
-const refreshSources = () => true
 function pendingAttempt(attempt: Attempt) { return attempt.status === 'queued' || attempt.status === 'running' }
 function pendingAttempts(page: Page<Attempt>) { return page.items.some(pendingAttempt) }
-
-function SourceHealth({ health }: Pick<Source, 'health'>) {
-  const tone = health === 'failed' ? 'danger' : health === 'backlogged' ? 'warning' : health === 'healthy' ? 'success' : undefined
-  return <span className="state" data-tone={tone}>{healthLabels[health]}</span>
-}
-
-export function RecentSources({ session, onNavigate }: Pick<Navigation, 'onNavigate'> & { session: Session }) {
-  const query = useAPI<Page<Source>>('/log-sources?order=attention&limit=3', { pollWhen: refreshSources })
-  return <section className="panel sources-preview" aria-labelledby="recent-sources-heading">
-    <div className="section-heading"><h2 id="recent-sources-heading">日志源状态</h2><a href={sourcePath} onClick={event => onNavigate(event, sourcePath)}>查看全部来源<Icon name="arrow" size={16} /></a></div>
-    <QueryState {...query} retry={query.reload} />
-    {query.data && (query.data.items.length === 0
-      ? <div className="overview-empty">
-          <Icon name="database" size={26} /><strong>尚未配置日志源</strong>
-          {session.permissions.includes('sources.manage')
-            ? <a href={sourcePath} onClick={event => onNavigate(event, sourcePath)}>添加授权来源<Icon name="arrow" size={16} /></a>
-            : '请联系管理员配置采集。'}
-        </div>
-      : <ul className="recent-list">{query.data.items.map(source => {
-        const url = sourcePath + '/' + source.id
-        const age = source.last_success_age_us
-        return <li key={source.id}>
-          <a href={url} onClick={event => onNavigate(event, url)}>{source.name}</a>
-          <SourceHealth health={source.health} />
-          <div className="source-times">
-            <span>最近成功 {utcTime(source.last_success_at_us)}</span>
-            <span>下次采集 {source.enabled ? utcTime(source.next_collection_at_us) : '已停用'}</span>
-          </div>
-          {age != null && <small>{Math.floor(age / 1e6)} 秒前成功</small>}
-          {source.enabled && source.last_error && <strong className="attention">{source.last_error.message}</strong>}
-        </li>
-      })}</ul>)}
-  </section>
-}
 
 function SourcesTable({ query, onNavigate, session, onPage, adding }: Pick<Navigation, 'onNavigate'> & {
   query: ReturnType<typeof useAPI<Page<Source>>>

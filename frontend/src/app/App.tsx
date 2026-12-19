@@ -10,12 +10,20 @@ import type { Session } from '../shared/api/session'
 import { Shortcuts } from './Shortcuts'
 import { Overview } from '../features/overview/Overview'
 import { roleNames, roleSummary } from '../shared/api/session'
-import { SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
-import { NotificationsPanel } from '../features/notifications/NotificationsPanel'
 import { settingsPath } from '../features/notifications/delivery'
-import { AlertsPanel, AlertDetail } from '../features/analysis/AlertsPanel'
-import { SandboxDetail } from '../features/analysis/SandboxPanel'
 
+const SourceDetail = lazy(() => import('../features/sources/SourcesPanel')
+  .then(module => ({ default: module.SourceDetail })).catch(pageFailure))
+const SourcesPanel = lazy(() => import('../features/sources/SourcesPanel')
+  .then(module => ({ default: module.SourcesPanel })).catch(pageFailure))
+const NotificationsPanel = lazy(() => import('../features/notifications/NotificationsPanel')
+  .then(module => ({ default: module.NotificationsPanel })).catch(pageFailure))
+const AlertsPanel = lazy(() => import('../features/analysis/AlertsPanel')
+  .then(module => ({ default: module.AlertsPanel })).catch(pageFailure))
+const AlertDetail = lazy(() => import('../features/analysis/AlertsPanel')
+  .then(module => ({ default: module.AlertDetail })).catch(pageFailure))
+const SandboxDetail = lazy(() => import('../features/analysis/SandboxPanel')
+  .then(module => ({ default: module.SandboxDetail })).catch(pageFailure))
 const DatasetsPanel = lazy(() => import('../features/datasets/DatasetsPanel')
   .then(module => ({ default: module.DatasetsPanel })).catch(pageFailure))
 const DatasetDetail = lazy(() => import('../features/datasets/DatasetDetail')
