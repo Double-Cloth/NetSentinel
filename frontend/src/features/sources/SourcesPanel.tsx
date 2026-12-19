@@ -1,4 +1,6 @@
 import { asConnection, ConnectionFields, connectionDraft, type Access } from './ConnectionFields'
+import { connectionChanged, entryConnection, manifestTemplate, readManifest } from './sourceManifest'
+import { SourceJSON } from './SourceJSON'
 import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
@@ -6,7 +8,7 @@ import { useConfirm } from '../../shared/ui/useConfirm'
 import { column } from '../../shared/ui/column'
 import { Alert, Button, Checkbox, Empty, Input, Radio, Select } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
-import { useRef, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -246,18 +248,24 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const canBind = !source || source.health === 'pending'
   const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind, retainOnRefresh: true })
   const access = useAPI<Access>('/log-sources/connection-options', { retainOnRefresh: true })
-  const [method, setMethod] = useState<'direct' | 'manifest' | 'later'>()
+  const [method, setMethod] = useState<'direct' | 'json' | 'manifest' | 'later'>()
   const [ref, setRef] = useState('')
+  const [raw, setRaw] = useState<string>()
+  const [entryRef, setEntryRef] = useState('')
+  const manifest = useMemo(() => raw === undefined ? { entries: [], error: '' } : readManifest(raw), [raw])
+  const selected = manifest.entries.length === 1 ? manifest.entries[0] : manifest.entries.find(item => item.ref === entryRef)
   const [draft, setDraft] = useState<ReturnType<typeof connectionDraft>>()
   const [saved, setSaved] = useState(source?.connection)
   const original = saved ?? source?.connection
   const available = !!access.data?.targets?.length
-  const mode = !canBind && original ? 'direct' : method ?? (available && canBind ? 'direct' : 'manifest')
+  const mode = method ?? (original || (available && canBind) ? 'direct' : 'manifest')
   const direct = mode === 'direct'
+  const json = mode === 'json'
   const connection = draft ?? connectionDraft(original, access.data?.targets)
   const selectedRef = canBind && mode === 'manifest' && options.data?.some(item => item.source_ref === ref) ? ref : ''
   const incomplete = canBind && mode === 'manifest' && (!selectedRef || options.loading || !!options.error)
-  const sendConnection = direct && (!original || !!draft)
+  const edited = json && selected ? entryConnection(selected) : asConnection(connection)
+  const sendConnection = (direct || json) && connectionChanged(edited, original)
   const [format, setFormat] = useState(source?.format ?? 'ssh_rfc3339')
   const [version, setVersion] = useState(source?.row_version)
   const [pending, setPending] = useState(false)
@@ -268,7 +276,25 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const summary = useRef<HTMLParagraphElement>(null)
   const request = useRef<{ signature: string; key: string }>(null)
   const title = source ? 'edit-source-heading' : 'create-source-heading'
-  const disabled = pending || stale || conflict || incomplete || (sendConnection && !available)
+  const disabled = pending || stale || conflict || incomplete || (sendConnection && !available) ||
+    (json && (!selected || !!manifest.error))
+
+  async function switchMethod(next: typeof mode) {
+    if (next === 'json' && raw === undefined) {
+      const name = document.querySelector<HTMLInputElement>('#source-name')?.value.trim() ?? ''
+      setRaw(manifestTemplate(asConnection(connection), name))
+    }
+    if (next === 'direct' && raw !== undefined) {
+      if (!selected) {
+        if (!await confirm('清单格式不完整或尚未选择条目。切回表单会丢弃这份 JSON。', '放弃 JSON')) return
+        setRaw(undefined)
+      } else {
+        setDraft(connectionDraft(selected))
+      }
+    }
+    setMethod(next)
+    setError(''); setInvalid('')
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -276,7 +302,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
     const data = new FormData(event.currentTarget)
     const input: SourceInput = { name: String(data.get('name')).trim(), format, interval_seconds: Number(data.get('interval_seconds')),
       enabled: data.get('enabled') === 'on', ...(format === 'ssh_rfc3164' && { year: Number(data.get('year')), timezone: String(data.get('timezone')).trim() }) }
-    if (sendConnection && (!connection.host_key_file || !connection.private_key_file)) {
+    if (direct && sendConnection && (!connection.host_key_file || !connection.private_key_file)) {
       const missing = !connection.host_key_file ? 'host_key_file' : 'private_key_file'
       setInvalid('/connection/' + missing)
       document.getElementById(missing)?.focus()
@@ -287,7 +313,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
       ? '将按计划拉取日志，匹配的规则可能创建告警并触发通知。'
       : '将停止后续定时采集，保留已有批次和告警。', input.enabled ? '启用采集' : '停用采集', !input.enabled)) return
     const payload = { ...input, ...(source && { row_version: version }), ...(selectedRef && { source_ref: selectedRef }),
-      ...(sendConnection && { connection: asConnection(connection) }) }
+      ...(sendConnection && { connection: edited }) }
     const signature = JSON.stringify(payload)
     const key = request.current?.signature === signature ? request.current.key : crypto.randomUUID()
     request.current = { signature, key }
@@ -305,6 +331,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
       }
       if (payload.connection) setSaved(payload.connection)
       setDraft(undefined)
+      if (!json) { setRaw(undefined); setEntryRef(''); setMethod(undefined) }
       request.current = null
       setDirty(false); setVersion(updated.row_version)
       setNotice(updated.health === 'pending' ? '主机已保存。请配置 SFTP 连接或绑定授权条目。' : updated.enabled ? '采集计划已保存，请在采集记录中核对结果。' : '已保存。建议测试连接后启用采集。')
@@ -330,24 +357,32 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
     return invalid === path ? { 'aria-invalid': true, 'aria-describedby': title + '-error' } : {}
   }
 
-  return <form data-unsaved={dirty} onChange={() => setDirty(true)} inert={pending} aria-busy={pending}
+  return <form data-unsaved={dirty} onChange={event => {
+    if (event.target instanceof HTMLInputElement && !['radio', 'file'].includes(event.target.type)) setDirty(true)
+  }} inert={pending} aria-busy={pending}
     className="business-form source-form" method="post" action="/api/v1/log-sources"
     aria-labelledby={source ? title : undefined} aria-label={source ? undefined : '添加主机'} onSubmit={submit}>
-    {canBind && <div className="field">
+    {(canBind || original || available) && <div className="field">
       <Radio.Group className="setup-modes" aria-label="连接方式" value={mode} optionType="button"
-        onChange={event => { setMethod(event.target.value); setDirty(true) }}>
+        onChange={event => void switchMethod(event.target.value)}>
         <Radio.Button value="direct">手动配置 SFTP</Radio.Button>
-        <Radio.Button value="manifest">sources.json</Radio.Button>
-        <Radio.Button value="later">稍后配置</Radio.Button>
+        <Radio.Button value="json">编辑 sources.json</Radio.Button>
+        {(canBind || !original) && <Radio.Button value="manifest">{canBind ? '绑定授权条目' : '沿用原连接'}</Radio.Button>}
+        {canBind && <Radio.Button value="later">稍后配置</Radio.Button>}
       </Radio.Group>
       <small>{direct ? '在面板填写连接参数，保存到本机数据库。密钥只从服务器的授权目录选择。'
-        : mode === 'manifest' ? '使用服务器已加载的授权清单。地址、账号、路径和密钥均沿用所选条目。'
+        : json ? '保存主机只将当前连接写入数据库。下载清单可保留完整文件，服务器上的只读清单不会改动。'
+        : mode === 'manifest' ? '沿用服务器已加载的连接参数，无需填写密钥和路径。'
           : '只登记主机与采集计划。以后在详情页补齐连接，才能测试或启用采集。'}</small>
     </div>}
     <QueryState {...access} retry={access.reload} />
-    {direct && access.data && !available && <Alert showIcon type="warning" title="尚未开放手动配置"
-      description="请先挂载只读密钥目录并设置 NETSENTINEL_SOURCE_TARGETS，再重启 API。也可改用授权清单或稍后配置。" />}
+    {(direct || json) && access.data && !available && <Alert showIcon type="warning" title="尚未开放手动配置"
+      description="保存连接前请挂载只读密钥目录并设置 NETSENTINEL_SOURCE_TARGETS，再重启 API。仍可编辑和下载清单，或绑定授权条目。" />}
     <div className="source-fields">
+      {json && <SourceJSON raw={raw ?? ''} entries={manifest.entries} selected={selected} access={access.data}
+        error={manifest.error} invalid={invalid}
+        onChange={(text, replace) => { setRaw(text); if (replace) setEntryRef(''); setDirty(true) }}
+        onSelect={value => { setEntryRef(value); setDirty(true) }} />}
       <div className="source-plan">
         <h3><Icon name="clock" />采集计划</h3>
         {canBind && mode === 'manifest' && <div className="field full">
@@ -377,18 +412,18 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
         </>}
         <div className="field"><label htmlFor="source-interval">采集间隔（秒）</label>
           <Input title="30 至 3600 秒" id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /><small>检查新日志的间隔，30–3600 秒。</small></div>
-        {!canBind && !original && available && <Checkbox checked={direct} onChange={event => {
-          setMethod(event.target.checked ? 'direct' : 'later'); setDirty(true)
-        }}>重新配置 SFTP 连接</Checkbox>}
         <div className="field full">
-          <Checkbox key={mode} disabled={canBind && mode === 'later'} id="source-enabled" name="enabled"
+          <Checkbox key={mode === 'later' ? 'later' : 'configured'} disabled={canBind && mode === 'later'} id="source-enabled" name="enabled"
             aria-describedby={source?.generation ? undefined : 'source-first-read'} defaultChecked={source?.enabled ?? false}>启用定时采集</Checkbox>
           {source?.generation && <small>按间隔自动读取新日志，停用后保留断点。</small>}
           {!source?.generation && <small id="source-first-read">启用后按间隔拉取。首次采集从头读取，历史记录也可能触发告警。</small>}
         </div>
       </div>
       {direct && available && access.data && <ConnectionFields draft={connection} access={access.data} invalid={invalid}
-        onChange={next => { setDraft(next); setDirty(true) }} />}
+        onChange={next => {
+          setDraft(next); setDirty(true)
+          if (selected) setRaw(JSON.stringify(manifest.entries.map(item => item === selected ? { ...item, ...asConnection(next) } : item), null, 2))
+        }} />}
     </div>
     <p id={title + '-error'} ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
     {conflict && source && <Button disabled={pending} onClick={async () => {

@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import * as business from '../../shared/api/business'
 import { RecentSources } from '../overview/RecentSources'
 import { asConnection, connectionDraft } from './ConnectionFields'
+import { SourceJSON } from './SourceJSON'
+import { connectionChanged, entryConnection, manifestTemplate, readManifest } from './sourceManifest'
 import { SourceDetail, SourcesPanel } from './SourcesPanel'
 import { watchSuccessAge } from './SuccessAge'
 
@@ -106,7 +108,7 @@ it('管理员可编辑连接与轮转，审计者不请求密钥选项', () => {
   mock.mockClear()
   const reader = renderToStaticMarkup(<SourceDetail {...props} id="S1" session={{ ...props.session,
     user: { ...props.session.user, role: 'auditor' }, permissions: [] }} />)
-  expect(reader).not.toMatch(/客户端私钥|192[.]0[.]2[.]5|host[.]pub/)
+  expect(reader).not.toMatch(/编辑 sources[.]json|客户端私钥|192[.]0[.]2[.]5|host[.]pub/)
   expect(mock.mock.calls.some(([path]) => path.endsWith('/connection-options'))).toBe(false)
 })
 
@@ -116,9 +118,49 @@ it('待授权主机可选择清单、手动配置或暂存，未选择条目时�
     loading: false, error: undefined, reload: vi.fn(),
   }))
   const html = renderToStaticMarkup(<SourceDetail {...props} id="S1" />)
-  for (const text of ['手动配置 SFTP', 'sources.json', '稍后配置', '暂无未绑定条目', '检查新日志的间隔']) {
+  for (const text of ['手动配置 SFTP', '编辑 sources.json', '绑定授权条目', '稍后配置', '暂无未绑定条目', '检查新日志的间隔']) {
     expect(html).toContain(text)
   }
   expect(html).toMatch(/<button[^>]*disabled[^>]*><span>保存日志源/)
   expect(html).not.toContain('id="source-ip"')
+})
+
+const connection = { address: '[2001:db8::1]:2222', user: 'reader', log_path: '/export/ssh.log',
+  generation_path: '/export/generation', host_key_file: 'host.pub', private_key_file: 'reader' }
+const entry = { ref: 'host-1', label: '主机一', ...connection }
+
+it('表单转清单再转回连接，保留 IPv6 与密钥引用，忽略清单元数据和缺省开关', () => {
+  const manifest = readManifest(manifestTemplate(asConnection(connectionDraft(connection)), '主机一'))
+  expect(manifest.error).toBe('')
+  expect(manifest.entries[0]).toMatchObject({ ref: 'source-1', label: '主机一' })
+  const result = entryConnection(manifest.entries[0])
+  expect(result).toEqual({ ...connection, allow_generation_handoff: false })
+  expect(connectionChanged(result, connection)).toBe(false)
+  expect(connectionChanged({ ...result, allow_generation_handoff: true }, connection)).toBe(true)
+})
+
+it('整份清单可编辑、格式化和下载，多条时提供明确的保存选择', () => {
+  const raw = JSON.stringify([entry, { ...entry, ref: 'two', label: '带有 "引号": 第二台', address: '192.0.2.2:22' }])
+  const manifest = readManifest(raw)
+  expect(manifest.error).toBe('')
+  expect(entryConnection(manifest.entries[1])).toEqual({ ...connection, address: '192.0.2.2:22' })
+  const html = renderToStaticMarkup(<SourceJSON raw={raw} {...manifest} invalid="" onChange={vi.fn()} onSelect={vi.fn()} />)
+  for (const text of ['<textarea', 'id="source-json"', '打开文件', '格式化', '下载清单', '本次保存的条目', '字段说明与可用密钥']) {
+    expect(html).toContain(text)
+  }
+})
+
+it.each([
+  ['[', 'JSON 格式'], ['{}', '1–32'], ['[]', '1–32'], ['[null]', '对象'],
+  [JSON.stringify(Array(33).fill(entry)), '1–32'], ['测'.repeat(22000), '64 KiB'],
+  [JSON.stringify([entry, entry]), 'ref 重复'],
+  [JSON.stringify([entry]).replace('"ref":', '"ref":"old","ref":'), '重复填写'],
+  [JSON.stringify([{ ...entry, password: '禁止' }]), '不支持字段'],
+  [JSON.stringify([{ ...entry, allow_generation_handoff: 1 }]), 'allow_generation_handoff'],
+  [JSON.stringify([{ ...entry, user: null }]), 'user'],
+  [JSON.stringify([{ ...entry, address: '999.1.1.1:22' }]), 'address'],
+  [JSON.stringify([{ ...entry, host_key_file: '../host.pub' }]), 'host_key_file'],
+  [JSON.stringify([{ ...entry, generation_path: entry.log_path }]), 'generation_path'],
+])('错误清单给出字段或格式提示（用例 %#）', (raw, expected) => {
+  expect(readManifest(raw).error).toContain(expected)
 })
