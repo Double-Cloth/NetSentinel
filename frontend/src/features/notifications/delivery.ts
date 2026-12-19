@@ -12,6 +12,7 @@ export interface Config {
   configured: boolean
   secret_configured: boolean
   key_available: boolean
+  webhook_masked?: string
 }
 
 export interface Delivery {

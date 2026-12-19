@@ -91,7 +91,7 @@ docker compose -f compose.yml -f deploy/compose.sources.yml down
 1. **仅首次启用**时，在仓库根目录双击 [notification-key.cmd](../notification-key.cmd) 或运行 `.\notification-key.cmd`，复制结果后按任意键退出。Linux 和 macOS 安装 OpenSSL 后运行 `sh deploy/notification-key.sh`。脚本每次输出一行新的 `NETSENTINEL_NOTIFICATION_KEY=...`，不会写文件。
 2. 将整行放入根目录 `.env` 并单独安全备份。不要提交或分享输出。**已有配置必须沿用原密钥**，更换会导致历史配置无法解密。直接运行 Go 时将该变量注入服务进程环境。
 3. 沿用[原启动模式](#启动模式)重新构建并创建容器，仅重启不会更新密钥或镜像。进入「系统设置 → 飞书通知与投递记录」，从飞书群的自定义机器人复制 Webhook。仅在机器人启用签名校验时填写飞书提供的签名密钥。
-4. 勾选启用并保存，再发送测试消息。受理后查看投递状态。更换机器人后请重新试发，重投历史记录仍使用原配置。
+4. 首次点「配置机器人」，已有配置点「编辑配置」。勾选启用并保存，返回概览后发送测试消息。受理后查看投递状态。更换机器人后请重新试发，重投历史记录仍使用原配置。
 
 旧版 API 镜像缺少根证书时可能显示 `NETWORK_ERROR`，请先重建镜像。若出现 `TLS_CERTIFICATE_ERROR`，检查 API 容器的根证书、系统时间和代理证书链。保留 HTTPS 证书校验。
 

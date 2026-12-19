@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Input, Tag } from 'antd'
+import { Alert, Button, Checkbox, Descriptions, Input, Tag } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useState, type FormEvent } from 'react'
 import { errorMessage, jsonRequest, requestAPI } from '../../shared/api/business'
@@ -22,8 +22,13 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [clear, setClear] = useState(false)
   const [enabled, setEnabled] = useState(config.enabled)
+
+  async function cancelEdit() {
+    if (!pending && (!dirty || await confirm('放弃未保存的通知配置？', '放弃修改'))) reload()
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -31,7 +36,7 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
     const fields = new FormData(event.currentTarget)
     const webhook = String(fields.get('webhook') ?? '').trim()
     const secret = String(fields.get('secret') ?? '').trim()
-    if ((webhook || (enabled && !config.configured)) && !/^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/[\w-]{1,128}$/.test(webhook)) {
+    if ((webhook || !config.configured) && !/^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/[\w-]{1,128}$/.test(webhook)) {
       setError('请从飞书群机器人设置中复制完整的 Webhook 地址。')
       event.currentTarget.querySelector<HTMLInputElement>('#notify-webhook')?.focus()
       return
@@ -67,7 +72,7 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
 
   return <section className="panel notification-panel" aria-labelledby="config-heading">
     <div className="section-heading">
-      <h2 id="config-heading">飞书群机器人</h2>
+      <h2 id="config-heading">{editing ? '编辑飞书机器人' : '飞书群机器人'}</h2>
       <Tag color={config.enabled ? 'success' : 'default'}>{config.enabled ? '已启用' : config.configured ? '已停用' : '未配置'}</Tag>
       {config.revision > 0 && <small>配置 v{config.revision}</small>}
     </div>
@@ -80,11 +85,25 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
           <li>将输出的整行复制到根目录 .env 并单独备份。已有密钥请沿用原值。</li>
           <li>按原启动方式重新创建 API 容器，再点「重新读取配置」。</li>
         </ol>} /> :
-      <form data-unsaved={dirty} aria-labelledby="config-heading" className="business-form notify-form" autoComplete="off" method="post" onSubmit={submit} onChange={() => { onEdit(config); setDirty(true); setError('') }}>
+      !editing ? <div className="business-form notify-form">
+        {config.configured ? <Descriptions size="small" column={{ xs: 1, sm: 1, md: 2, xl: 3 }} items={[
+          { key: 'hook', label: 'Webhook', children: config.webhook_masked ?? '已保存' },
+          { key: 'secret', label: '签名密钥', children: config.secret_configured ? '已配置' : '未配置' },
+          { key: 'scope', label: '自动通知', children: config.enabled ? '高危和严重告警' : '已暂停' },
+        ]} /> : <p>服务端密钥已就绪。连接飞书群机器人后，可自动接收高危和严重告警。</p>}
+        <div className="form-actions">
+          <small>{config.enabled ? '测试消息将发到已保存的飞书群。' : config.configured ? '启用并保存后可发送测试消息。' : '请准备好群机器人的 Webhook 地址。'}</small>
+          {config.enabled && <Button disabled={!!pending || conflict} loading={pending === 'test'} onClick={sendTest}>发送测试消息</Button>}
+          <Button type="primary" disabled={!!pending || conflict} onClick={() => { setEditing(true); setError('') }}>{config.configured ? '编辑配置' : '配置机器人'}</Button>
+        </div>
+      </div> :
+      <form data-unsaved={dirty} aria-labelledby="config-heading" className="business-form notify-form" autoComplete="off" method="post" onSubmit={submit}
+        onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) void cancelEdit() }}
+        onChange={() => { onEdit(config); setDirty(true); if (!conflict) setError('') }}>
         <div className="notify-fields">
           <div className="field">
             <label htmlFor="notify-webhook">Webhook 地址{config.configured && '（已保存）'}</label>
-            <Input.Password id="notify-webhook" name="webhook" autoComplete="new-password" disabled={!!pending} required={enabled && !config.configured}
+            <Input.Password autoFocus id="notify-webhook" name="webhook" autoComplete="new-password" disabled={!!pending} required={!config.configured}
               placeholder={config.configured ? '留空沿用原机器人' : 'https://open.feishu.cn/open-apis/bot/v2/hook/…'} />
             <small>在飞书群设置中添加自定义机器人，复制 Webhook 地址。</small>
           </div>
@@ -98,10 +117,9 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
         </div>
         <Checkbox checked={enabled} disabled={!!pending} onChange={event => setEnabled(event.target.checked)}>启用高危和严重告警的自动通知</Checkbox>
         <div className="form-actions">
-          <small>{dirty ? '有未保存的更改，请先保存。' : config.enabled ? '测试消息将发到已保存的飞书群。' : '启用并保存后可发送测试消息。'}</small>
-          {dirty && <Button disabled={!!pending} onClick={async () => { if (await confirm('放弃未保存的通知配置并重新读取？', '放弃修改')) reload() }}>放弃修改</Button>}
+          <small>{config.configured ? '留空保留已保存的凭据。' : '启用并保存后可发送测试消息。'}</small>
+          <Button disabled={!!pending} onClick={cancelEdit}>取消</Button>
           <Button htmlType="submit" type="primary" disabled={!!pending || changed || conflict || !dirty} loading={pending === 'save'}>保存通知配置</Button>
-          <Button disabled={!config.enabled || !!pending || changed || conflict || dirty} loading={pending === 'test'} onClick={sendTest}>发送测试消息</Button>
         </div>
       </form>}
     {changed && <Alert showIcon type="warning" title="通知配置已更新。已保留当前输入，放弃修改后可读取最新配置。" />}
