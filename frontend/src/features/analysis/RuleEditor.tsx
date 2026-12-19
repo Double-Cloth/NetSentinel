@@ -53,7 +53,7 @@ export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
   const query = useAPI('/rules/' + id, { enabled: !!id && allowed, load })
   if (!allowed) return <p>当前角色仅可访问已发布版本。</p>
   return <>
-    {id && <QueryState {...query} retry={query.reload} />}
+    {id && <QueryState {...query} />}
     {(!id || query.data) && <DraftForm session={session} initial={query.data} go={go} onNavigate={onNavigate} onSaved={query.reload} />}
   </>
 }

@@ -19,7 +19,9 @@ export function RefreshButton({ children, onClick, loading, disabled }: RefreshP
     htmlType="button" loading={loading} disabled={disabled || loading} onClick={onClick}>{children}</Button>
 }
 
-export function QueryState({ loading, error, retry, data, retryAt, reference }: { reference?: string; retryAt?: number; loading: boolean; data?: unknown; error?: string; retry: () => void }) {
+export function QueryState({ loading, error, reload, data, retryAt, reference }: {
+  loading: boolean; data?: unknown; error?: string; reference?: string; retryAt?: number; reload: () => void
+}) {
   const [waiting, setWaiting] = useState(false)
   const retryButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
   const retryArea = useRef<HTMLElement | null>(null)
@@ -47,7 +49,7 @@ export function QueryState({ loading, error, retry, data, retryAt, reference }: 
     description={reference && <details><summary>排查信息</summary><code>{reference}</code></details>}
     action={<Button ref={retryButton} disabled={waiting} icon={<Icon name="refresh" size={16} />} onClick={event => {
       retryArea.current = event.currentTarget.closest('section, [role="dialog"], main')
-      retry()
+      reload()
     }}>重新加载</Button>} />
   if (loading) return <span className="refreshing" aria-label="正在刷新"><Spin size="small" /></span>
   return null

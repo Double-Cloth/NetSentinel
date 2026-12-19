@@ -79,9 +79,9 @@ export function HostRules({ session, onEditing }: { session: Session; onEditing:
         onChange={(_, option) => void choose(!Array.isArray(option) ? option?.host : undefined)} />
       <span className="muted">{host ? '只影响该主机此类日志的新任务。' : '可搜索已登记的主机和补录过日志的主机。'}</span>
     </div>
-    <QueryState {...hosts} retry={hosts.reload} />
+    <QueryState {...hosts} />
     {hosts.data && !hosts.data.items.length && !search && !offset && <p>{editable ? '请先添加日志源主机，或在数据集页面补录日志。' : '暂无可查看的主机规则。'}</p>}
-    <QueryState {...selection} retry={selection.reload} />
+    <QueryState {...selection} />
     {host && <form data-unsaved={!!draft} className="host-options" onSubmit={event => { event.preventDefault(); void save() }}>
       {current && <>
         <p>{current.row_version ? '仅运行已勾选规则的最新版本。' : '目前沿用默认规则。'}{!editable ? '仅管理员可以修改。' : !current.row_version && '保存后只运行勾选的规则，新发布的其他规则需单独勾选。'}</p>

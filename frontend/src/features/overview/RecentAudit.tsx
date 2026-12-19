@@ -10,7 +10,7 @@ export function RecentAudit({ onNavigate }: Pick<Navigation, 'onNavigate'>) {
       <h2 id="recent-audit-heading">最近审计记录</h2>
       <RefreshButton loading={query.loading} onClick={query.reload}>刷新审计</RefreshButton>
     </div>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     {query.data && (query.data.items.length === 0 ? <p className="muted">暂无审计记录。</p> :
       <ul className="recent-list audit-preview">{query.data.items.map(entry => {
         const actor = entry.actor_username || '系统'

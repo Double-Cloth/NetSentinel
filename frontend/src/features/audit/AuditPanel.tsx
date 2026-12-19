@@ -21,7 +21,7 @@ export function AuditPanel({ search, go }: { search: string } & Pick<Navigation,
         { name: 'actor_id', label: '操作者 ID' }, { name: 'action', label: '动作', placeholder: '例如 users.create' },
         { name: 'object_id', label: '对象 ID' }, { name: 'object_type', label: '对象类型' },
       ]} />
-      <QueryState {...query} retry={query.reload} />
+      <QueryState {...query} />
       {query.data && <>
         {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的审计记录。" /> : <ResourceTable key={search} label="审计记录表" items={query.data.items} identify={entry => entry.id}
             groupBy={entry => formatTime(entry.created_at_us).slice(0, 10)} groupMode="date"

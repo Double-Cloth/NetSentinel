@@ -1,19 +1,14 @@
 import { withSearch, type Navigation } from './navigation'
-import { Button, Input, Modal } from 'antd'
+import { Button, Input, Modal, Select, type SelectProps } from 'antd'
 import { useId, useState, type ReactNode } from 'react'
 import { datetimeValue, filterParams, filterTime } from '../api/business'
-import { FilterSelect } from './FilterSelect'
 import { Icon } from './Icon'
 
 const viewKeys = new Set(['limit', 'offset', 'view', 'line', 'back', 'draft_offset', 'attempt', 'compare'])
 
-export function appliedCount(params: URLSearchParams) {
-  return Array.from(params).filter(([key, value]) => !viewKeys.has(key) && value).length
-}
-
-export function FilterPanel({ params, children, summary }: { params: URLSearchParams; children: ReactNode; summary?: ReactNode }) {
+function FilterPanel({ params, children, summary }: { params: URLSearchParams; children: ReactNode; summary: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const count = appliedCount(params)
+  const count = Array.from(params).filter(([key, value]) => !viewKeys.has(key) && value).length
   const close = () => setOpen(false)
   return <search>
     <div className="filter-toolbar">
@@ -30,11 +25,20 @@ export function FilterPanel({ params, children, summary }: { params: URLSearchPa
 
 type Field = { advanced?: boolean; name: string; label: string; options?: Record<string, string>; placeholder?: string }
 
+// URL 筛选由 FormData 单次读取，清空和回填时由 FilterForm 重建字段。
+function FilterSelect({ name, defaultValue, ...props }: SelectProps<string> & { name: string }) {
+  const [value, setValue] = useState(defaultValue ?? '')
+  return <>
+    <Select {...props} value={value} onChange={setValue} />
+    <input type="hidden" name={name} value={value} />
+  </>
+}
+
 export const sourceField = { name: 'source', label: '日志来源', options: { ssh: 'SSH', nginx: 'Nginx' } }
 export const datasetField = { advanced: true, name: 'dataset_id', label: '数据集 ID' }
 
 type FilterFormProps = Pick<Navigation, 'go'> & {
-  path: string; params: URLSearchParams; label: string; children?: ReactNode; view?: string; button?: string
+  path: string; params: URLSearchParams; label: string; view?: string; button?: string
   fields?: Field[]
   time?: boolean
   inline?: boolean
@@ -42,7 +46,7 @@ type FilterFormProps = Pick<Navigation, 'go'> & {
   adjust?: (params: URLSearchParams, action: string) => void
 }
 
-export function FilterForm({ path, params, label, children, fields = [], time, inline, view, button, extra, adjust, go }: FilterFormProps) {
+export function FilterForm({ path, params, label, fields = [], time, inline, view, button, extra, adjust, go }: FilterFormProps) {
   const [reset, setReset] = useState(0)
   function apply(next: URLSearchParams) {
     if (view) next.set('view', view)
@@ -83,7 +87,6 @@ export function FilterForm({ path, params, label, children, fields = [], time, i
         <div className="filter-fields">{advanced.map(field)}</div>
       </details>}
       {time && <TimeRange prefix={prefix} params={params} />}
-      {children}
       <div className="filter-actions">
         <Button htmlType="reset" type="text">清除筛选</Button>
         <Button htmlType="submit" color="primary" variant="outlined" icon={<Icon name="search" size={16} />}>{button ?? label}</Button>
@@ -112,7 +115,7 @@ export function FilterForm({ path, params, label, children, fields = [], time, i
   return <FilterPanel params={params} summary={summary}>{form}</FilterPanel>
 }
 
-export function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams }) {
+function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams }) {
   const from = datetimeValue(params.get('from_us'))
   const to = datetimeValue(params.get('to_us'))
   function checkOrder(input: HTMLInputElement) {

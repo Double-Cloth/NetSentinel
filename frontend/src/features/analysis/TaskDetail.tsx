@@ -31,7 +31,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
   }
   const task = query.data
   const sourceInput = useAPI<Dataset>('/datasets/' + (task?.dataset_id ?? ''), { enabled: !!task?.dataset_id })
-  if (!task) return <QueryState {...query} retry={query.reload} />
+  if (!task) return <QueryState {...query} />
 
   const sourceID = sourceInput.data?.batch?.source_id
   const rules = taskRules(task)
@@ -42,7 +42,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
   const alertsPath = '/alerts?task_id=' + id
   const inputPath = '/datasets/' + task.dataset_id
   return <>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     <section className="panel task-report" aria-labelledby="task-detail-heading">
       <div className="task-result" data-status={task.status}>
         <div className="task-conclusion" role="status">
@@ -87,7 +87,7 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
         {sourceID && <Button icon={<Icon name="layers" />} href={'/sources/' + sourceID}
           onClick={event => onNavigate(event, '/sources/' + sourceID)}>查看日志源与采集记录</Button>}
       </div>
-      <QueryState {...sourceInput} retry={sourceInput.reload} />
+      <QueryState {...sourceInput} />
     </section>
     <section className="panel task-rules" aria-labelledby="task-rules-heading">
       <h2 id="task-rules-heading">本次规则（{rules.length}）</h2>

@@ -41,7 +41,7 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
         { name: 'status', label: '任务状态', options: taskStatus },
         { name: 'origin', label: '触发方式', options: taskOrigins }, datasetField,
       ]} />
-      <QueryState {...query} retry={query.reload} />
+      <QueryState {...query} />
       {query.data && <>{query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的任务。请检查筛选条件、日志是否就绪，以及这台主机是否启用了规则。" /> : (
         <ResourceTable key={search} label="分析任务列表" groupBy={task => formatTime(task.created_at_us).slice(0, 10)} groupMode="date" items={query.data.items} identify={item => item.id}
             describe={task => (task.display_name || task.source_host) + ' · ' + formatTime(task.created_at_us)}

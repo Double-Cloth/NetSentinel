@@ -15,7 +15,7 @@ import { pageURL, type Navigation } from '../../shared/ui/navigation'
 
 export function DatasetDetail({ id, session, search, onNavigate, go }: Navigation & { session: Session; id: string; search: string }) {
   const confirm = useConfirm()
-  const dataset = useAPI<Dataset>(`/datasets/${encodeURIComponent(id)}`, { refreshAfterPurge: true, retainOnRefresh: true })
+  const dataset = useAPI<Dataset>(`/datasets/${encodeURIComponent(id)}`, { refreshAfterPurge: true })
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
   async function deleteDataset() {
@@ -59,7 +59,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
   }
   return <>
     {dataset.data && params.has('line') && <RawLinePanel key={params.get('line')} id={id} line={params.get('line')!} onClose={closeLine} />}
-    <QueryState {...dataset} retry={dataset.reload} />
+    <QueryState {...dataset} />
     {dataset.data && <section className="panel" aria-labelledby="dataset-summary">
       <div className="section-heading">
         <h2 id="dataset-summary">{dataset.data.source_host} · {formats[dataset.data.format]}</h2>
@@ -95,7 +95,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
         time={view === 'events'} fields={view === 'events' ? [
           sourceField, { name: 'src_ip', label: '来源 IP' }, { name: 'username', label: '事件用户名' },
         ] : [{ name: 'classification', label: '行分类', options: classifications }]} />
-      <QueryState {...query} retry={query.reload} />
+      <QueryState {...query} />
       {query.data && <>
         {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>没有符合条件的{view === 'events' ? '事件' : '原始行'}。</>} /> : <>{view === 'events' ?
           <ResourceTable key={queryParams.toString() + view} label="有序事件" responsive={false} identify={item => String(item.event_id)} items={query.data.items as LogEvent[]}
@@ -132,7 +132,7 @@ function RawLinePanel({ id, line, onClose }: { id: string; line: string; onClose
   return <section className="panel" aria-labelledby="raw-line-heading" onKeyDown={event => { if (event.key === 'Escape') onClose() }}>
     <div className="section-heading"><h2 id="raw-line-heading" tabIndex={-1}>第 {line} 行原文</h2>
       <Button onClick={onClose}>收起原文</Button>
-    </div><QueryState {...query} retry={query.reload} />
+    </div><QueryState {...query} />
     {query.data && <><p>{classifications[query.data.classification]} · {query.data.code ? diagnostic(query.data.code) : '已正常读取'}</p><pre className="raw-line">{query.data.text}</pre><details><summary>原文校验信息</summary><p>{query.data.code} · 字节偏移 {query.data.byte_offset} / 长度 {query.data.byte_length}</p><code>{query.data.raw_hash}</code></details></>}
   </section>
 }

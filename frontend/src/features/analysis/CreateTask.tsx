@@ -69,8 +69,8 @@ export function CreateTask({ session, datasetID, go, close }: { close?: () => vo
           notFoundContent={datasets.loading ? '正在查找…' : '没有可复核的数据集'} />
         {datasets.data?.has_more && <small>仅显示最近 100 条，请输入主机名、名称或编号缩小范围。</small>}
       </div>
-      <QueryState {...datasets} retry={datasets.reload} />
-      {!!value.trim() && <QueryState {...input} retry={input.reload} />}
+      <QueryState {...datasets} />
+      {!!value.trim() && <QueryState {...input} />}
       {input.data && <p role="status">{input.data.source_host} · {input.data.format.split('_')[0].toUpperCase()} · {input.data.valid_lines} 条有效事件</p>}
       {input.data && !input.loading && !ready && <Alert type="warning" showIcon title="该数据集尚未就绪或已删除，请选择其他数据集。" />}
       <div className="field">
@@ -115,7 +115,7 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
         showSearch={{ optionFilterProp: 'label' }} onChange={next => { setRuleID(next); setOffset(0); setVersion(undefined) }}
         options={rules.data?.map(entry => ({ value: entry.rule_id, label: `${entry.rule_id} · ${entry.name}` }))} />
     </div>
-    <QueryState {...rules} retry={rules.reload} />
+    <QueryState {...rules} />
     {rules.data?.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已发布规则。请管理员先发布规则。" />}
     {ruleID && <>
       <div className="field">
@@ -123,7 +123,7 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
         <Select id="task-rule-version" value={version} disabled={disabled || versions.loading || !!versions.error} placeholder="选择固定的发布版本"
           onChange={setVersion} options={compatible.map(entry => ({ value: entry.snapshot.version, label: `v${entry.snapshot.version} · ${entry.name}` }))} />
       </div>
-      <QueryState {...versions} retry={versions.reload} />
+      <QueryState {...versions} />
       {versions.data && !compatible.length && <p role="status">本页没有兼容版本，可翻页查找更早版本或选择其他规则。</p>}
       {versions.data && <PageControls page={versions.data} onPage={next => { if (!disabled) { setOffset(next); setVersion(undefined) } }} />}
       <Button htmlType="button" disabled={disabled || versions.loading || !!versions.error || !chosen || (!replacing && selection.length >= 100)} onClick={() => {

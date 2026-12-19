@@ -53,7 +53,7 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
     <p>使用当前候选规则，仅分析所选数据集，不产生正式告警或通知。结果保留 24 小时。</p>
     <p className="muted">最多 10000 条事件、200 个命中、2000 条证据，运行限时 15 秒。采集批次试跑不包含其他批次上下文。</p>
     {!source ? <p>请先在规则 JSON 中填写有效的 ssh 或 nginx 来源。</p> : <>
-      <QueryState {...datasets} retry={datasets.reload} />
+      <QueryState {...datasets} />
       <form className="business-form" aria-busy={pending} onSubmit={submit}>
         <div className="field"><label htmlFor="sandbox-dataset">试跑数据集（必选）</label>
           <Select id="sandbox-dataset" disabled={busy} value={selected?.id} onChange={value => {
@@ -73,7 +73,7 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
       {datasets.data && <PageControls page={datasets.data} onPage={setOffset} />}
     </>}
     {id && <><p><a href={'/rules/sandbox/' + id} onClick={event => onNavigate(event, '/rules/sandbox/' + id)}>打开本次试跑结果（可刷新恢复）</a></p>
-      <QueryState {...result} retry={result.reload} />{result.data && <SandboxResult key={result.data.id} task={result.data} onNavigate={onNavigate} />}</>}
+      <QueryState {...result} />{result.data && <SandboxResult key={result.data.id} task={result.data} onNavigate={onNavigate} />}</>}
   </section>
 }
 
@@ -82,7 +82,7 @@ export function SandboxDetail({ id, session, onNavigate }: { id: string; session
   const query = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: allowed, decode: decodeExactJSON })
   return <>
     {!allowed ? <p>当前角色不能查看沙箱结果。</p> : <section className="panel" aria-labelledby="sandbox-detail-heading">
-      <h2 id="sandbox-detail-heading">规则沙箱结果</h2><QueryState {...query} retry={query.reload} />
+      <h2 id="sandbox-detail-heading">规则沙箱结果</h2><QueryState {...query} />
       {query.data && <SandboxResult task={query.data} onNavigate={onNavigate} />}
     </section>}</>
 }

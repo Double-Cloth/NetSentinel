@@ -63,7 +63,6 @@ interface QueryOptions<T> {
   enabled?: boolean
   decode?: JSONDecoder
   view?: 'summary'
-  retainOnRefresh?: boolean
   refreshAfterPurge?: boolean
 }
 
@@ -140,7 +139,7 @@ export function useLiveUpdates() {
   return failed
 }
 
-export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, decode, view, retainOnRefresh = true, refreshAfterPurge }: QueryOptions<T> = {}) {
+export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, decode, view, refreshAfterPurge }: QueryOptions<T> = {}) {
   // 表示形式参与请求身份，不写入用户筛选条件或返回地址。
   const path = view ? resource + (resource.includes('?') ? '&' : '?') + 'view=' + view : resource
   const [revision, setRevision] = useState(0)
@@ -192,8 +191,8 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
           reference: error instanceof ApiError ? [error.code, error.requestId].filter(Boolean).join(' · ') : undefined,
           retryAt, signal }
         poll = transientFailure(error)
-        // 权限变化或资源消失立即清空。
-        setState(previous => poll && retainOnRefresh && path === previous.path
+        // 仅同一查询的临时故障保留旧值，权限变化或资源消失立即清空。
+        setState(previous => poll && path === previous.path
           ? { ...failed, data: previous.data, receivedAt: previous.receivedAt } : failed)
       } finally {
         busy = false
@@ -210,9 +209,9 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
       window.clearTimeout(timer)
       window.removeEventListener(dataChanged, refresh)
     }
-  }, [path, revision, enabled, decode, retainOnRefresh, load])
+  }, [path, revision, enabled, decode, load])
   const current = state.path === path && state.revision === revision && !state.signal?.aborted
-  const refreshing = retainOnRefresh && revision !== state.revision
+  const refreshing = revision !== state.revision
   const data = enabled && state.path === path && (current || refreshing) ? state.data : undefined
   const failed = enabled && current && state.error
   const lastSuccess = failed && data !== undefined && state.receivedAt !== undefined

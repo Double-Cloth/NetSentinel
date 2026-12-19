@@ -71,7 +71,7 @@ function MyActivity({ id, onNavigate }: Pick<Navigation, 'onNavigate'> & { id: s
     <div className="section-heading"><h2>最近操作</h2>
       <a href={href} onClick={event => onNavigate(event, href)}>全部记录<Icon name="arrow" size={14} /></a>
     </div>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     {query.data && (query.data.items.length ? <ol className="account-history">
       {query.data.items.map(entry => <li key={entry.id}>
         <div>{actions[entry.action] ?? entry.action}<small>{formatTime(entry.created_at_us).slice(0, 19)} UTC</small></div>
@@ -84,7 +84,7 @@ function MyActivity({ id, onNavigate }: Pick<Navigation, 'onNavigate'> & { id: s
 function UserAdministration({ session, search, go }: UsersProps) {
   const confirm = useConfirm()
   const params = new URLSearchParams(search)
-  const query = useAPI<Page<ManagedUser>>('/users?' + params, { retainOnRefresh: true })
+  const query = useAPI<Page<ManagedUser>>('/users?' + params)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   // undefined 表示编辑区关闭，null 对应新建用户。
@@ -110,7 +110,7 @@ function UserAdministration({ session, search, go }: UsersProps) {
         { name: 'q', label: '用户名或 ID' }, { name: 'role', label: '角色', options: roleNames },
         { name: 'status', label: '状态', options: { pending: '待审核', enabled: '启用', disabled: '停用' } },
       ]} />
-      <QueryState {...query} retry={query.reload} />
+      <QueryState {...query} />
       {query.data && <>
         {query.data.items.length ? <ResourceTable key={search} label="用户列表" items={query.data.items} identify={user => user.id}
             describe={user => user.username} reload={query.reload} disabled={saving || !!query.error || editing !== undefined}
@@ -184,7 +184,7 @@ function RegistrationSettingsPanel({ session }: { session: Session }) {
   }
   return <section className="panel" aria-labelledby="registration-settings-heading">
     <h2 id="registration-settings-heading">注册审核</h2>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     {query.data && <form key={reset + ':' + (editing?.row_version ?? query.data.row_version)} data-unsaved={!!editing} onSubmit={submit}>
       {changed && <Alert type="warning" showIcon title="审核设置已变化，请核对最新设置。"
         action={<Button onClick={resetSettings}>重新读取审核设置</Button>} />}

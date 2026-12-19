@@ -6,9 +6,8 @@ import { FilterForm, datasetField } from '../../shared/ui/FilterPanel'
 import { AlertDelivery } from '../notifications/DeliverySummary'
 import { DispositionPanel } from './DispositionPanel'
 import type { Session } from '../../shared/api/session'
-import { AlertExplanation } from './AlertExplanation'
 import { EvidenceTimeline } from './EvidenceTimeline'
-import { FindingSummary, Severity, formatGroup } from './FindingSummary'
+import { AlertFinding, Severity, formatGroup } from './FindingSummary'
 import { jsonRequest, requestAPI, useAPI, formatTime, type Page } from '../../shared/api/business'
 import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
@@ -20,7 +19,7 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
   params.delete('view')
   const canAct = session.permissions.includes('alerts.act')
   const mine = canAct && params.get('assignee_id') === session.user.id
-  const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', retainOnRefresh: true, refreshAfterPurge: true, decode: decodeExactJSON })
+  const query = useAPI<Page<AlertSummary> & { total: number }>('/alerts?' + params, { view: 'summary', refreshAfterPurge: true, decode: decodeExactJSON })
   return <>
     <p className="page-description">按主机查看本页告警。{canAct ? '打开证据可核对触发原因、认领告警或记录处理结果。' : '打开证据可核对触发原因和处置历史。'}</p>
     <section className="panel" aria-labelledby="alerts-heading">
@@ -40,7 +39,7 @@ export function AlertsPanel({ session, search, onNavigate, go }: Navigation & { 
           { name: 'src_ip', label: '证据来源 IP' }, { advanced: true, name: 'rule_id', label: '规则 ID' }, { advanced: true, name: 'task_id', label: '任务 ID' },
           datasetField, { advanced: true, name: 'assignee_id', label: '负责人 ID' },
         ]} />
-      <QueryState {...query} retry={query.reload} />
+      <QueryState {...query} />
       {query.data && <>
         {query.data.items.length === 0 ? query.data.total > 0
           ? <p>当前页为空，请返回第一页。</p>
@@ -86,7 +85,7 @@ function AlertTable({ alerts, onNavigate, returnTo, session, reload, disabled }:
 }
 
 export function AlertDetail({ id, session, search, onNavigate, go }: Navigation & { id: string; session: Session; search: string }) {
-  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeExactJSON, retainOnRefresh: true, refreshAfterPurge: true })
+  const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeExactJSON, refreshAfterPurge: true })
   const current = query.data
   const params = new URLSearchParams(search)
   const evidenceParams = new URLSearchParams(params)
@@ -94,7 +93,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
   const evidence = useAPI<Page<Evidence>>(`/alerts/${id}/evidence?${evidenceParams}`, { decode: decodeExactJSON, enabled: !!current })
   const finding = current?.finding
   return <>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     <div className="alert-detail">
       <div>
         {current && finding && <section className="panel" aria-labelledby="alert-detail-heading">
@@ -102,10 +101,10 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
             <h2 id="alert-detail-heading">命中信息 · {alertStatus[current.status] ?? current.status}</h2>
             <a className="disposition-link" href="#disposition-heading">告警处置与历史</a>
           </div>
-          <FindingSummary finding={finding}><AlertExplanation finding={finding} onNavigate={onNavigate} /></FindingSummary>
+          <AlertFinding finding={finding} onNavigate={onNavigate} />
           <AlertDelivery id={current.id} onNavigate={onNavigate} />
         </section>}
-        <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} retry={evidence.reload} />
+        <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} />
           {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, isTrigger: item.event.event_id === finding?.trigger_event_id, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><PageControls page={evidence.data} onPage={offset => go(pageURL('/alerts/' + id, params, offset))} /></>}
         </section>
       </div>

@@ -115,7 +115,7 @@ function AssigneeSelector({ selected, current, disabled, onSelect }: { selected?
       ...(selected && !users.data?.items.some(item => item.id === selected.id) ? [{ value: selected.id, label: selected.username }] : []),
       ...(users.data?.items ?? []).map(user => ({ value: user.id, disabled: user.id === current,
         label: <>{user.username} · {roleNames[user.role]}{user.id === current ? '（当前负责人）' : ''}</> })),
-    ]} /></div><QueryState {...users} retry={users.reload} />
+    ]} /></div><QueryState {...users} />
     {users.data && <PageControls page={users.data} onPage={setOffset} />}
   </>
 }
@@ -123,7 +123,7 @@ function AssigneeSelector({ selected, current, disabled, onSelect }: { selected?
 function ActionHistory({ id }: { id: string }) {
   const [offset, setOffset] = useState(0)
   const query = useAPI<Page<AlertAction>>(`/alerts/${id}/actions?limit=25&offset=${offset}`)
-  return <div className="action-history-section"><h3>处置历史</h3><QueryState {...query} retry={query.reload} />
+  return <div className="action-history-section"><h3>处置历史</h3><QueryState {...query} />
     {query.data && <>{query.data.items.length ? <ol className="action-history">{query.data.items.map(item => <li key={item.id}>
       <p><strong>{actionNames[item.action]}</strong> · {item.actor_username} · {formatTime(item.created_at_us)}</p>
       <p>{alertStatus[item.from_status]} → {alertStatus[item.to_status]} · 负责人：{item.from_assignee_username || '未认领'} → {item.to_assignee_username || '未认领'}</p>
