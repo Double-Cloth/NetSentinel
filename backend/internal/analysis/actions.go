@@ -189,14 +189,19 @@ func (s *Service) AlertActions(ctx context.Context, id string, limit, offset int
 	if !pagination.Valid(limit, offset) {
 		return page, ErrAlertInput
 	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return page, err
+	}
+	defer tx.Rollback()
 	var exists bool
-	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM alerts WHERE id=?)", id).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM alerts WHERE id=?)", id).Scan(&exists); err != nil {
 		return page, err
 	}
 	if !exists {
 		return page, ErrNotFound
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+actionColumns+actionJoins+`WHERE a.alert_id=? ORDER BY a.row_version DESC LIMIT ? OFFSET ?`, id, limit+1, offset)
+	rows, err := tx.QueryContext(ctx, `SELECT `+actionColumns+actionJoins+`WHERE a.alert_id=? ORDER BY a.row_version DESC LIMIT ? OFFSET ?`, id, limit+1, offset)
 	if err != nil {
 		return page, err
 	}

@@ -104,6 +104,12 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Helper()
 		return requestFor(t, role, method, path, body, contentType, key, csrf, want)
 	}
+	t.Run("缺少任务编号不能扩大查询范围，写入不能忽略额外参数", func(t *testing.T) {
+		requestFor(t, "auditor", "GET", "/tasks//alerts", nil, "", "", false, 404)
+		for _, path := range []string{"/tasks?dataset_id=extra", "/tasks/missing/rerun?rules=extra"} {
+			requestFor(t, "admin", "POST", path, []byte("{}"), "application/json", "invalid-query", true, 422)
+		}
+	})
 	t.Run("工作台指标权限与范围", func(t *testing.T) {
 		const path = "/metrics/summary"
 		requestFor(t, "", "GET", path, nil, "", "", false, 401)

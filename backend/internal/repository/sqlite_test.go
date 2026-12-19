@@ -7,12 +7,48 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/migrations"
 	"modernc.org/sqlite"
 )
+
+func BenchmarkReady(b *testing.B) {
+	store, err := Open(b.Context(), filepath.Join(b.TempDir(), "ready.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(b.Context()); err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		if err := store.Ready(b.Context()); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestMigrationHistoryMustBeContinuous(t *testing.T) {
+	store, err := Open(t.Context(), filepath.Join(t.TempDir(), "gap.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec("DELETE FROM schema_migrations WHERE name='0002_datasets.sql'"); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []func(context.Context) error{store.Ready, store.Migrate} {
+		if err := check(t.Context()); err == nil || !strings.Contains(err.Error(), "预期 0002_datasets.sql") {
+			t.Fatalf("未在执行 SQL 前识别历史缺项: %v", err)
+		}
+	}
+}
 
 func TestUpgradeIdentityDatabasePreservesUserAndSession(t *testing.T) {
 	ctx := context.Background()

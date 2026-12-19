@@ -180,6 +180,40 @@ func TestDeleteSourcePreservesHistoryAndReleasesBinding(t *testing.T) {
 	}
 }
 
+func TestFailedWritebackReleasesWorkerAndRecovers(t *testing.T) {
+	dir := t.TempDir()
+	s, _, cfg := setupSFTPCollection(t, dir, filepath.Join(dir, "ssh.log"), filepath.Join(dir, "generation"))
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	src, err := s.Create(ctx, cfg.Ref, Input{Name: "lab", Format: "ssh_rfc3339", Interval: 30, Enabled: true}, "admin", "create", "create-failure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.claim(ctx)
+	if err != nil || j.Attempt.ID == "" {
+		t.Fatal(err, j)
+	}
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_failure BEFORE UPDATE ON collection_attempts WHEN NEW.status='failed' BEGIN SELECT RAISE(ABORT,'拒绝写回'); END`); err != nil {
+		t.Fatal(err)
+	}
+	j.Source.Version++
+	var log bytes.Buffer
+	s.execute(ctx, j, slog.New(slog.NewTextHandler(&log, nil)))
+	if ctx.Err() != nil || !strings.Contains(log.String(), "tries=3") || !strings.Contains(log.String(), "重启恢复") {
+		t.Fatal(log.String())
+	}
+	if _, err := s.db.Exec("DROP TRIGGER reject_failure"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Attempt(ctx, src.ID, j.Attempt.ID, false)
+	if err != nil || got.Error == nil || got.Error.Code != "SOURCE_INTERRUPTED" || got.Consumed != 0 {
+		t.Fatal(got, err)
+	}
+}
+
 func TestScheduledSFTPCollectionAndRecovery(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()

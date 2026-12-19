@@ -45,6 +45,9 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	if deps.Analysis == nil {
 		return businessError(result, 503, "ANALYSIS_UNAVAILABLE", "分析服务暂不可用")
 	}
+	if len(parts) > 1 && parts[1] == "" {
+		return businessError(result, 404, "NOT_FOUND", "请求的资源不存在")
+	}
 	var err error
 	status = http.StatusOK
 	if parts[0] == "tasks" && len(parts) == 2 && parts[1] != "" && (r.Method == http.MethodDelete || r.Method == http.MethodPatch) {
@@ -67,6 +70,9 @@ func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, r
 	} else if write {
 		if r.Method != http.MethodPost || parts[0] != "tasks" {
 			return businessError(result, 501, "NOT_IMPLEMENTED", "此操作尚未实现。可创建分析任务或重跑已结束的任务")
+		}
+		if r.URL.RawQuery != "" {
+			return businessError(result, 422, "ANALYSIS_INPUT_INVALID", analysis.ErrInput.Error())
 		}
 		key := idempotencyKey(r)
 		if key == "" {

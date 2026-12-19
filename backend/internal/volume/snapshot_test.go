@@ -15,6 +15,43 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+func TestConcurrentBackupPublishesOnePair(t *testing.T) {
+	source := t.TempDir()
+	if err := os.WriteFile(filepath.Join(source, "netsentinel.db"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "same.tar.gz")
+	start := make(chan struct{})
+	results := make(chan error, 4)
+	for range cap(results) {
+		go func() { <-start; results <- Backup(source, archive) }()
+	}
+	close(start)
+	success := 0
+	for range cap(results) {
+		if <-results == nil {
+			success++
+		}
+	}
+	if success != 1 {
+		t.Fatalf("同名备份成功 %d 次", success)
+	}
+	if err := Restore(archive, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBackupDirectoryAlias(t *testing.T) {
+	source := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(source, alias); err != nil {
+		t.Skipf("环境不支持目录符号链接: %v", err)
+	}
+	if _, _, err := checkedPaths(source, filepath.Join(alias, "snapshot.tar.gz")); err == nil {
+		t.Fatal("归档不能通过目录别名写入源卷")
+	}
+}
+
 func TestBackupRestore(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "source")

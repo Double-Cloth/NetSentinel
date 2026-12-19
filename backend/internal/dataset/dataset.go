@@ -156,12 +156,13 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 	if err != nil {
 		return ImportResult{}, err
 	}
+	rawHash := hash(raw)
 	identity, err := json.Marshal(struct {
 		Input         Input  `json:"input"`
 		RawHash       string `json:"raw_hash"`
 		ParserVersion string `json:"parser_version"`
 		Batch         *Batch `json:"batch,omitempty"`
-	}{input, hash(raw), parser.Version, batch})
+	}{input, rawHash, parser.Version, batch})
 	if err != nil {
 		return ImportResult{}, err
 	}
@@ -223,28 +224,11 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 			return ImportResult{}, err
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO source_files(id,dataset_id,storage_name,raw_hash,byte_size) VALUES (?,?,?,?,?)`, fileID, id, name, hash(raw), len(raw)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO source_files(id,dataset_id,storage_name,raw_hash,byte_size) VALUES (?,?,?,?,?)`, fileID, id, name, rawHash, len(raw)); err != nil {
 			return ImportResult{}, err
 		}
-		for _, line := range parsed.Lines {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO raw_lines VALUES (?,?,?,?,?,?,?)`, fileID, line.LineNo,
-				line.ByteOffset, line.ByteLength, line.RawHash, line.Classification, line.Code); err != nil {
-				return ImportResult{}, err
-			}
-		}
-		for _, e := range parsed.Events {
-			payload, err := json.Marshal(e)
-			if err != nil {
-				return ImportResult{}, err
-			}
-			username := ""
-			if e.User != nil {
-				username = e.User.Name
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?)`, e.ID, id, e.Index,
-				e.TimeUS, e.Source, e.SrcIP, username, fileID, e.RawRef.LineNo, string(payload)); err != nil {
-				return ImportResult{}, err
-			}
+		if err := insertParsed(ctx, tx, id, fileID, parsed); err != nil {
+			return ImportResult{}, err
 		}
 	}
 	if batch != nil {
