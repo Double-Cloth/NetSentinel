@@ -168,7 +168,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
             else next.delete(name)
             setCollapsed(next)
           }}>
-            <Icon name={open ? 'down' : 'right'} size={16} /><Icon name="server" />
+            <Icon name="down" /><Icon name="server" />
             <strong>{name}</strong>
             <span className="muted">本页 {rows.length} 条{checked > 0 && ' · 已选 ' + checked + ' 条'}</span>
           </Button>}

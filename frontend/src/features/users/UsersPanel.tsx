@@ -6,15 +6,10 @@ import { Alert, Button, Checkbox, Input, Radio, Empty } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { requestAPI, jsonRequest, errorMessage, useAPI, formatTime, sessionCheck, type Page } from '../../shared/api/business'
-import { roleNames, validPassword, type Session } from '../../shared/api/session'
+import { roleNames, roleSummary, validPassword, type Session } from '../../shared/api/session'
 import { CreateButton, QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
 
 type Role = Session['user']['role']
-const roleSummary: Record<Role, string> = {
-  admin: '管理账号、采集、规则与通知，可转派告警、删除记录和清除全部日志。',
-  analyst: '可校验并试跑规则、创建复核任务、重跑快照、认领告警和处置本人负责的告警。',
-  auditor: '只读访问日志原文、规则版本、任务、告警证据、处置历史、审计与投递记录。',
-}
 interface ManagedUser { id: string; username: string; role: Role; enabled: boolean; registration_pending: boolean; row_version: number; created_at_us: number }
 interface RegistrationSettings { require_approval: boolean; row_version: number }
 

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { eventRange } from './TasksPanel'
+import { eventRange } from './taskPresentation'
 
 it('日志时段保留微秒，同日省略重复日期，同一时刻只显示一次', () => {
   expect(eventRange({ first_event_us: 0, last_event_us: 0 })).toBe('1970-01-01 00:00:00')

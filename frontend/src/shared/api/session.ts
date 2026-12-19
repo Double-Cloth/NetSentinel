@@ -21,6 +21,12 @@ export async function requestSession(action: 'login' | 'me' | 'logout', options:
 
 export const roleNames: Record<Session['user']['role'], string> = { admin: '管理员', analyst: '安全分析员', auditor: '审计者' }
 
+export const roleSummary: Record<Session['user']['role'], string> = {
+  admin: '管理账号、采集、规则与通知，可转派告警、删除记录和清除全部日志。',
+  analyst: '认领告警，核对证据，仅处置本人负责的告警。可校验和试跑规则、手动复核、重跑已结束任务。',
+  auditor: '只读访问。核对日志原文、规则版本与告警证据，追溯处置和投递记录。不能修改配置或处置告警。',
+}
+
 export function validPassword(value: string) {
   return [...value].length >= 12 && new TextEncoder().encode(value).length <= 72
 }
