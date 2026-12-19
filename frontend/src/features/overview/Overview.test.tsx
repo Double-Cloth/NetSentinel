@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as business from '../../shared/api/business'
-import { Overview } from './Overview'
+import { Shortcuts } from '../../app/Shortcuts'
+import { Overview, periodURL } from './Overview'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -11,7 +12,7 @@ it.each([
   ['auditor', ['audit.read', 'notifications.read'], '审计记录', '投递记录'],
 ] as const)('工作台按 %s 的实际权限排列常用入口', (role, permissions, first, second) => {
   vi.spyOn(business, 'useAPI').mockReturnValue({ data: undefined, loading: true, error: undefined, reload: vi.fn() })
-  const render = (allowed: string[]) => renderToStaticMarkup(<Overview search="" go={vi.fn()} onNavigate={vi.fn()}
+  const render = (allowed: string[]) => renderToStaticMarkup(<Shortcuts onNavigate={vi.fn()}
     session={{ user: { id: 'fixture', username: role, role }, permissions: allowed, csrf_token: '' }} />)
     .split('aria-label="常用操作"')[1].split('</nav>')[0]
   const html = render([...permissions])
@@ -39,7 +40,7 @@ function renderSummary(alerts: number, search = '') {
 it('没有告警和计时样本时省略分布条并明确显示缺失的指标', () => {
   const html = renderSummary(0)
   expect(html).toContain('此范围没有新建告警')
-  expect(html).not.toContain('severity-bar')
+  expect(html).not.toContain('告警数量和占比')
   expect(html.match(/<dd>—<\/dd>/g)).toHaveLength(2)
   expect(html).toContain('只读访问')
   expect(html).toMatch(/aria-label="统计操作".*全部时间.*刷新统计/)
@@ -87,8 +88,24 @@ it('分析员看到本人处置范围、个人筛选和负责的告警', () => {
   const html = renderToStaticMarkup(<Overview search="" go={vi.fn()} onNavigate={vi.fn()}
     session={{ user: { id: 'u', username: 'reader', role: 'analyst' }, permissions: ['alerts.act', 'audit.read'], csrf_token: '' }} />)
   expect(html).toContain('仅处置本人负责的告警')
-  expect(html).toContain('/alerts?status=acknowledged&amp;assignee_id=u')
+  const shortcuts = renderToStaticMarkup(<Shortcuts onNavigate={vi.fn()}
+    session={{ user: { id: 'u', username: 'reader', role: 'analyst' }, permissions: ['alerts.act'], csrf_token: '' }} />)
+  expect(shortcuts).toContain('/alerts?status=acknowledged&amp;assignee_id=u')
   expect(html).toContain('class="my-alert">我负责')
   expect(html).toContain('lab-gateway')
   expect(html).not.toContain('最近审计记录')
+})
+
+it('快捷日期以 UTC 午夜和周一为起点，跨年不会受本地时区影响', () => {
+  const now = new Date('2027-01-04T01:00:00+08:00')
+  const end = Date.UTC(2027, 0, 4) * 1000 - 1
+  expect(periodURL(now, 1)).toBe('/?from_us=' + Date.UTC(2027, 0, 3) * 1000 + '&to_us=' + end)
+  expect(periodURL(now, 7)).toBe('/?from_us=' + Date.UTC(2026, 11, 28) * 1000 + '&to_us=' + end)
+})
+
+it('按命中数显示规则并提供全部时段的告警入口', () => {
+  const html = renderSummary(4)
+  expect(html).toContain('规则命中排名')
+  expect(html).toContain('href="/alerts?rule_id=R-001"')
+  expect(html).toContain('告警数量和占比')
 })

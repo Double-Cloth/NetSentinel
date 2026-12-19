@@ -21,36 +21,31 @@ export function DesignProvider({ children }: { children: ReactNode }) {
   const dark = useMedia('(prefers-color-scheme: dark)')
   const mobile = useMedia('(max-width: 760px)')
   const reduced = useMedia('(prefers-reduced-motion: reduce)')
-  const primary = dark ? '#91adff' : '#304fd4'
+  const primary = dark ? '#69b1ff' : '#1677ff'
   const config: ThemeConfig = {
     algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
-      colorPrimary: dark ? '#a2baff' : primary, colorLink: primary, colorInfo: primary,
-      colorBgLayout: dark ? '#0d1321' : '#f3f5fb', colorBgContainer: dark ? '#171f31' : '#ffffff',
-      colorText: dark ? '#e8edff' : '#101a35', colorTextSecondary: dark ? '#b6c2dc' : '#56647e',
-      colorSuccessBg: dark ? '#11362f' : '#e4f8ef', colorSuccessText: dark ? '#75dbab' : '#08764d', colorErrorText: dark ? '#ff9b9e' : '#b52340',
-      colorWarningText: dark ? '#f5c876' : '#905807',
-      colorBorderSecondary: dark ? '#2e3951' : '#dfe5f1',
+      colorPrimary: primary, colorInfo: primary, colorLink: dark ? primary : '#0969da',
+      colorBgLayout: dark ? '#101114' : '#f5f5f5', colorBgContainer: dark ? '#1c1d21' : '#fff',
+      colorText: dark ? '#f0f0f0' : '#202020', colorTextSecondary: dark ? '#bfbfbf' : '#666',
+      colorBorderSecondary: dark ? '#35363a' : '#efefef',
+      colorSuccessText: dark ? '#95de64' : '#287a17', colorErrorText: dark ? '#ff9c9c' : '#c52228',
+      colorWarningText: dark ? '#ffd666' : '#965900',
       fontFamily: "Geist, 'Noto Sans SC Variable', 'Microsoft YaHei', sans-serif",
       fontFamilyCode: "ui-monospace, Consolas, 'Noto Sans SC Variable', monospace",
-      fontSize: 14, fontSizeHeading1: mobile ? 24 : 30, fontSizeHeading2: 19,
-      fontWeightStrong: 600, borderRadius: 8, borderRadiusLG: 14,
-      controlHeight: mobile ? 44 : 38, paddingLG: mobile ? 16 : 24, marginLG: mobile ? 14 : 20,
-      boxShadowTertiary: dark ? 'none' : '0 3px 12px rgb(24 45 108 / 4%)',
-      motion: !reduced, motionDurationMid: '0.16s',
+      fontSize: 14, fontSizeHeading1: 22, fontSizeHeading2: 16,
+      fontWeightStrong: 600, borderRadius: 6, borderRadiusLG: 8,
+      controlHeight: mobile ? 44 : 32, paddingLG: mobile ? 16 : 24, marginLG: mobile ? 12 : 24,
+      boxShadowTertiary: dark ? '0 1px 3px #0003' : '0 1px 2px #00000008, 0 2px 6px #00000008',
+      motion: !reduced, motionDurationMid: '0.2s', motionDurationSlow: '0.3s',
     },
     components: {
-      Button: {
-        fontWeight: 600, primaryShadow: 'none', defaultShadow: 'none',
-        defaultGhostColor: '#fff', defaultGhostBorderColor: '#7082a6',
-        primaryColor: dark ? '#091532' : '#fff',
-      },
-      Menu: {
-        darkItemBg: '#091532', darkItemColor: '#ced9f5', darkItemSelectedBg: '#21356a',
-        darkItemSelectedColor: '#ffffff', horizontalLineHeight: '66px', itemHeight: 48,
-      },
+      Button: { fontWeight: 400, primaryColor: dark ? '#111' : '#fff' },
       Form: { itemMarginBottom: 20 },
-      Table: { headerBg: dark ? '#202c43' : '#edf1fa', rowHoverBg: dark ? '#1e2b47' : '#f5f8ff', cellPaddingBlock: 12, cellPaddingInline: 14, headerSplitColor: 'transparent' },
+      Table: {
+        headerBg: dark ? '#26272b' : '#fafafa', rowHoverBg: dark ? '#232932' : '#f7faff',
+        cellPaddingBlock: 14, cellPaddingInline: 16,
+      },
     },
   }
   return <ConfigProvider locale={zhCN} select={{ suffix: <Icon name="down" /> }} button={{ autoInsertSpace: false }} theme={config} csp={nonce ? { nonce } : undefined}>
@@ -65,7 +60,7 @@ function Workspace({ children }: { children: ReactNode }) {
     '--background': token.colorBgLayout, '--surface': token.colorBgContainer,
     '--subtle': token.colorFillQuaternary, '--text': token.colorText, '--muted': token.colorTextSecondary,
     '--border': token.colorBorderSecondary, '--control': token.colorBorder, '--accent': token.colorLink,
-    '--accent-soft': token.colorPrimaryBg,
+    '--accent-soft': token.colorPrimaryBg, '--primary': token.colorPrimary,
     '--success': token.colorSuccessText, '--warning': token.colorWarningText, '--danger': token.colorErrorText,
     '--success-soft': token.colorSuccessBg, '--warning-soft': token.colorWarningBg, '--danger-soft': token.colorErrorBg,
     '--control-radius': token.borderRadius + 'px', '--radius': token.borderRadiusLG + 'px',

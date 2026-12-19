@@ -81,7 +81,9 @@ function AlertTable({ alerts, onNavigate, returnTo, session, reload, disabled }:
           <div className="narrow-evidence">{evidenceLink(alert)}</div>
         </> },
         { ...column('状态 / 负责人'), render: (_, alert) => <>
-          <strong>{alertStatus[alert.status] ?? alert.status}</strong><br /><span className="muted">{alert.assignee_username || '未认领'}</span>
+          <span className="state" data-tone={alert.status === 'open' ? 'warning' : alert.status === 'closed' ? 'success' : undefined}>
+            {alertStatus[alert.status] ?? alert.status}
+          </span><br /><span className="muted">{alert.assignee_username || '未认领'}</span>
         </> },
         { ...column('分组'), render: (_, alert) => formatGroup(alert.finding.group_values) },
         { ...column('触发时间'), render: (_, alert) => formatTime(alert.finding.trigger_time_us) },
