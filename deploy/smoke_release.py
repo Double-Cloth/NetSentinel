@@ -36,6 +36,19 @@ def post(browser, origin, csrf, path, data, status, key=None):
         return json.load(response)["data"]
 
 
+def ensure_fixture_rule(browser, origin, csrf, installed, directory, rule):
+    """仅在隔离新库补齐缺失规则。内置版本须与夹具一致，不能重新发布覆盖。"""
+    spec = json.loads((directory / (rule + ".json")).read_text(encoding="utf-8"))
+    require(spec["rule_id"] == rule, "规则文件与编号不符")
+    if rule in installed:
+        snapshot = installed[rule]
+        require(snapshot["version"] == 1 and snapshot["spec"] == spec, f"{rule} 内置版本与夹具不符")
+        return False
+    post(browser, origin, csrf, "/rules", spec, 201)
+    post(browser, origin, csrf, f"/rules/{rule}/publish", {"draft_revision": 1, "row_version": 0}, 201)
+    return True
+
+
 def completed(browser, origin, task_id):
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
@@ -85,15 +98,10 @@ def smoke(args):
     ssh = raw + (b"2026-11-26T10:05:00+08:00 server-node-01 sshd[21006]: "
                  b"Accepted password for root from 192.0.2.10 port 49106 ssh2\n")
     rules = {"R-001": basic}
-    installed = {r["rule_id"] for r in get(browser, args.origin, "/rules?enabled=true")}
+    installed = {r["rule_id"]: r["snapshot"] for r in get(browser, args.origin, "/rules?enabled=true")}
     published = set()
     for rule, body, count in (("R-002", nginx, 20), ("R-003", ssh, 6)):
-        spec = json.loads((args.rules_dir / (rule + ".json")).read_text(encoding="utf-8"))
-        require(spec["rule_id"] == rule, "规则文件与编号不符")
-        if rule not in installed:
-            post(browser, args.origin, csrf, "/rules", spec, 201)
-            post(browser, args.origin, csrf, f"/rules/{rule}/publish",
-                 {"draft_revision": 1, "row_version": 0}, 201)
+        if ensure_fixture_rule(browser, args.origin, csrf, installed, args.rules_dir, rule):
             published.add(rule)
         rules[rule] = check_fixture(browser, args.origin, csrf, rule, body, count)
     report = {"readiness": ready, "dataset_count": len(rules), "rules": rules}
