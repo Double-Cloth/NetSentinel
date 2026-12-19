@@ -78,31 +78,30 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .purge-scope { padding: var(--inset); border-radius: var(--radius); background: var(--subtle); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: var(--gap); }
 .purge-scope dt { color: var(--muted); }
 .purge-scope dd { font-size: 24px; }
-.source-identity, .source-links, .source-identity h2, .source-links a, .source-fields h3 {
+.source-identity, .source-links, .source-identity h2, .source-links a, .source-fields h3, .rule-fields h3 {
   display: flex; align-items: center; gap: 8px; min-width: 0;
 }
 .source-identity, .source-links { flex-wrap: wrap; gap: 8px 20px; }
-.source-identity svg, .source-fields h3 svg { color: var(--primary); }
+.source-identity svg, .source-fields h3 svg, .rule-fields h3 svg { color: var(--primary); }
 .source-summary { display: grid; grid-template-columns: 1fr .8fr 1.7fr 1.7fr .9fr .9fr; gap: 16px; }
 .source-summary dt { color: var(--muted); font-size: 13px; margin-bottom: 5px; }
 .source-links { margin-top: 16px; }
 .source-links a { gap: 3px; }
-.source-form.business-form { max-width: none; container-type: inline-size; }
-.source-fields { display: grid; gap: var(--inset); }
-.source-fields h3 { margin: 0; }
+.source-form.business-form, .rule-form.business-form { max-width: none; container-type: inline-size; }
+.source-fields, .rule-fields { display: grid; gap: var(--inset); }
+.source-fields h3, .rule-fields h3 { margin: 0; }
 .source-fields .connection-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-.source-form + search { border-top: 1px solid var(--border); padding-top: var(--inset); }
-.source-plan, .source-connection, .source-endpoint {
+.source-plan, .source-connection, .source-endpoint, .rule-basics, .rule-detection {
   display: grid; align-content: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
 }
 .source-endpoint { grid-template-columns: minmax(0, 1fr) 90px; gap: 10px; }
-.source-plan > :not(.field), .source-fields .full { grid-column: 1 / -1; }
-.source-connection { border-top: 1px solid var(--border); padding-top: var(--inset); }
+.source-plan > :not(.field), .source-fields .full, .rule-fields :is(h3, .full) { grid-column: 1 / -1; }
+.source-connection, .rule-detection { border-top: 1px solid var(--border); padding-top: var(--inset); }
 .source-form .field-heading button { height: auto; min-height: 26px; padding: 0 4px; }
 .source-form .form-actions small { margin-right: auto; }
 @container (min-width: 810px) {
-  .source-fields:has(.source-connection) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-  .source-connection { border: 0; border-left: 1px solid var(--border); padding: 0 0 0 var(--inset); }
+  .source-fields:has(.source-connection), .rule-fields { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .source-connection, .rule-detection { border: 0; border-left: 1px solid var(--border); padding: 0 0 0 var(--inset); }
   .source-plan:only-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .source-plan:only-child .field.full { grid-column: span 2; }
 }
@@ -198,7 +197,7 @@ summary:hover { text-decoration: underline; text-underline-offset: 4px; }
 pre, code, #rule-json { font-family: var(--mono); font-size: 13px; }
 pre, #rule-json { background: var(--subtle); border-radius: var(--control-radius); white-space: pre-wrap; padding: 16px; line-height: 1.7; }
 pre { margin-block: 12px; }
-.panel > .business-form:has(#rule-json) { max-width: none; }
+
 #rule-kind { max-width: 340px; }
 #rule-json { color: var(--text); tab-size: 2; border-color: var(--control); }
 #rule-json:focus { border-color: var(--primary); }
@@ -369,6 +368,43 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .filter-actions button[value="mine"] { order: -1; }
 .list-dialog { padding-top: 12px; }
 .list-dialog .business-form { max-width: none; }
+.setup-dialog {
+  max-height: calc(100dvh - 124px); overflow-y: auto; overscroll-behavior: contain;
+  scroll-padding-block: 12px 84px; margin-inline: -8px; padding-inline: 8px;
+}
+.setup-dialog .form-actions {
+  position: sticky; bottom: 0; background: var(--surface); z-index: 3; padding-block: 14px 2px;
+}
+.setup-modes { width: fit-content; max-width: 100%; }
+@media (max-width: 370px) {
+  .setup-modes { font-size: 13px; }
+  .source-form .setup-modes .ant-radio-button-wrapper { padding-inline: 4px; font-size: 12px; }
+}
+.setup-modes + small { margin-top: 3px; }
+.rule-example { display: grid; gap: 2px; padding: 4px 0; white-space: normal; }
+.rule-example small { color: inherit; font-weight: 400; }
+.rule-examples { width: 300px; max-width: 100%; margin-right: auto; }
+.rule-detection .field-heading button { padding: 0; height: auto; }
+.rule-detection .field-heading strong { margin-right: auto; }
+.rule-detection .field-heading .ant-select { min-width: 140px; }
+.condition-row { display: grid; grid-template-columns: 1fr .86fr 1.3fr auto; gap: 8px; }
+.condition-row > * { min-width: 0; }
+.condition-row > :nth-child(3):last-child { grid-column: span 2; }
+.rule-form + .form-actions, .trial-details + .form-actions, .trial-details { margin-top: 16px; }
+.trial-details > .panel { padding: 12px; box-shadow: none; background: var(--subtle); }
+@container (max-width: 520px) {
+  .condition-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .condition-row > :nth-child(2) { grid-column: span 2; }
+  .condition-row > :nth-child(3) { grid-column: span 2; }
+  .condition-row > :nth-child(3):last-child { grid-column: 1 / -1; }
+  .rule-examples { order: 1; width: 100%; }
+}
+@media (max-width: 760px) {
+  .setup-modes .ant-radio-button-wrapper { padding-inline: clamp(4px, 2vw, 8px); }
+  .setup-dialog .form-actions { padding-top: 10px; }
+  .setup-dialog .form-actions small { display: none; }
+  .rule-detection .field-heading button { min-height: 44px; }
+}
 .table-group { margin-top: 12px; }
 .table-group .table-scroll { margin-top: 4px; }
 .host-group { border: 1px solid var(--border); border-radius: var(--radius); }

@@ -60,6 +60,7 @@ export function ConnectionFields({ draft, access, onChange, invalid }: {
       <Select id={name} value={draft[name] || undefined} placeholder="选择密钥文件" aria-required
         options={keys.map(value => ({ value, label: value }))} {...field(name)}
         onChange={value => onChange({ ...draft, [name]: value })} />
+      <small>{name === 'host_key_file' ? '校验远端主机身份，防止连错服务器。' : '用于登录只读账号，仅保存文件名。'}</small>
       {message(name)}
       {!keys.length && <small>授权目录没有可用文件，请核对挂载和读取权限后重启 API。</small>}
     </div>
@@ -73,30 +74,32 @@ export function ConnectionFields({ draft, access, onChange, invalid }: {
       <div className="field"><label htmlFor="source-ip">主机 IP</label>
         <Input id="source-ip" value={draft.ip} spellCheck={false} required placeholder="192.0.2.10" {...field('address')}
           onChange={event => onChange({ ...draft, ip: event.target.value })} />
-        {message('address')}</div>
+        <small>授权范围内的地址。</small>{message('address')}</div>
       <div className="field"><label htmlFor="source-port">SFTP 端口</label>
         <Input id="source-port" value={draft.port} type="number" min={1} max={65535} required {...field('address')}
-          onChange={event => onChange({ ...draft, port: event.target.value })} /></div>
+          onChange={event => onChange({ ...draft, port: event.target.value })} /><small>服务端口，默认 22。</small></div>
     </div>
     <div className="field"><label htmlFor="source-user">只读账号</label>
       <Input id="source-user" value={draft.user} spellCheck={false} autoComplete="off" required maxLength={64} {...field('user')}
         onChange={event => onChange({ ...draft, user: event.target.value })} />
+      <small>远端可读取这两个文件的用户名。</small>
       {message('user')}</div>
     {keySelect('host_key_file', '固定主机公钥', access.host_keys)}
     {keySelect('private_key_file', '客户端私钥', access.client_keys)}
     <div className="field"><label htmlFor="source-log">日志文件路径</label>
       <Input id="source-log" value={draft.log_path} spellCheck={false} required placeholder="/export/ssh.log" {...field('log_path')}
         onChange={event => onChange({ ...draft, log_path: event.target.value })} />
+      <small>要拉取的远端日志绝对路径。</small>
       {message('log_path')}</div>
     <div className="field"><label htmlFor="source-generation">代次文件路径</label>
       <Input id="source-generation" value={draft.generation_path} spellCheck={false} required placeholder="/export/generation" {...field('generation_path')}
         onChange={event => onChange({ ...draft, generation_path: event.target.value })} />
       {message('generation_path')}
-      <small>文件内的唯一标识用于发现日志替换。</small></div>
+      <small>记录日志唯一标识的远端文件，用于识别替换。</small></div>
     <div className="field full">
       <Checkbox checked={draft.allow_generation_handoff}
         onChange={event => onChange({ ...draft, allow_generation_handoff: event.target.checked })}>允许受控日志轮转</Checkbox>
-      <small>仅在来源支持 handoff-v1 交接声明时开启。</small>
+      <small>轮转后接续读取新文件。仅在来源支持 handoff-v1 交接声明时开启。</small>
     </div>
   </div>
 }

@@ -54,6 +54,8 @@ it('管理员可在列表直接增删，审计员只能查看主机', () => {
     expect(admin).toContain(label)
     expect(reader).not.toContain(label)
   }
+  expect(admin).toContain('aria-haspopup="dialog"')
+  expect(admin).not.toContain('id="source-name"')
   expect(reader).toContain('href="/sources/S1"')
 })
 
@@ -106,4 +108,17 @@ it('管理员可编辑连接与轮转，审计者不请求密钥选项', () => {
     user: { ...props.session.user, role: 'auditor' }, permissions: [] }} />)
   expect(reader).not.toMatch(/客户端私钥|192[.]0[.]2[.]5|host[.]pub/)
   expect(mock.mock.calls.some(([path]) => path.endsWith('/connection-options'))).toBe(false)
+})
+
+it('待授权主机可选择清单、手动配置或暂存，未选择条目时不能误存为待授权', () => {
+  vi.spyOn(business, 'useAPI').mockImplementation(path => ({
+    data: path === '/log-sources/S1' ? source : path === '/log-sources/options' ? [] : { ...page, items: [], targets: [] },
+    loading: false, error: undefined, reload: vi.fn(),
+  }))
+  const html = renderToStaticMarkup(<SourceDetail {...props} id="S1" />)
+  for (const text of ['手动配置 SFTP', 'sources.json', '稍后配置', '暂无未绑定条目', '检查新日志的间隔']) {
+    expect(html).toContain(text)
+  }
+  expect(html).toMatch(/<button[^>]*disabled[^>]*><span>保存日志源/)
+  expect(html).not.toContain('id="source-ip"')
 })

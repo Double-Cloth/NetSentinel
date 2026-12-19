@@ -4,13 +4,14 @@ import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { column } from '../../shared/ui/column'
-import { Alert, Button, Checkbox, Empty, Input, Select } from 'antd'
+import { Alert, Button, Checkbox, Empty, Input, Radio, Select } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
-import { CreateButton, PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
+import { ListHeading } from '../../shared/ui/ListHeading'
+import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { classifications, formats } from '../datasets/types'
 import { SourceHealth, refreshSources, sourceHealth, sourcePath, utcTime, type Source, type SourceInput } from './source'
@@ -37,9 +38,9 @@ const attemptKinds = { scheduled: '定时采集', retry: '手动重试', test: '
 function pendingAttempt(attempt: Attempt) { return attempt.status === 'queued' || attempt.status === 'running' }
 function pendingAttempts(page: Page<Attempt>) { return page.items.some(pendingAttempt) }
 
-function SourcesTable({ query, onNavigate, session, onPage, adding }: Pick<Navigation, 'onNavigate'> & {
+function SourcesTable({ query, onNavigate, session, onPage }: Pick<Navigation, 'onNavigate'> & {
   query: ReturnType<typeof useAPI<Page<Source>>>
-  session: Session; onPage: (offset: number) => void; adding: boolean
+  session: Session; onPage: (offset: number) => void
 }) {
   const { data, error, reload } = query
   const managed = session.permissions.includes('sources.manage')
@@ -57,7 +58,7 @@ function SourcesTable({ query, onNavigate, session, onPage, adding }: Pick<Navig
     <QueryState {...query} retry={reload} />
     {data && (data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的日志源。" /> :
       <ResourceTable label="日志源状态表" items={data.items} identify={source => source.id} describe={source => source.name}
-        reload={reload} disabled={adding || !!error}
+        reload={reload} disabled={!!error}
         onPageEmptied={data.offset && !data.has_more ? () => onPage(Math.max(0, data.offset - data.limit)) : undefined}
         actions={source => {
           const url = sourcePath + '/' + source.id
@@ -83,32 +84,24 @@ function SourcesTable({ query, onNavigate, session, onPage, adding }: Pick<Navig
 }
 
 export function SourcesPanel({ session, onNavigate, go, search }: Navigation & { session: Session; search: string }) {
-  const [adding, setAdding] = useState(false)
-  const confirm = useConfirm()
   const params = new URLSearchParams(search)
   const query = useAPI<Page<Source>>('/log-sources?' + params, { pollWhen: refreshSources })
   return <>
+    <ListHeading title="源主机" action="添加主机" wide>
+      {session.permissions.includes('sources.manage') && (close => <SourceForm session={session} onCancel={close}
+        onSaved={source => go(sourcePath + '/' + source.id)} />)}
+    </ListHeading>
     <p className="page-description">检查采集计划与最近成功时间。进入日志源可查看执行记录、积压与失败原因。</p>
     <section className="panel" aria-labelledby="sources-heading">
       <div className="section-heading"><h2 id="sources-heading" tabIndex={-1}>主机列表</h2>
-        <div className="actions">
-          <RefreshButton loading={query.loading} onClick={query.reload}>刷新状态</RefreshButton>
-          {session.permissions.includes('sources.manage') && <CreateButton icon={<Icon name={adding ? 'close' : 'plus'} size={16} />} type={adding ? 'default' : 'primary'} aria-expanded={adding} onClick={async () => {
-            if (adding && document.querySelector('form[data-unsaved="true"]') && !await confirm('尚未保存的主机设置将丢失。', '放弃添加')) return
-            setAdding(!adding)
-            if (!adding) window.requestAnimationFrame(() => document.getElementById('source-name')?.focus())
-          }}>{adding ? '取消添加' : '添加主机'}</CreateButton>}
-        </div></div>
-      {adding && session.permissions.includes('sources.manage') && <>
-        <h3 id="create-source-heading">添加主机</h3>
-        <SourceForm session={session} onSaved={source => go(sourcePath + '/' + source.id)} />
-      </>}
+        <RefreshButton loading={query.loading} onClick={query.reload}>刷新状态</RefreshButton>
+      </div>
       <FilterForm path={sourcePath} params={params} go={go} label="筛选主机" fields={[
         { name: 'q', label: '主机名或 ID' }, { name: 'format', label: '日志格式', options: formats },
         { name: 'health', label: '采集状态', options: sourceHealth },
         { name: 'order', label: '排序', placeholder: '按名称', options: { attention: '异常优先' } },
       ]} />
-      <SourcesTable key={search} query={query} session={session} adding={adding} onNavigate={onNavigate} onPage={value => go(pageURL(sourcePath, params, value))} />
+      <SourcesTable key={search} query={query} session={session} onNavigate={onNavigate} onPage={value => go(pageURL(sourcePath, params, value))} />
     </section>
     {session.permissions.includes('sources.manage') ? null : <p className="muted">当前为只读访问，只有管理员可配置、测试或重试日志源。</p>}
   </>
@@ -239,9 +232,9 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Navigat
   </section>
 }
 
-function SourceForm({ session, source, onSaved, stale, onEditing, onReset }: {
+function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCancel }: {
   session: Session; stale?: boolean; source?: Source; onSaved: (source: Source) => void
-  onEditing?: (dirty: boolean) => void; onReset?: () => void
+  onEditing?: (dirty: boolean) => void; onReset?: () => void; onCancel?: () => void
 }) {
   const confirm = useConfirm()
   const [dirty, markDirty] = useState(false)
@@ -251,17 +244,19 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset }: {
     if (value) { setInvalid(''); setNotice(''); setError('') }
   }
   const canBind = !source || source.health === 'pending'
-  const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind })
+  const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind, retainOnRefresh: true })
   const access = useAPI<Access>('/log-sources/connection-options', { retainOnRefresh: true })
-  const [ref, setRef] = useState<string>()
+  const [method, setMethod] = useState<'direct' | 'manifest' | 'later'>()
+  const [ref, setRef] = useState('')
   const [draft, setDraft] = useState<ReturnType<typeof connectionDraft>>()
   const [saved, setSaved] = useState(source?.connection)
   const original = saved ?? source?.connection
   const available = !!access.data?.targets?.length
-  const mode = !canBind && original ? ':direct' : ref ?? (available && canBind ? ':direct' : '')
-  const direct = mode === ':direct'
+  const mode = !canBind && original ? 'direct' : method ?? (available && canBind ? 'direct' : 'manifest')
+  const direct = mode === 'direct'
   const connection = draft ?? connectionDraft(original, access.data?.targets)
-  const selectedRef = canBind && !direct ? mode : ''
+  const selectedRef = canBind && mode === 'manifest' && options.data?.some(item => item.source_ref === ref) ? ref : ''
+  const incomplete = canBind && mode === 'manifest' && (!selectedRef || options.loading || !!options.error)
   const sendConnection = direct && (!original || !!draft)
   const [format, setFormat] = useState(source?.format ?? 'ssh_rfc3339')
   const [version, setVersion] = useState(source?.row_version)
@@ -273,10 +268,11 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset }: {
   const summary = useRef<HTMLParagraphElement>(null)
   const request = useRef<{ signature: string; key: string }>(null)
   const title = source ? 'edit-source-heading' : 'create-source-heading'
+  const disabled = pending || stale || conflict || incomplete || (sendConnection && !available)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending || stale || conflict || (sendConnection && !available)) return
+    if (disabled) return
     const data = new FormData(event.currentTarget)
     const input: SourceInput = { name: String(data.get('name')).trim(), format, interval_seconds: Number(data.get('interval_seconds')),
       enabled: data.get('enabled') === 'on', ...(format === 'ssh_rfc3164' && { year: Number(data.get('year')), timezone: String(data.get('timezone')).trim() }) }
@@ -334,44 +330,61 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset }: {
     return invalid === path ? { 'aria-invalid': true, 'aria-describedby': title + '-error' } : {}
   }
 
-  return <form data-unsaved={dirty} onChange={() => setDirty(true)} inert={pending} aria-busy={pending} className="business-form source-form" method="post" action="/api/v1/log-sources" aria-labelledby={title} onSubmit={submit}>
+  return <form data-unsaved={dirty} onChange={() => setDirty(true)} inert={pending} aria-busy={pending}
+    className="business-form source-form" method="post" action="/api/v1/log-sources"
+    aria-labelledby={source ? title : undefined} aria-label={source ? undefined : '添加主机'} onSubmit={submit}>
+    {canBind && <div className="field">
+      <Radio.Group className="setup-modes" aria-label="连接方式" value={mode} optionType="button"
+        onChange={event => { setMethod(event.target.value); setDirty(true) }}>
+        <Radio.Button value="direct">手动配置 SFTP</Radio.Button>
+        <Radio.Button value="manifest">sources.json</Radio.Button>
+        <Radio.Button value="later">稍后配置</Radio.Button>
+      </Radio.Group>
+      <small>{direct ? '在面板填写连接参数，保存到本机数据库。密钥只从服务器的授权目录选择。'
+        : mode === 'manifest' ? '使用服务器已加载的授权清单。地址、账号、路径和密钥均沿用所选条目。'
+          : '只登记主机与采集计划。以后在详情页补齐连接，才能测试或启用采集。'}</small>
+    </div>}
+    <QueryState {...access} retry={access.reload} />
+    {direct && access.data && !available && <Alert showIcon type="warning" title="尚未开放手动配置"
+      description="请先挂载只读密钥目录并设置 NETSENTINEL_SOURCE_TARGETS，再重启 API。也可改用授权清单或稍后配置。" />}
     <div className="source-fields">
       <div className="source-plan">
         <h3><Icon name="clock" />采集计划</h3>
+        {canBind && mode === 'manifest' && <div className="field full">
+          <div className="field-heading">
+            <label htmlFor="source-ref">授权条目</label>
+            <RefreshButton loading={options.loading} onClick={options.reload}>刷新授权条目</RefreshButton>
+          </div>
+          <Select id="source-ref" value={selectedRef || undefined} aria-required placeholder="选择未绑定的主机"
+            loading={options.loading} disabled={!options.data?.length} {...field('/source_ref')}
+            options={options.data?.map(item => ({ value: item.source_ref, label: item.label }))}
+            onChange={value => { setMethod('manifest'); setRef(value); setDirty(true) }} />
+          <QueryState {...options} retry={options.reload} />
+          <small>{options.data?.length === 0 ? '暂无未绑定条目。请核对 sources.json 挂载，更新后需重启 API。'
+            : '每个条目只能绑定一次。保存前请核对主机和日志格式。'}</small>
+        </div>}
         <div className="field full"><label htmlFor="source-name">来源主机名</label>
           <Input id="source-name" name="name" required maxLength={128} defaultValue={source?.name} spellCheck={false} {...field('/name')} />
           <small>{format.startsWith('ssh') ? '请填写 SSH 日志中记录的主机名。' : '请使用固定的 Nginx 来源标识。'}</small></div>
         <div className="field"><label htmlFor="source-format">解析格式</label>
           <Select id="source-format" value={format} onChange={value => { setDirty(true); setFormat(value) }} {...field('/format')}
-            options={Object.entries(formats).map(([value, label]) => ({ value, label }))} /></div>
+            options={Object.entries(formats).map(([value, label]) => ({ value, label }))} />
+          <small>{{ ssh_rfc3339: 'SSH 时间含日期和时区。', ssh_rfc3164: '传统系统日志，需补年份和时区。',
+            nginx_combined: 'Nginx 默认组合访问日志。', nginx_json_v1: '每行一条 v1 格式的访问记录。' }[format]}</small></div>
         {format === 'ssh_rfc3164' && <>
-          <div className="field"><label htmlFor="source-year">日志年份</label><Input id="source-year" name="year" type="number" min={1} max={9999} defaultValue={source?.year} required {...field('/year')} /></div>
-          <div className="field"><label htmlFor="source-timezone">日志时区</label><Input id="source-timezone" name="timezone" defaultValue={source?.timezone} required {...field('/timezone')} /><small>例如 Asia/Shanghai。</small></div>
+          <div className="field"><label htmlFor="source-year">日志年份</label><Input id="source-year" name="year" type="number" min={1} max={9999} defaultValue={source?.year} required {...field('/year')} /><small>用于补全每行缺失的年份。</small></div>
+          <div className="field"><label htmlFor="source-timezone">日志时区</label><Input id="source-timezone" name="timezone" defaultValue={source?.timezone} required {...field('/timezone')} /><small>按日志所在时区换算 UTC，如 Asia/Shanghai。</small></div>
         </>}
         <div className="field"><label htmlFor="source-interval">采集间隔（秒）</label>
-          <Input title="30 至 3600 秒" id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /><small>30–3600 秒</small></div>
-        <QueryState {...access} retry={access.reload} />
-        {canBind && <div className="field full">
-          <div className="field-heading">
-            <label htmlFor="source-ref">连接方式</label>
-            <RefreshButton loading={options.loading} onClick={options.reload}>刷新授权条目</RefreshButton>
-          </div>
-          <Select id="source-ref" value={mode}
-            onChange={value => { setDirty(true); setRef(value) }} {...field('/source_ref')}
-            options={[...(available ? [{ value: ':direct', label: '手动配置 SFTP' }] : []),
-              { value: '', label: '稍后配置' },
-              ...(options.data ?? []).map(option => ({ value: option.source_ref, label: '授权条目 · ' + option.label }))]} />
-          <QueryState {...options} retry={options.reload} />
-          {!mode && <small>先登记主机，之后可在详情页补充连接设置。</small>}
-        </div>}
-        {access.data && !available && <p className="muted">手动配置需在服务器挂载密钥目录并设置 NETSENTINEL_SOURCE_TARGETS。</p>}
+          <Input title="30 至 3600 秒" id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /><small>检查新日志的间隔，30–3600 秒。</small></div>
         {!canBind && !original && available && <Checkbox checked={direct} onChange={event => {
-          setRef(event.target.checked ? ':direct' : ''); setDirty(true)
+          setMethod(event.target.checked ? 'direct' : 'later'); setDirty(true)
         }}>重新配置 SFTP 连接</Checkbox>}
         <div className="field full">
-          <Checkbox key={mode} disabled={canBind && !mode} id="source-enabled" name="enabled"
+          <Checkbox key={mode} disabled={canBind && mode === 'later'} id="source-enabled" name="enabled"
             aria-describedby={source?.generation ? undefined : 'source-first-read'} defaultChecked={source?.enabled ?? false}>启用定时采集</Checkbox>
-          {!source?.generation && <small id="source-first-read">首次采集会从头读取已有日志，历史记录也可能触发告警。</small>}
+          {source?.generation && <small>按间隔自动读取新日志，停用后保留断点。</small>}
+          {!source?.generation && <small id="source-first-read">启用后按间隔拉取。首次采集从头读取，历史记录也可能触发告警。</small>}
         </div>
       </div>
       {direct && available && access.data && <ConnectionFields draft={connection} access={access.data} invalid={invalid}
@@ -392,7 +405,8 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset }: {
       {onReset && dirty && <Button onClick={async () => {
         if (await confirm('将恢复服务器上已保存的设置。', '放弃修改')) onReset()
       }}>放弃修改</Button>}
-      <Button htmlType="submit" type="primary" disabled={pending || stale || conflict || (sendConnection && !available)}>{pending ? '正在保存…' : source ? '保存日志源' : '保存主机'}</Button>
+      {onCancel && <Button onClick={onCancel}>取消</Button>}
+      <Button htmlType="submit" type="primary" disabled={disabled}>{pending ? '正在保存…' : source ? '保存日志源' : '保存主机'}</Button>
     </div>
   </form>
 }

@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { ListHeading } from '../../shared/ui/ListHeading'
+import { DraftForm } from './RuleEditor'
 import { DetailDialog } from '../../shared/ui/DetailDialog'
 import { describeRule } from './explainFinding'
 import { decodeExactJSON } from '../../shared/api/client'
@@ -13,6 +16,7 @@ import { pageURL, withSearch, type Navigation } from '../../shared/ui/navigation
 import { ruleKinds, severityNames, type DraftSummary, type PublishedRule } from './types'
 
 export function RulesPanel({ session, search, onNavigate, go }: { session: Session; search: string } & Navigation) {
+  const [editingHost, setEditingHost] = useState(false)
   const params = new URLSearchParams(search)
   const draftParams = new URLSearchParams()
   for (const key of ['offset', 'q']) {
@@ -48,7 +52,12 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
   }
 
   return <>
-    <HostRules session={session} />
+    <ListHeading title="规则库" action={canDraft ? '新建草稿' : '校验并试跑'} wide>
+      {session.permissions.includes('rules.validate') && (close => <DraftForm session={session} go={go}
+        onNavigate={onNavigate} onCancel={close} keepOpen={editingHost} onSaved={drafts.reload} />)}
+    </ListHeading>
+    <p className="page-description">查看已发布版本，按主机选择启用的规则。草稿可先校验和试跑，发布后才会影响新任务。</p>
+    <HostRules session={session} onEditing={setEditingHost} />
     <section className="panel" aria-labelledby="published-heading">
       <div className="section-heading"><h2 id="published-heading">已发布规则</h2>
         <RefreshButton loading={query.loading} onClick={query.reload}>刷新规则</RefreshButton>

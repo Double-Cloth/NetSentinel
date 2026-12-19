@@ -1,5 +1,5 @@
 import { describeRule } from './explainFinding'
-import { Alert, Button, Input, Select } from 'antd'
+import { Alert, Button, Input, Radio, Select } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { SandboxPanel } from './SandboxPanel'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -9,7 +9,9 @@ import type { Session } from '../../shared/api/session'
 import { QueryState } from '../../shared/ui/QueryState'
 import type { Navigation } from '../../shared/ui/navigation'
 import { draftTemplate } from './ruleSpec'
-import { ruleKinds, type Draft, type PublishedRule, type RuleKind } from './types'
+import { RuleFields } from './RuleFields'
+import { examples, readFormSpec } from './ruleForm'
+import type { Draft, PublishedRule } from './types'
 
 type EditorProps = { session: Session; id?: string } & Navigation
 type Validation = { rule_id: string; spec_hash: string }
@@ -65,12 +67,15 @@ export function RuleEditor({ session, id, onNavigate, go }: EditorProps) {
 
 const prettyJSON = (value: unknown) => JSON.stringify(value, null, 2)
 
-function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'> & { initial?: EditableDraft }) {
+export function DraftForm({ session, initial, go, onNavigate, onCancel, keepOpen, onSaved }: Omit<EditorProps, 'id'> & {
+  initial?: EditableDraft; onCancel?: () => void; keepOpen?: boolean; onSaved?: () => void
+}) {
   const confirm = useConfirm()
   const [saved, setSaved] = useState(initial)
-  const [template, setTemplate] = useState<RuleKind>('count')
-  const baseline = useMemo(() => prettyJSON(saved?.spec ?? draftTemplate(template)), [saved, template])
+  const baseline = useMemo(() => prettyJSON(saved?.spec ?? draftTemplate('count')), [saved])
   const [raw, setRaw] = useState(baseline)
+  const [json, setJSON] = useState(() => !readFormSpec(baseline))
+  const spec = useMemo(() => json ? undefined : readFormSpec(raw), [raw, json])
   const [pending, setPending] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const [error, setError] = useState('')
@@ -78,13 +83,17 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
   const [conflictID, setConflictID] = useState('')
   const [published, setPublished] = useState(initial?.published)
   const errorRef = useRef<HTMLParagraphElement>(null)
+  const resultRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (message) resultRef.current?.scrollIntoView({ block: 'nearest' })
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [message, error])
   const dirty = raw !== baseline
   const canSave = session.permissions.includes('rules.draft')
   const canPublish = session.permissions.includes('rules.publish')
   const publishedRevision = published?.draft_revision === saved?.draft_revision && !!published
   const readyToPublish = canPublish && !!saved?.draft_revision && !dirty && !conflictID && !publishedRevision
   const latestURL = published && '/rules/' + published.rule_id + '/versions/' + published.snapshot.version
-
 
   async function act(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -119,7 +128,8 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: '{"draft_revision":' + revision + ',"spec":' + raw + '}',
       }, session.csrf_token, decodeExactJSON)
-      if (!initial) { go('/rules/' + id + '/edit'); return }
+      if (!initial && !keepOpen) { go('/rules/' + id + '/edit'); return }
+      onSaved?.()
       setSaved(result); setRaw(prettyJSON(result.spec)); setConflictID('')
       setMessage(id + ' 草稿修订 ' + result.draft_revision + ' 已保存。')
     } catch (failure) {
@@ -127,7 +137,7 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
       setInvalid(failure instanceof ApiError && failure.status === 422)
       if (failure instanceof ApiError && failure.status === 409) setConflictID(id)
       window.requestAnimationFrame(() => {
-        if (failure instanceof ApiError && failure.status === 422) document.getElementById('rule-json')?.focus()
+        if (!spec && failure instanceof ApiError && failure.status === 422) document.getElementById('rule-json')?.focus()
         else errorRef.current?.focus()
       })
     } finally { setPending(false) }
@@ -138,49 +148,81 @@ function DraftForm({ session, initial, go, onNavigate }: Omit<EditorProps, 'id'>
     try {
       const latest = await loadDraft(conflictID)
       setSaved(latest); setConflictID(''); setError(''); setPublished(latest.published)
-      setMessage('已读取最新修订，编辑框保留你的输入。请核对服务器草稿后再保存或发布。')
+      setMessage('已读取最新修订，已保留你的输入。请核对服务器草稿后再保存或发布。')
     } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
 
-  return <><section className="panel" aria-labelledby="draft-heading">
-    <h2 id="draft-heading">{saved ? saved.rule_id + (canSave ? ' · 编辑草稿' : ' · 候选规则') : canSave ? '新建规则草稿' : '校验规则 JSON'}</h2>
-    <form data-unsaved={dirty} className="business-form" method="post" action="/api/v1/rules/validate" onSubmit={act}>
-      {!saved && <div className="field"><label htmlFor="rule-kind">起始模板</label>
-        <Select id="rule-kind" disabled={pending} value={template} onChange={async value => {
-          const kind = value as RuleKind
-          if (dirty && !await confirm('使用新模板会替换当前 JSON，确定继续？', '替换模板')) return
-          setTemplate(kind); setRaw(prettyJSON(draftTemplate(kind))); setInvalid(false); setError(''); setMessage(''); setConflictID('')
-        }}
-          options={Object.entries(ruleKinds).map(([value, label]) => ({ value, label }))} />
-        <small>填写规则 ID 和名称，再按日志来源调整模板。</small>
-      </div>}
+  function change(value: string) {
+    setRaw(value); setMessage(''); setInvalid(false)
+    if (!conflictID) setError('')
+  }
+
+  async function applyExample(index: number) {
+    const example = examples[index]
+    let current: { rule_id?: string; name?: string } | undefined
+    try { current = JSON.parse(raw) } catch { /* 不完整的原文需确认整段替换。 */ }
+    const id = typeof current?.rule_id === 'string' ? current.rule_id : ''
+    const name = typeof current?.name === 'string' && !examples.some(item => item.label === current?.name) ? current.name : ''
+    const warning = id || name ? '保留已填写的规则 ID 和自定义名称，其余内容将被替换。' : '当前内容将全部替换。'
+    if (dirty && !await confirm(warning + example.hint, '套用示例')) return
+    change(prettyJSON({ ...example.spec, rule_id: id, name: name || example.label }))
+    setError(''); setConflictID('')
+  }
+
+  const sandbox = session.permissions.includes('rules.sandbox') && <SandboxPanel raw={raw} session={session} onNavigate={onNavigate} />
+  const heading = saved ? saved.rule_id + (canSave ? ' · 编辑草稿' : ' · 候选规则') : canSave ? '新建规则草稿' : '校验并试跑'
+  return <><section className={onCancel ? 'draft-dialog' : 'panel'} aria-label={heading}>
+    {!onCancel && <h2>{heading}</h2>}
+    <form id="rule-form" data-unsaved={dirty} aria-busy={pending} inert={pending} className="business-form rule-form"
+      method="post" action="/api/v1/rules/validate" onSubmit={act}>
+      <div className="field-heading">
+        <Radio.Group className="setup-modes" optionType="button" value={spec ? 'form' : 'json'} aria-label="编辑方式"
+          onChange={event => {
+            if (event.target.value === 'form' && !readFormSpec(raw)) {
+              setError('这段 JSON 不完整或包含表单无法表示的条件。原文已保留，可直接校验、试跑或保存。')
+              return
+            }
+            setJSON(event.target.value === 'json')
+            if (!conflictID) setError('')
+          }}>
+          <Radio.Button value="form">表单配置</Radio.Button>
+          <Radio.Button value="json">编辑 JSON</Radio.Button>
+        </Radio.Group>
+        {!saved && <Select className="rule-examples" aria-label="快捷示例" placeholder="快捷示例 · 选择后填入规则"
+          virtual={false} value={null} onChange={value => void applyExample(Number(value))}
+          options={examples.map(({ label, hint }, value) => ({ value, label, hint }))}
+          optionRender={({ data }) => <div className="rule-example"><strong>{data.label}</strong><small>{data.hint}</small></div>} />}
+        {dirty && <Button type="text" disabled={pending} onClick={async () => {
+          if (!await confirm('放弃本次修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？', '放弃修改')) return
+          change(baseline); setConflictID(''); setError('')
+        }}>{saved ? '恢复原稿' : '恢复模板'}</Button>}
+      </div>
       {published && <p>已发布版本的检测方式　{describeRule(published.snapshot.spec)}</p>}
       {saved && <p>当前草稿修订 {saved.draft_revision || '尚未保存'}。</p>}
-      <div className="field">
-        <div className="overview-row"><label htmlFor="rule-json">规则 JSON（必填）</label>
-          {dirty && <Button type="text" disabled={pending} onClick={async () => {
-            if (!await confirm('放弃编辑框中的修改并恢复到' + (saved ? '已读取的版本' : '起始模板') + '？', '放弃修改')) return
-            setRaw(baseline); setInvalid(false); setError(''); setMessage('')
-          }}>{saved ? '恢复原稿' : '恢复模板'}</Button>}
-        </div>
-        <Input.TextArea id="rule-json" name="spec" rows={16} required disabled={pending} spellCheck={false} value={raw}
-          aria-invalid={invalid || undefined} aria-describedby={invalid ? 'draft-error' : undefined}
-          onChange={event => { setRaw(event.target.value); setInvalid(false); setMessage(''); if (!conflictID) setError('') }} />
-      </div>
-      <div className="form-actions">
-        <Button htmlType="submit" type={canSave ? 'default' : 'primary'} value="validate" disabled={pending}>校验规则</Button>
-        {canSave && <Button htmlType="submit" type={readyToPublish ? 'default' : 'primary'} value="save" disabled={pending || !!conflictID}>保存草稿</Button>}
-        {canPublish && !!saved?.draft_revision && <Button htmlType="submit" type={readyToPublish ? 'primary' : 'default'} value="publish" disabled={pending || !readyToPublish}>
-          发布修订 {saved.draft_revision}</Button>}
-      </div>
+      {spec ? <RuleFields spec={spec} locked={!!saved && canSave} onChange={value => change(prettyJSON(value))} />
+        : <div className="field">
+          <label htmlFor="rule-json">规则 JSON（必填）</label>
+          <small>直接编辑完整规则，支持嵌套条件和集合。校验、试跑和保存都使用当前原文。</small>
+          <Input.TextArea id="rule-json" name="spec" rows={16} required disabled={pending} spellCheck={false} value={raw}
+            aria-invalid={invalid || undefined} aria-describedby={invalid ? 'draft-error' : undefined}
+            onChange={event => change(event.target.value)} />
+        </div>}
       {canPublish && saved && dirty && <span className="muted">先保存修改，再发布对应修订。</span>}
       <p id="draft-error" ref={errorRef} tabIndex={-1} role="alert" className="error-message">{error}</p>
       {conflictID && <Button disabled={pending} onClick={() => void refreshConflict()}>读取最新修订并保留输入</Button>}
       {saved && dirty && <details><summary>核对服务器版本</summary><pre>{baseline}</pre></details>}
-      {message && <Alert showIcon type="success" title={message} />}
+      {message && <div ref={resultRef}><Alert showIcon type="success" title={message} /></div>}
       {latestURL && <a href={latestURL} onClick={event => onNavigate(event, latestURL)}>查看已发布版本 v{published.snapshot.version}</a>}
     </form>
+    {onCancel && sandbox && <details className="trial-details"><summary>沙箱试跑 · 用已有数据验证，不产生告警</summary>{sandbox}</details>}
+    <div className="form-actions">
+      {onCancel && <Button disabled={pending} onClick={onCancel}>取消</Button>}
+      <Button form="rule-form" htmlType="submit" type={canSave ? 'default' : 'primary'} value="validate" disabled={pending}>校验规则</Button>
+      {canSave && <Button form="rule-form" htmlType="submit" type={readyToPublish ? 'default' : 'primary'} value="save" disabled={pending || !!conflictID}>保存草稿</Button>}
+      {canPublish && !!saved?.draft_revision && <Button form="rule-form" htmlType="submit" type={readyToPublish ? 'primary' : 'default'} value="publish" disabled={pending || !readyToPublish}>
+        发布修订 {saved.draft_revision}</Button>}
+    </div>
   </section>
-    {session.permissions.includes('rules.sandbox') && <SandboxPanel raw={raw} session={session} onNavigate={onNavigate} />}
+    {!onCancel && sandbox}
   </>
 }

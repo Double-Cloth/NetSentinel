@@ -15,11 +15,15 @@ interface Selection extends Host {
 const hostKey = ({ source_host, source }: Host) => new URLSearchParams({ source_host, source }).toString()
 const hostLabel = (host: Host) => host.source_host + ' · ' + host.source.toUpperCase()
 
-export function HostRules({ session }: { session: Session }) {
+export function HostRules({ session, onEditing }: { session: Session; onEditing: (editing: boolean) => void }) {
   const [host, setHost] = useState<Host>()
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
-  const [draft, setDraft] = useState<{ catalog: string; ids: string[] }>()
+  const [draft, setSelection] = useState<{ catalog: string; ids: string[] }>()
+  function setDraft(next: typeof draft) {
+    setSelection(next)
+    onEditing(!!next)
+  }
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const confirm = useConfirm()
