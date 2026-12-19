@@ -492,17 +492,9 @@ func (s *Service) Submit(ctx context.Context, id, kind string, version int64, ac
 			return Accepted{}, ErrDisabled
 		}
 		attemptID := rand.Text()
-		insert, err := tx.ExecContext(ctx, `INSERT INTO collection_attempts(id,source_id,source_version,kind,status,actor_id,request_id,created_at)
-			VALUES(?,?,?,?,'queued',?,?,?) ON CONFLICT DO NOTHING`, attemptID, id, version, kind, actor, requestID, now)
-		if err != nil {
+		if err := repository.ExecOne(ctx, tx, ErrBusy, `INSERT INTO collection_attempts(id,source_id,source_version,kind,status,actor_id,request_id,created_at)
+			VALUES(?,?,?,?,'queued',?,?,?) ON CONFLICT DO NOTHING`, attemptID, id, version, kind, actor, requestID, now); err != nil {
 			return Accepted{}, err
-		}
-		n, err := insert.RowsAffected()
-		if err != nil {
-			return Accepted{}, err
-		}
-		if n != 1 {
-			return Accepted{}, ErrBusy
 		}
 		err = audit(ctx, tx, actor, requestID, "source."+kind, id, "success", map[string]any{"attempt_id": attemptID, "row_version": version})
 		return Accepted{attemptID}, err

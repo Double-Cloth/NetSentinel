@@ -9,13 +9,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
-	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 func uploadBody(t *testing.T, config, raw string) ([]byte, string) {
@@ -41,22 +39,8 @@ func uploadBody(t *testing.T, config, raw string) ([]byte, string) {
 func TestDatasetAuthenticationPublicationAndQueries(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	store, err := repository.Open(ctx, filepath.Join(dir, "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", "synthetic-password"); err != nil {
-		t.Fatal(err)
-	}
-	identity, err := auth.NewService(store.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	session, token, err := identity.Login(ctx, "admin", "synthetic-password", "127.0.0.1", "", "test-login")
+	store, identity := newAdminIdentity(t, dir)
+	session, token, err := identity.Login(ctx, "admin", testPassword, "127.0.0.1", "", "test-login")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +48,7 @@ func TestDatasetAuthenticationPublicationAndQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const origin = "https://netsentinel.example"
+	const origin = testOrigin
 	handler := New(Dependencies{Auth: identity, Datasets: datasets, PublicOrigin: origin, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, source, csrf string, cookie bool, body []byte, contentType string, want int) *httptest.ResponseRecorder {
 		t.Helper()

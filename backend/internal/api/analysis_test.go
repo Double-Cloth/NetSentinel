@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -22,27 +21,12 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
-	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	store, err := repository.Open(ctx, filepath.Join(dir, "api.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", "synthetic-password"); err != nil {
-		t.Fatal(err)
-	}
-	identity, err := auth.NewService(store.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, identity := newAdminIdentity(t, dir)
 	for _, role := range []string{"analyst", "auditor"} {
 		if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at) SELECT ?,?,password_hash,?,0 FROM users WHERE username='admin'`, role, role, role); err != nil {
 			t.Fatal(err)
@@ -54,7 +38,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	}
 	clients := map[string]client{}
 	for _, role := range []string{"admin", "analyst", "auditor"} {
-		session, token, err := identity.Login(ctx, role, "synthetic-password", "127.0.0.1", "", "login")
+		session, token, err := identity.Login(ctx, role, testPassword, "127.0.0.1", "", "login")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +57,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); service.Run(workerCtx, logger) }()
 	defer func() { cancel(); <-done }()
-	const origin = "https://netsentinel.example"
+	const origin = testOrigin
 	collector, err := collection.NewService(store.DB, datasets, t.TempDir(), "192.0.2.0/24:22")
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +132,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		requestFor(t, "admin", "GET", "/log-sources?order=unsupported", nil, "", "", false, 422)
 	})
 	t.Run("写接口权限矩阵", func(t *testing.T) {
-		session, token, err := identity.Login(ctx, "admin", "synthetic-password", "127.0.0.1", "", "matrix-login")
+		session, token, err := identity.Login(ctx, "admin", testPassword, "127.0.0.1", "", "matrix-login")
 		if err != nil {
 			t.Fatal(err)
 		}

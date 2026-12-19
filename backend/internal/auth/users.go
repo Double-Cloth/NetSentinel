@@ -135,16 +135,8 @@ func (s *Service) CreateUser(ctx context.Context, actorID, requestID string, inp
 		return ManagedUser{}, err
 	}
 	user := ManagedUser{User: User{ID: rand.Text(), Username: input.Username, Role: input.Role}, Enabled: true, RowVersion: 1, CreatedAt: time.Now().UnixMicro()}
-	result, err := tx.ExecContext(ctx, `INSERT INTO users(id,username,password_hash,role,created_at) VALUES(?,?,?,?,?) ON CONFLICT(username) DO NOTHING`, user.ID, user.Username, string(hash), user.Role, user.CreatedAt)
-	if err != nil {
+	if err := repository.ExecOne(ctx, tx, ErrConflict, `INSERT INTO users(id,username,password_hash,role,created_at) VALUES(?,?,?,?,?) ON CONFLICT(username) DO NOTHING`, user.ID, user.Username, string(hash), user.Role, user.CreatedAt); err != nil {
 		return ManagedUser{}, err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return ManagedUser{}, err
-	}
-	if count != 1 {
-		return ManagedUser{}, ErrConflict
 	}
 	if err := userAudit(ctx, tx, actorID, user.ID, "users.create", requestID, map[string]any{"username": user.Username, "role": user.Role, "enabled": true, "row_version": 1}); err != nil {
 		return ManagedUser{}, err
@@ -210,16 +202,8 @@ func (s *Service) UpdateUser(ctx context.Context, actorID, requestID, id string,
 			return ManagedUser{}, ErrLastAdmin
 		}
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE users SET role=?, enabled=?, registration_pending=CASE WHEN ? THEN 0 ELSE registration_pending END, password_hash=COALESCE(?,password_hash), row_version=row_version+1 WHERE id=? AND row_version=?`, role, enabled, enabled, nullableHash(hash), id, input.RowVersion)
-	if err != nil {
+	if err := repository.ExecOne(ctx, tx, ErrConflict, `UPDATE users SET role=?, enabled=?, registration_pending=CASE WHEN ? THEN 0 ELSE registration_pending END, password_hash=COALESCE(?,password_hash), row_version=row_version+1 WHERE id=? AND row_version=?`, role, enabled, enabled, nullableHash(hash), id, input.RowVersion); err != nil {
 		return ManagedUser{}, err
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return ManagedUser{}, err
-	}
-	if count != 1 {
-		return ManagedUser{}, ErrConflict
 	}
 	if role != user.Role || enabled != user.Enabled || input.Password != nil {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id=?", id); err != nil {

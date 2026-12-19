@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 var (
@@ -153,16 +154,8 @@ func (s *Service) ActOnAlert(ctx context.Context, actor, requestID, key, alertID
 	if nextAssignee != "" {
 		owner = nextAssignee
 	}
-	updated, err := tx.ExecContext(ctx, `UPDATE alerts SET status=?,assignee_id=?,row_version=row_version+1 WHERE id=? AND row_version=?`, nextStatus, owner, alertID, version)
-	if err != nil {
+	if err := repository.ExecOne(ctx, tx, ErrAlertVersion, `UPDATE alerts SET status=?,assignee_id=?,row_version=row_version+1 WHERE id=? AND row_version=?`, nextStatus, owner, alertID, version); err != nil {
 		return AlertAction{}, err
-	}
-	n, err := updated.RowsAffected()
-	if err != nil {
-		return AlertAction{}, err
-	}
-	if n != 1 {
-		return AlertAction{}, ErrAlertVersion
 	}
 	id = rand.Text()
 	var previousOwner any

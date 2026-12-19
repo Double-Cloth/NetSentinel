@@ -6,54 +6,23 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
-	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 func TestRegistrationApprovalAndFailure(t *testing.T) {
 	ctx := context.Background()
-	store, err := repository.Open(ctx, filepath.Join(t.TempDir(), "registration.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+	store := newAPIStore(t, t.TempDir())
 	identity, err := auth.NewService(store.DB)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const origin = "https://netsentinel.example"
-	const password = "synthetic-password"
+	const origin = testOrigin
+	const password = testPassword
 	handler := New(Dependencies{Auth: identity, PublicOrigin: origin})
-	request := func(method, path, body, source, csrf string, cookie *http.Cookie, want int) *httptest.ResponseRecorder {
-		t.Helper()
-		r := httptest.NewRequest(method, origin+"/api/v1"+path, strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		if source != "" {
-			r.Header.Set("Origin", source)
-		}
-		if csrf != "" {
-			r.Header.Set("X-CSRF-Token", csrf)
-		}
-		if cookie != nil {
-			r.AddCookie(cookie)
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != want {
-			t.Fatalf("%s %s: %d，期望 %d: %s", method, path, w.Code, want, w.Body)
-		}
-		if strings.Contains(w.Body.String(), password) || strings.Contains(w.Body.String(), "password_hash") {
-			t.Fatal("响应泄露密码")
-		}
-		return w
-	}
+	request := identityRequests(t, handler)
 	tokenResponse := request("GET", "/auth/registration-token", "", "", "", nil, 200)
 	var tokenBody struct {
 		Data struct {
@@ -125,23 +94,8 @@ func TestRegistrationApprovalAndFailure(t *testing.T) {
 }
 
 func TestRegistrationRateLimit(t *testing.T) {
-	ctx := context.Background()
-	store, err := repository.Open(ctx, filepath.Join(t.TempDir(), "rate.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", "synthetic-password"); err != nil {
-		t.Fatal(err)
-	}
-	identity, err := auth.NewService(store.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const origin = "https://netsentinel.example"
+	_, identity := newAdminIdentity(t, t.TempDir())
+	const origin = testOrigin
 	handler := New(Dependencies{Auth: identity, PublicOrigin: origin})
 	token, err := identity.RegistrationToken()
 	if err != nil {

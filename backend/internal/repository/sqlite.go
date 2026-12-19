@@ -20,6 +20,15 @@ type Store struct {
 
 // ExecRows 用于必须写足指定行数的事务步骤。被触发器跳过的写入也应使调用方回滚。
 func ExecRows(ctx context.Context, tx *sql.Tx, expected int, query string, args ...any) error {
+	return execRows(ctx, tx, expected, nil, query, args...)
+}
+
+// ExecOne 用于条件写入。只有影响行数不等于一时才返回指定的业务冲突，数据库错误原样返回。
+func ExecOne(ctx context.Context, tx *sql.Tx, conflict error, query string, args ...any) error {
+	return execRows(ctx, tx, 1, conflict, query, args...)
+}
+
+func execRows(ctx context.Context, tx *sql.Tx, expected int, conflict error, query string, args ...any) error {
 	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
@@ -29,6 +38,9 @@ func ExecRows(ctx context.Context, tx *sql.Tx, expected int, query string, args 
 		return err
 	}
 	if n != int64(expected) {
+		if conflict != nil {
+			return conflict
+		}
 		return fmt.Errorf("事务应写入 %d 行，实际写入 %d 行", expected, n)
 	}
 	return nil
