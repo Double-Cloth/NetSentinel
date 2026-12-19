@@ -1,4 +1,4 @@
-"""校验分析模型、追溯矩阵和概要设计图，仅使用 Python 标准库。"""
+"""校验分析模型、追溯矩阵、概要设计图和部署图，仅使用 Python 标准库。"""
 
 import re
 import sqlite3
@@ -87,7 +87,7 @@ def check_models():
         "analysis-classes", "activity-import", "activity-analysis",
         "activity-disposition", "state-task", "state-alert",
         "sequence-automatic-analysis", "sequence-manual-analysis",
-        "use-cases", "deployment-v01",
+        "use-cases", "deployment-v01", "deployment-v1",
         "architecture-v1", "er-identity", "er-collection", "er-analysis", "er-alerts",
     }
     missing_sources = required_sources - {source.stem for source in sources}

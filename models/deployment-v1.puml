@@ -1,0 +1,33 @@
+@startuml
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontColor #153650
+skinparam shadowing false
+skinparam ArrowColor #385B70
+skinparam ArrowFontColor #24465E
+skinparam NodeBorderColor #386782
+skinparam NodeBackgroundColor #EDF6FA
+skinparam nodesep 48
+skinparam ranksep 44
+skinparam dpi 125
+
+node "本机客户端\n浏览器 · React" as Client #F1F3F5
+frame "单机服务器  /  Docker Compose" as Host #FFFFFF {
+  frame "项目默认网络" {
+    node "web:8080\nNginx · 静态资源" as Web
+    node "api:8080  /  单实例 Go 进程\n采集 · 分析与引擎 · 通知" as API #DBF4EA
+    node "migrate\n启动 API 前执行 -migrate" as Migrate
+  }
+  database "netsentinel-data  /data\nSQLite 与原始文件" as Data #EDF6FA
+  artifact "卷外授权目录\n主机公钥与只读凭据" as Keys #FFF1D5
+}
+node "授权日志服务器\n追加日志与代次文件" as Source #FFF1D5
+node "飞书机器人\n可选外部服务" as Bot #FFF1D5
+
+Client -down-> Web : HTTP  127.0.0.1:8088
+Web -right-> API : HTTP  /api/
+Migrate -down-> Data : 应用迁移
+API --> Data : 读写
+API --> Keys : 可选只读挂载 /sources
+API --> Source : 可选 SFTP 出站\n授权 IP 与端口
+API --> Bot : HTTPS 出站\n启用通知后
+@enduml

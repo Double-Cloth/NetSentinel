@@ -1,5 +1,11 @@
 # NetSentinel 分析与设计模型
 
+## 第 15 周详细设计
+
+[当前部署图](deployment-v1.svg) · [PlantUML 图源](deployment-v1.puml) · [详细设计规约](../Documentation/Design/详细设计规约_v1.md) · [渲染与验证](../Documentation/Design/第15周设计评审.md)
+
+从本机浏览器沿 Web 同源代理进入单实例 API，核对迁移顺序、持久化卷、只读授权目录及 SFTP 和飞书两条可选出站路径。下方的 v0.1 部署提案仅供历史对照。
+
 ## 第 14 周概要设计
 
 按[概要设计规约](../Documentation/Design/概要设计规约_v1.md)和[数据库设计](../Documentation/Design/数据库设计_v1.md)阅读下面五张图。历史部署图保留 v0.1 提案时的范围。

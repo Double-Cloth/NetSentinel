@@ -212,6 +212,77 @@ func TestAutomaticAnalysisAndReplay(t *testing.T) {
 	}
 }
 
+func TestInterruptedPublicationAfterFailedWriteback(t *testing.T) {
+	ctx := t.Context()
+	s, datasets, store := setup(t)
+	d := importSSH(t, datasets, "ssh_r001_hit.log")
+	tasks, err := s.Tasks(ctx, Filter{DatasetID: d.ID, Limit: 1})
+	if err != nil || len(tasks.Items) != 1 {
+		t.Fatal(tasks, err)
+	}
+	id := tasks.Items[0].ID
+	// 发布事务的最后一步和随后独立的失败审计均被拒绝，模拟存储持续异常。
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_cleanup BEFORE DELETE ON task_findings
+		BEGIN SELECT RAISE(ABORT,'cleanup failed'); END;
+		CREATE TRIGGER reject_failed_audit BEFORE INSERT ON audit_logs WHEN NEW.action='analysis.failed'
+		BEGIN SELECT RAISE(ABORT,'audit failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err == nil || !strings.Contains(err.Error(), "audit failed") || !strings.Contains(err.Error(), "cleanup failed") {
+		t.Fatal("应保留失败写回和发布错误", worked, err)
+	}
+	checkInterrupted := func() {
+		t.Helper()
+		task, err := s.Task(ctx, id)
+		if err != nil || task.Status != "committing" || count(t, store, "task_findings") != 1 {
+			t.Fatal(task, err)
+		}
+		for _, table := range []string{"alerts", "alert_evidence", "task_alerts"} {
+			if count(t, store, table) != 0 {
+				t.Fatalf("发布回滚后 %s 仍有结果", table)
+			}
+		}
+	}
+	checkInterrupted()
+	if err := s.Recover(ctx); err == nil || !strings.Contains(err.Error(), "cleanup failed") {
+		t.Fatal("恢复未报告清理失败", err)
+	}
+	checkInterrupted()
+	if _, err := store.DB.Exec("DROP TRIGGER reject_cleanup"); err != nil {
+		t.Fatal(err)
+	}
+	// 恢复也必须原子提交。审计仍不可写时，保留原状态与暂存以便再次恢复。
+	if err := s.Recover(ctx); err == nil || !strings.Contains(err.Error(), "audit failed") {
+		t.Fatal("恢复未报告审计失败", err)
+	}
+	checkInterrupted()
+	if _, err := store.DB.Exec("DROP TRIGGER reject_failed_audit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := s.Task(ctx, id)
+	if err != nil || failed.ErrorCode != "PROCESS_INTERRUPTED" || failed.Status != "failed" || count(t, store, "task_findings") != 0 {
+		t.Fatal(failed, err)
+	}
+	var failures, successes int
+	if err := store.DB.QueryRow(`SELECT count(*) FILTER (WHERE action='analysis.failed'),
+		count(*) FILTER (WHERE action='analysis.succeeded') FROM audit_logs WHERE object_id=?`, id).Scan(&failures, &successes); err != nil || failures != 1 || successes != 0 {
+		t.Fatal("中断任务应仅留一次失败审计", failures, successes, err)
+	}
+	replay, err := s.Create(ctx, "analyst", "replay", "replay-interrupted", "", id)
+	if err != nil || replay.SnapshotHash != failed.SnapshotHash {
+		t.Fatal(replay, err)
+	}
+	if worked, err := s.processNext(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	if count(t, store, "alerts") != 1 || count(t, store, "alert_evidence") != 5 || count(t, store, "task_alerts") != 1 {
+		t.Fatal("恢复后重跑应只发布一条告警和五条证据")
+	}
+}
+
 func TestPublicationFailureRecoveryAndInconsistency(t *testing.T) {
 	s, datasets, store := setup(t)
 	ctx := context.Background()

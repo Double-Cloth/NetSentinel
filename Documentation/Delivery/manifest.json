@@ -1,6 +1,6 @@
 {
-  "checked_on": "2026-12-15",
-  "source_commit": "a88a6a2b08c674a08d3e3e167798fe13c7ac9134",
+  "checked_on": "2026-12-19",
+  "source_commit": "aebf7f054fca5dab23be645c63b464ef93736f77",
   "items": [
     {
       "id": "D01",
@@ -57,6 +57,11 @@
         "Documentation/Design/API契约_v1.md",
         "Documentation/Design/第14周设计评审.md",
         "Documentation/Design/NetSentinel-第06课概要设计汇报稿.pdf",
+        "Documentation/Design/详细设计规约_v1.md",
+        "Documentation/Design/第15周设计评审.md",
+        "Documentation/Design/NetSentinel-第07课详细设计汇报稿.pdf",
+        "models/deployment-v1.puml",
+        "models/deployment-v1.svg",
         "models/architecture-v1.svg",
         "Documentation/ADR/001_模块化单体与独立引擎.md",
         "Documentation/Planning/03_独立规则引擎详细设计.md",
@@ -66,7 +71,7 @@
         "Documentation/ADR/013_受控日志轮转与跨代次回放.md"
       ],
       "gaps": [
-        "第 14 周概要设计待人工评审与课堂签字，构件详细设计按第 15 周要求另行定稿"
+        "第 14 周概要设计与第 15 周详细设计的人工评审和课堂签字按实际记录补齐"
       ]
     },
     {
@@ -92,6 +97,7 @@
       "owner": "D",
       "status": "partial",
       "evidence": [
+        "Documentation/Testing/第15周测试计划.md",
         "Documentation/Testing/WP-17_v0.2重跑与故障验收.md",
         "Documentation/Testing/WP-16_告警与任务前端验收.md",
         "Documentation/Testing/WP-17_十万事件引擎性能基线.md",
@@ -112,6 +118,7 @@
       "status": "partial",
       "evidence": [
         "Documentation/Planning/01_详细项目计划书.md",
+        "Documentation/Iterations/第15周迭代计划.md",
         "Documentation/Implementation/v0.1.0_交付索引.md",
         "Documentation/Iterations/v0.2_发布准备与回顾.md",
         "Documentation/Iterations/v0.2_引擎与幂等抽样复核.md",
