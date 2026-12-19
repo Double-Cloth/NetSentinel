@@ -66,7 +66,7 @@ def main():
     # 尚未暂存的删除或改名会在索引中保留旧路径，仍指向旧文件的链接由下方统一报告。
     docs = [
         ROOT / name for name in files
-        if name and not name.startswith("Documentation/Requirement/") and (ROOT / name).is_file()
+        if name and not name.startswith("Documentation/CourseMaterials/") and (ROOT / name).is_file()
     ]
     checked, failures = check_links(ROOT, docs)
     if failures:

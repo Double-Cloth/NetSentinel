@@ -6,7 +6,7 @@
 
 | 要做的事 | 操作与核对 |
 | --- | --- |
-| 首次启动并看见告警 | [初始化管理员](../README.md#首次启动) → [补录合成日志](Testing/manual/README.md) → [查原文与处置](工作台使用指南.md#从告警到原文) |
+| 首次启动并看见告警 | [初始化管理员](../README.md#首次启动) → [补录合成日志](Testing/ManualBrowserTests/README.md) → [查原文与处置](工作台使用指南.md#从告警到原文) |
 | 验证定时采集 | [独立模拟主机](../deploy/lab/README.md) → [登记并预览](../deploy/lab/README.md#登记主机并确认首次采集) → [核对四条规则](../deploy/lab/README.md#在工作台验收) |
 | 管理授权来源 | [只读 SFTP 配置](../deploy/README.md#授权采集) · [连接与断点](工作台使用指南.md#接入授权日志源) · [排障](../deploy/README.md#配置与故障定位) |
 | 验证规则与通知 | [主机规则](工作台使用指南.md#新建规则与按主机启用) · [手动复核](Implementation/WP-08_手动复核规则版本选择.md) · [飞书与投递恢复](Implementation/WP-15_飞书通知与事务Outbox.md) |
@@ -35,7 +35,7 @@
 
 ## 规划与需求
 
-[原始课程资料](Requirement/)保留教师要求。[项目规划](Planning/)含候选能力。[项目需求](Requirements/)维护需求基线与变更。判断已实现范围时请核对上方设计、源码和验收记录。
+[课程资料](CourseMaterials/)收录教师提供的教学进度表、课程要求和各课任务。[项目需求](Requirements/)收录 NetSentinel 的需求规约、追溯矩阵和变更记录。[项目规划](Planning/)包含候选功能，已实现范围请核对上方设计、源码和验收记录。
 
 - **计划**　[章程](Planning/项目章程.md) · [实施指导](Planning/NetSentinel_项目实施指导.md) · [详细计划](Planning/01_详细项目计划书.md) · [功能提案](Planning/02_功能与需求规格.md) · [引擎设计](Planning/03_独立规则引擎详细设计.md) · [前后端设计](Planning/04_前后端与数据实现设计.md) · [测试与追溯计划](Planning/05_测试验收与需求追溯.md)
 - **调研**　[调研计划](Planning/需求调研计划.md) · [访谈纪要](Planning/Interviews/) · [调研报告](Planning/需求调研报告.md) · [授权样本与输入规格](Planning/授权样本验证与输入规格记录.md)

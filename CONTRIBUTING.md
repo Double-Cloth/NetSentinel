@@ -39,7 +39,7 @@ npx --yes markdownlint-cli2@0.24.0
 
 图源与 SVG 同步提交，属性、操作及模型引用的校验范围和渲染命令见 [models 导航](models/README.md)。该检查已接入文档 CI，结构校验不替代人工语义评审。
 
-[Markdown 配置](.markdownlint-cli2.jsonc) 保留长中文段落和现有表格写法，原始课程资料 `Documentation/Requirement/` 作为引用资料排除。后续维护的项目文档均参与检查。
+[Markdown 配置](.markdownlint-cli2.jsonc) 保留长中文段落和现有表格写法，原始课程资料 `Documentation/CourseMaterials/` 作为引用资料排除。后续维护的项目文档均参与检查。
 
 Go 版本从各模块的 `go.mod` 读取。分别在 `engine/` 和 `backend/` 执行以下命令。
 
