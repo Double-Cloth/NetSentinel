@@ -1,39 +1,42 @@
 * { box-sizing: border-box }
 :root {
-  --surface: #fff; --background: #f3f5fb; --border: #dfe5f1; --text: #101a35;
-  --muted: #56647e; --accent: #304fd4; --soft: #eaf0ff; --danger: #b52340;
+  --surface: #fff; --background: #f5f5f5; --border: #e8e8e8; --text: #202020;
+  --muted: #666; --accent: #1677ff; --soft: #e6f4ff; --danger: #b52340;
   --on-accent: white;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    color-scheme: dark; --surface: #171f31; --background: #0d1321; --border: #2e3951;
-    --text: #e8edff; --muted: #b6c2dc; --accent: #91adff; --soft: #21356a;
+    color-scheme: dark; --surface: #1c1d21; --background: #101114; --border: #35363a;
+    --text: #f0f0f0; --muted: #bfbfbf; --accent: #69b1ff; --soft: #142d49;
     --danger: #ff9b9e; --on-accent: #091532;
   }
 }
 body { margin: 0; color: var(--text); background: var(--background); font: 14px/1.55 Geist,'Noto Sans SC','Microsoft YaHei',sans-serif; font-variant-numeric: tabular-nums }
 main, header div { width: min(1080px, 100% - 48px); margin: auto }
 main { padding: 30px 0 }
-header { background: #091532; color: white; --muted: #ced9f5; --accent: #91adff; }
-header button { color: var(--text); }
-header { border-bottom: 1px solid var(--border) }
+.symbols { position: absolute; width: 0; height: 0 }
+header { background: var(--surface); border-bottom: 1px solid var(--border) }
+header button { color: var(--text); font-size: 14px }
 header div, .actions, #scenes label { display: flex; align-items: center; gap: 12px }
-header div { height: 64px; font-size: 18px; font-weight: 700 }
+header .brand { width: auto; margin: 0; }
+header .user { margin-left: auto; }
+header div { height: 56px; font-size: 18px; font-weight: 700 }
 svg { width: 26px; stroke: var(--accent); fill: none; stroke-width: 1.8 }
 code { margin-left: auto; color: var(--accent) }
-h1, h2 { font-size: 30px; margin: 0 }
-h2 { font-size: 19px; margin-bottom: 12px }
+h1, h2 { font-size: 22px; font-weight: 600; margin: 0 }
+h2 { font-size: 16px; margin: -4px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border) }
 p { margin: 8px 0 18px; color: var(--muted) }
 small, header span { color: var(--muted); font-size: 13px; font-weight: 400 }
-.grid { display: grid; grid-template-columns: 3fr 2fr; gap: 20px }
-section { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 24px; margin-bottom: 20px }
-.schedule { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px 28px }
-.schedule h2 { display: flex; align-items: center; gap: 10px; margin: 0 }
+.grid { display: grid; grid-template-columns: 3fr 2fr; gap: 24px }
+section { min-width: 0; background: var(--surface); box-shadow: 0 1px 5px #0001; border-radius: 8px; padding: 24px; margin-bottom: 24px }
+.schedule { display: grid; grid-template-columns: 1fr 1.6fr auto auto; align-items: center; gap: 12px 28px }
+#schedule { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 16px }
+.generate > small { display: block; margin-top: 6px }
 #status { font-size: 13px; color: var(--muted) }
 #status.active { color: var(--accent); background: var(--soft); padding: 2px 10px; border-radius: 12px }
-#plan:not(:empty) { margin-top: 6px; color: var(--muted) }
+#plan:not(:empty) { display: block; margin-top: 6px; color: var(--muted) }
 #next { width: 110px; text-align: center; border-left: 1px solid var(--border); padding-left: 24px }
-#stop { grid-column: 3 }
+#stop { grid-column: 4 }
 #countdown { display: block; font-size: 26px; line-height: 1.3; color: var(--accent) }
 #countdown.waiting { font-size: 15px; line-height: 34px }
 #error { grid-column: 1 / -1; overflow-wrap: anywhere }
@@ -46,9 +49,9 @@ section { min-width: 0; background: var(--surface); border: 1px solid var(--bord
 #preview { display: block; color: var(--accent) }
 #scenes small { display: block; margin-top: 3px }
 input[type=radio] { margin: 0; width: 18px; height: 18px; flex: none; accent-color: var(--accent) }
-input[type=number], button { border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; min-height: 44px; font: inherit; background: var(--surface); color: inherit }
+input[type=number], button { border: 1px solid var(--border); border-radius: 6px; padding: 5px 14px; min-height: 34px; font: inherit; background: var(--surface); color: inherit }
 input[type=number] { width: 100px }
-button { font-weight: 600; cursor: pointer; color: var(--accent) }
+button { font-weight: 400; cursor: pointer; color: var(--accent) }
 button:hover { border-color: currentColor }
 button:disabled { opacity: .5; cursor: default }
 .primary { background: var(--accent); color: var(--on-accent); width: 100%; margin-top: 12px }
@@ -63,21 +66,14 @@ hr { margin: 20px 0 }
 summary { cursor: pointer; padding: 12px 0 }
 pre { padding: 12px; background: var(--background); white-space: pre-wrap; overflow-wrap: anywhere }
 #login:not([hidden]) {
-  display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; width: 100%;
-  padding: 24px 16px; background: repeating-radial-gradient(circle at center, transparent 0 39px, #91adff1c 40px 41px), #091532;
+  display: grid; place-items: center; align-content: center; min-height: 100vh; min-height: 100dvh; width: 100%;
+  padding: 24px 16px; background: radial-gradient(ellipse at top right, var(--soft), transparent 55%), linear-gradient(165deg, var(--surface), var(--background));
 }
 #signin {
-  --text: #101a35; --muted: #56647e; --accent: #304fd4; --border: #d7deed; --background: #f3f5fb;
-  width: min(100%, 424px); min-width: 0; padding: 36px; background: var(--surface); color: var(--text);
-  border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 14px 40px #0002; font-size: 14px;
+  width: min(100%, 424px); min-width: 0; padding: 32px; background: var(--surface);
+  border-radius: 8px; box-shadow: 0 1px 6px #0001; font-size: 14px;
 }
-@media (prefers-color-scheme: dark) {
-  #signin {
-    --text: #e8edff; --muted: #b6c2dc; --accent: #91adff; --border: #3b4865;
-    --background: #0d1321; --surface: #171f31; --on-accent: #091532;
-  }
-}
-.brand { display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 700; font-size: 18px; margin-bottom: 20px }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 700; font-size: 19px }
 #signin label { font-weight: 600 }
 .password-field { display: flex; border: 1px solid var(--muted); border-radius: 8px; margin-top: 6px }
 .password-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #5575ff30 }
@@ -93,10 +89,10 @@ pre { padding: 12px; background: var(--background); white-space: pre-wrap; overf
 #copied { margin-left: 8px }
 @media(max-width: 760px) {
   #signin { padding: 24px }
-  #signin h1 { font-size: 24px }
+  #signin h1 { font-size: 20px }
   #signin button { min-height: 44px }
   header span { display: none }
-  #logout { padding-inline: 10px; font-size: 14px }
+  #logout { margin-left: auto; padding-inline: 10px; font-size: 14px }
 }
 @media(max-width: 960px) {
   .grid { grid-template-columns: 1fr 1fr }
@@ -107,9 +103,11 @@ pre { padding: 12px; background: var(--background); white-space: pre-wrap; overf
   main, header div { width: calc(100% - 32px) }
   .grid { display: block }
   section { padding: 16px; margin-bottom: 14px }
-  h1 { font-size: 24px }
+  h1 { font-size: 20px }
   h2 small { display: block }
   .schedule { grid-template-columns: 1fr auto; gap: 12px }
+  .schedule .machine { grid-column: 1 / -1 }
+  .schedule .plan { grid-column: 1 }
   #next { width: 84px; padding-left: 12px }
   #countdown { font-size: 22px }
   #stop, #retry { grid-column: 1 / -1; justify-self: stretch }
@@ -117,4 +115,32 @@ pre { padding: 12px; background: var(--background); white-space: pre-wrap; overf
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none; animation: none }
+}
+
+#login .brand { font-size: 30px; margin-bottom: 24px }
+#login .brand svg { width: 42px; height: 46px }
+#signin h1 { font-size: 18px }
+.machine { display: flex; align-items: center; gap: 12px }
+.machine svg { height: 32px }
+.machine strong { display: block; font-size: 18px }
+#records { color: var(--muted); max-height: 440px; overflow: auto }
+#records button {
+  display: grid; grid-template-columns: 1fr 1fr auto auto; gap: 16px; align-items: center;
+  width: 100%; padding: 14px; border: 0; border-bottom: 1px solid var(--border);
+  text-align: left; color: var(--text); border-radius: 0;
+}
+#records button:hover { background: var(--soft) }
+#records b { color: var(--accent); font-weight: 400 }
+dialog { width: min(760px, 92vw); color: var(--text); background: var(--surface); padding: 24px; border: none; border-radius: 8px }
+dialog::backdrop { background: #0006 }
+#lines { max-height: 55dvh; overflow: auto }
+@media (max-width: 760px) {
+  button, input[type=number] { min-height: 44px }
+  #records button { grid-template-columns: 1fr auto; gap: 6px }
+  #login .brand { font-size: 26px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes enter { from { opacity: 0; transform: translateY(6px) } }
+  #signin, section, dialog[open] { animation: enter .24s ease-out }
+  button, #scenes label { transition: color .2s, background-color .2s, border-color .2s }
 }

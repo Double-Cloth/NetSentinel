@@ -1,13 +1,15 @@
-import { lazy, Suspense, useRef } from 'react'
-import { Alert, Avatar, Button, Menu } from 'antd'
+import { lazy, Suspense, useState } from 'react'
+import { Alert, Avatar, Button, Drawer, Dropdown, Result, Skeleton } from 'antd'
 import { useMedia } from './DesignProvider'
 import { useNavigation } from './useNavigation'
 import { CreateButton } from '../shared/ui/QueryState'
 import { Brand, Icon } from '../shared/ui/Icon'
-import { modules, settingsLinks } from './modules'
+import { modules, settingsLinks, type matchRoute } from './modules'
+import type { Navigation } from '../shared/ui/navigation'
 import type { Session } from '../shared/api/session'
+import { Shortcuts } from './Shortcuts'
 import { Overview } from '../features/overview/Overview'
-import { roleNames } from '../shared/api/session'
+import { roleNames, roleSummary } from '../shared/api/session'
 import { SourceDetail, SourcesPanel } from '../features/sources/SourcesPanel'
 import { NotificationsPanel } from '../features/notifications/NotificationsPanel'
 import { settingsPath } from '../features/notifications/delivery'
@@ -50,8 +52,8 @@ interface AppProps {
 export function App({ session, logoutPending, logoutError, onLogout }: AppProps) {
   const { route, back, onNavigate: navigate, go, menuOpen, setMenuOpen, leave } = useNavigation()
   const { page, path, search, title, kind, id, version } = route
-  const compact = useMedia('(max-width: 1160px)')
-  const menuButton = useRef<HTMLButtonElement>(null)
+  const mobile = useMedia('(max-width: 960px)')
+  const [collapsed, setCollapsed] = useState(false)
   const can = (permission: string) => session.permissions.includes(permission)
   const canPurge = session.user.role === 'admin' && can('datasets.purge')
   const navigation = { onNavigate: navigate, go }
@@ -81,47 +83,48 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
       case '/settings': return <UsersPanel {...props} />
       case '/audit': return can('audit.read') ? <AuditPanel search={search} go={go} />
         : <Alert showIcon type="error" title="当前账号没有查阅审计记录的权限。" />
-      default: return <section className="panel"><p>此地址没有对应的页面，请检查链接。</p>
-        <a href="/" onClick={event => navigate(event, '/')}>返回工作台</a></section>
+      default: return <Result status="404" title="页面不存在" subTitle="此地址没有对应的页面，请检查链接。"
+        extra={<Button type="primary" href="/" onClick={event => navigate(event, '/')}>返回工作台</Button>} />
     }
   }
 
+  const sidebar = <Sidebar key={route.tab?.path} route={route} onNavigate={navigate} canPurge={canPurge} canAudit={can('audit.read')} />
   return (
-    <div className="app-shell" onKeyDown={event => {
-      if (event.key === 'Escape' && menuOpen) {
-        setMenuOpen(false)
-        menuButton.current?.focus()
-      }
-    }}>
+    <div className={collapsed ? 'app-shell collapsed' : 'app-shell'}>
       <a className="skip-link" href="#main" onClick={() => setMenuOpen(false)}>跳到主要内容</a>
-      <header className="masthead"><div className="topbar">
-        <div className="brand-row">
-          <a href="/" onClick={event => navigate(event, '/')}><Brand /></a>
-          <Button ghost className="menu-toggle" ref={menuButton} aria-expanded={menuOpen}
-            aria-controls="navigation" onClick={() => setMenuOpen(value => !value)}>
-            <Icon name={menuOpen ? 'close' : 'menu'} />菜单
+      <header className="masthead">
+        {mobile && <Button type="text" aria-label="打开菜单" aria-expanded={menuOpen}
+          icon={<Icon name="menu" />} onClick={() => setMenuOpen(true)} />}
+        <a className="home-link" href="/" onClick={event => navigate(event, '/')}><Brand /></a>
+        <Shortcuts session={session} onNavigate={navigate} />
+        <Dropdown trigger={['click']} placement="bottomRight" classNames={{ root: 'account-popup' }} menu={{ items: [
+          { key: 'role', type: 'group', label: <div className="account-role">
+            <strong>{session.user.username} · {roleNames[session.user.role]}</strong>
+            <div>{roleSummary[session.user.role]}</div>
+          </div>, children: [
+            { key: 'account', icon: <Icon name="user" size={16} />, label: '账号与权限',
+              onClick: async () => { if (await leave()) go('/settings', true) } },
+            { key: 'logout', icon: <Icon name="logout" size={16} />, label: '退出登录',
+              onClick: async () => { if (await leave()) onLogout() } },
+          ] },
+        ] }}>
+          <Button className="account" type="text" loading={logoutPending} aria-label={session.user.username + ' 账号菜单'}
+            title={roleSummary[session.user.role]}>
+            <Avatar size={28}>{session.user.username[0].toUpperCase()}</Avatar>
+            <span className="username">{session.user.username}</span><Icon name="down" />
           </Button>
-        </div>
-        <div id="navigation" className={menuOpen ? 'is-open' : undefined}>
-          <nav aria-label="主要导航">
-            <Menu mode={compact ? 'inline' : 'horizontal'} theme="dark" selectedKeys={page ? [page.path] : []}
-              items={modules.map(item => ({
-                key: item.path,
-                className: 'groupStart' in item ? 'nav-group-start' : undefined,
-                label: <a className="nav-link" href={item.path} aria-current={page === item ? 'page' : undefined}
-                  onClick={event => navigate(event, item.path)}><Icon name={item.icon} size={18} />{item.label}</a>,
-              }))} />
-          </nav>
-          <div className="account-controls">
-            <Avatar className="avatar">{session.user.username[0].toUpperCase()}</Avatar>
-            <div><strong>{session.user.username}</strong><span>{roleNames[session.user.role]}</span></div>
-            <Button ghost loading={logoutPending} onClick={async () => { if (await leave()) onLogout() }} title="退出登录"
-              aria-label={logoutPending ? '正在退出…' : '退出登录'}><Icon name="logout" />退出</Button>
-          </div>
-        </div>
-      </div></header>
+        </Dropdown>
+      </header>
+      {mobile
+        ? <Drawer getContainer={false} title="导航" placement="left" size={264} open={menuOpen} onClose={() => setMenuOpen(false)}
+            styles={{ body: { padding: 0 } }}>{sidebar}</Drawer>
+        : <aside className="sidebar">
+            {sidebar}
+            <Button className="collapse-toggle" size="small" shape="circle" aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+              aria-expanded={!collapsed} icon={<Icon name="right" size={14} />} onClick={() => setCollapsed(value => !value)} />
+          </aside>}
       <main id="main" tabIndex={-1}>
-        <div key={page?.path} className="content">
+        <div key={path} className="content">
           {logoutError && <Alert type="error" showIcon title={logoutError} />}
           {back && <a className="back-link" href={back.href} onClick={event => navigate(event, back.href)}>
             <Icon name="arrow" size={16} />返回{back.label}
@@ -132,14 +135,39 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
               {can('rules.draft') ? '新建草稿' : '校验并试跑'}
             </CreateButton>}
           </div>}
-          {page?.path === '/settings' && <nav className="view-links settings-nav" aria-label="设置分类">
-            {settingsLinks.filter(item => (item.path !== '/settings/logs' || canPurge) && (item.path !== '/audit' || can('audit.read'))).map(item => <a key={item.path} href={item.path} aria-label={item.label}
-              aria-current={route.tab?.path === item.path ? 'page' : undefined}
-              onClick={event => navigate(event, item.path)}><Icon name={item.icon} size={17} /><span className="wide-label">{item.label}</span><span className="short-label">{item.short}</span></a>)}
-          </nav>}
-          <Suspense fallback={<p role="status">正在加载页面…</p>}>{renderPage()}</Suspense>
+          <Suspense fallback={<div className="panel" role="status" aria-label="正在加载页面"><Skeleton active /></div>}>{renderPage()}</Suspense>
         </div>
       </main>
     </div>
   )
+}
+
+function Sidebar({ route, onNavigate, canPurge, canAudit }: Pick<Navigation, 'onNavigate'> & {
+  route: ReturnType<typeof matchRoute>; canPurge: boolean; canAudit: boolean
+}) {
+  const settings = route.page?.path === '/settings'
+  const [expanded, setExpanded] = useState(settings)
+
+  function link(item: typeof modules[number] | typeof settingsLinks[number], active: boolean) {
+    return <a key={item.path} className="nav-link" href={item.path} title={item.label} aria-label={item.label}
+      aria-current={active ? 'page' : undefined} onClick={event => onNavigate(event, item.path)}>
+      <Icon name={item.icon} size={16} /><span>{item.label}</span>
+    </a>
+  }
+
+  return <nav className="side-menu" aria-label="主要导航">
+    {modules.map(item => item.path === '/settings'
+      ? <div key={item.path} className="nav-group-start">
+          <button className="nav-link" type="button" title={item.label} aria-label={item.label}
+            aria-expanded={expanded} aria-controls="settings-links" data-active={settings}
+            onClick={() => setExpanded(value => !value)}>
+            <Icon name={item.icon} size={16} /><span>{item.label}</span><Icon name="down" />
+          </button>
+          <div id="settings-links" hidden={!expanded}>
+            {settingsLinks.filter(tab => (tab.path !== '/settings/logs' || canPurge) && (tab.path !== '/audit' || canAudit))
+              .map(tab => link(tab, route.tab === tab))}
+          </div>
+        </div>
+      : <div key={item.path} className={'groupStart' in item ? 'nav-group-start' : undefined}>{link(item, route.page === item)}</div>)}
+  </nav>
 }

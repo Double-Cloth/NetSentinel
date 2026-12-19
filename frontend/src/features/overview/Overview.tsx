@@ -1,13 +1,12 @@
-import { Button, Space } from 'antd'
+import { Button, Empty, Tabs, Tooltip } from 'antd'
 import { FilterForm } from '../../shared/ui/FilterPanel'
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import { datetimeValue, formatTime, useAPI } from '../../shared/api/business'
 import { roleNames, roleSummary, type Session } from '../../shared/api/session'
 import { Icon } from '../../shared/ui/Icon'
 import { RecentAlerts } from '../analysis/AlertsPanel'
 import { RecentSources } from '../sources/SourcesPanel'
 import { DeliverySummary } from '../notifications/DeliverySummary'
-import { settingsPath } from '../notifications/delivery'
 import { RecentAudit } from './RecentAudit'
 import { RecentDatasets } from './RecentDatasets'
 import { HealthPanel } from './HealthPanel'
@@ -32,27 +31,13 @@ interface Summary {
 }
 
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
-const levels = ['critical', 'high', 'medium', 'low']
+const dayUs = 86_400_000_000
 
-function Shortcuts({ session, onNavigate }: Pick<Navigation, 'onNavigate'> & { session: Session }) {
-  const links = {
-    admin: [
-      ['sources.manage', '/sources?health=failed', '采集失败', 'server'],
-      ['users.manage', '/settings?status=pending', '待审账号', 'users'],
-    ],
-    analyst: [
-      ['alerts.claim', '/alerts?status=open', '待认领', 'bell'],
-      ['alerts.act', '/alerts?status=acknowledged&assignee_id=' + encodeURIComponent(session.user.id), '我负责的', 'task'],
-    ],
-    auditor: [
-      ['audit.read', '/audit', '审计记录', 'audit'],
-      ['notifications.read', settingsPath, '投递记录', 'bell'],
-    ],
-  } as const
-  return <nav className="role-shortcuts" aria-label="常用操作">
-    {links[session.user.role].map(([permission, href, label, icon]) => session.permissions.includes(permission) &&
-      <Button ghost key={href} href={href} icon={<Icon name={icon} size={16} />} onClick={event => onNavigate(event, href)}>{label}</Button>)}
-  </nav>
+// 快捷范围限定 UTC 自然日，保留右端点的最后一微秒。
+export function periodURL(now: Date, days: 1 | 7) {
+  const day = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  const start = day * 1000 - (days === 7 ? (now.getUTCDay() + 6) % 7 : 0) * dayUs
+  return '/?from_us=' + start + '&to_us=' + (start + days * dayUs - 1)
 }
 
 export function Overview({ session, search, go, onNavigate }: Navigation & { session: Session; search: string }) {
@@ -63,6 +48,7 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
   const from = datetimeValue(params.get('from_us'))
   const to = datetimeValue(params.get('to_us'))
   const [expanded, setExpanded] = useState(false)
+  const [tab, setTab] = useState('alerts')
   const toggle = useRef<HTMLButtonElement>(null)
 
   function applyRange(range: string) {
@@ -71,46 +57,38 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
     go(range)
   }
 
+  const now = new Date()
+  const active = !search ? '/' : '/?' + search
+
   return <div className="overview">
-    <div className="overview-header">
-      <h1 id="page-heading" tabIndex={-1}>工作台</h1>
-      <Space.Compact className="stats-actions" role="group" aria-label="统计操作">
-        <Button ref={toggle} aria-expanded={expanded} aria-controls="metrics-range"
+    <h1 className="visually-hidden" id="page-heading" tabIndex={-1}>工作台</h1>
+    <div className="visually-hidden">{roleNames[session.user.role]} · {roleSummary[session.user.role]}</div>
+    <QueryState {...query} retry={query.reload} />
+    {summary && <Metrics summary={summary} />}
+    <section className="panel analysis" aria-label="分析概览">
+      <div className="stats-actions" role="group" aria-label="统计操作">
+        {([['今日', 1], ['本周', 7], ['全部时间', 0]] as const).map(([label, days]) =>
+          <Button type="text" key={label} aria-pressed={(days ? periodURL(now, days) : '/') === active}
+            onClick={() => {
+              setExpanded(false)
+              go(days ? periodURL(new Date(), days) : '/')
+            }}>{label}</Button>)}
+        <Button ref={toggle} aria-expanded={expanded} aria-controls="metrics-range" title="自定义时间（UTC）"
+          aria-label="自定义时间" icon={<Icon name="calendar" size={16} />}
           onKeyDown={event => { if (event.key === 'Escape') setExpanded(false) }}
-          onClick={() => setExpanded(value => !value)}>
-          <Icon name="calendar" />{from || to ? '自定义时间' : '全部时间'}<Icon name="down" />
-        </Button>
-        <Button type="primary" icon={<Icon name="refresh" />} loading={query.loading} onClick={query.reload}>
-          刷新统计
-        </Button>
-      </Space.Compact>
-    </div>
-    <div onKeyDown={event => {
-      if (event.key === 'Escape') { setExpanded(false); toggle.current?.focus() }
-    }} id="metrics-range" hidden={!expanded} className="panel">
-      <FilterForm path="/" params={params} label="按创建时间筛选统计" button="应用范围" inline time
-        go={target => applyRange(target)} />
-      <small>按记录创建时间筛选，仅影响统计数字和分析概览。</small>
-    </div>
-    <section className="role-banner" aria-labelledby="role-heading">
-      <img src="/shield.svg" width="46" height="50" alt="" />
-      <div>
-        <h2 id="role-heading">{roleNames[session.user.role]}</h2>
-        <p>{roleSummary[session.user.role]}</p>
+          onClick={() => setExpanded(value => !value)} />
+        <Button aria-label="刷新统计" title="刷新统计" icon={<Icon name="refresh" size={16} />}
+          loading={query.loading} onClick={query.reload} />
       </div>
-      <Shortcuts session={session} onNavigate={onNavigate} />
+      <div onKeyDown={event => {
+        if (event.key === 'Escape') { setExpanded(false); toggle.current?.focus() }
+      }} id="metrics-range" hidden={!expanded}>
+        <FilterForm path="/" params={params} label="按创建时间筛选统计" button="应用范围" inline time go={applyRange} />
+        <small>按记录创建时间筛选，仅影响统计和分析概览。</small>
+      </div>
+      {(from || to) && <p className="range-note">统计范围 · {from.replace('T', ' ') || '不限起点'} 至 {to.replace('T', ' ') || '不限终点'} UTC</p>}
+      {summary && <AnalysisSummary tab={tab} onTab={setTab} summary={summary} onNavigate={onNavigate} />}
     </section>
-    {(from || to) && <p className="range-note">统计与分析概览 · {from.replace('T', ' ') || '不限起点'} 至 {to.replace('T', ' ') || '不限终点'} UTC</p>}
-    <div className="panel metrics" aria-label="分析统计" role="region">
-      <QueryState {...query} retry={query.reload} />
-      {summary && <dl className="metric-values">
-        <div><dt><Icon name="bell" size={23} />待处置 / 全部告警</dt><dd>{number.format(summary.active)} <span>/ {number.format(summary.alerts)}</span></dd></div>
-        <div><dt><Icon name="database" size={23} />数据集</dt><dd>{number.format(summary.datasets)}</dd></div>
-        <div><dt><Icon name="clock" size={23} />平均任务耗时</dt><dd>{summary.average_task_us === null ? '—' : <>{number.format(summary.average_task_us / 1000)} <span>ms</span></>}</dd></div>
-        <div><dt><Icon name="pulse" size={23} />吞吐（事件/秒）</dt><dd>{summary.events_per_second === null ? '—' : number.format(summary.events_per_second)}</dd></div>
-      </dl>}
-    </div>
-    {summary && summary.datasets === 0 && <p className="range-note">当前统计范围没有日志输入，请同时核对采集计划和最近成功时间。</p>}
     {audit && <div className="overview-pair">
       <RecentAudit onNavigate={onNavigate} />
       <div className="panel"><DeliverySummary onNavigate={onNavigate} /></div>
@@ -119,8 +97,7 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
       <RecentAlerts session={session} search={search} onNavigate={onNavigate} />
       <RecentSources session={session} onNavigate={onNavigate} />
     </div>
-    <div className={summary && !audit ? 'overview-operations' : 'overview-pair'}>
-      {summary && <AnalysisSummary summary={summary} onNavigate={onNavigate} />}
+    <div className={audit ? '' : 'overview-pair'}>
       {!audit && <div className="panel"><DeliverySummary onNavigate={onNavigate} /></div>}
       <div className="panel"><HealthPanel /></div>
     </div>
@@ -128,41 +105,92 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
   </div>
 }
 
-function AnalysisSummary({ summary, onNavigate }: Pick<Navigation, 'onNavigate'> & { summary: Summary }) {
-  const hits = Object.entries(summary.rule_hits).sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
-  return <section className="panel overview-metrics" aria-labelledby="metrics-heading">
-    <div className="section-heading">
-      <h2 id="metrics-heading">分析概览</h2>
-      <a href="/tasks?status=failed" onClick={event => onNavigate(event, '/tasks?status=failed')}>全部失败任务<Icon name="arrow" size={16} /></a>
+function Metrics({ summary: s }: { summary: Summary }) {
+  const cards = [
+    { title: '待处置告警', value: s.active, note: '包括已认领、尚未关闭的告警。', footer: '全部告警', count: s.alerts },
+    { title: '数据集', value: s.datasets, note: '统计范围内创建的日志批次和补录文件。', footer: '解析错误行', count: s.error_lines },
+    { title: '平均任务耗时', value: s.average_task_us === null ? null : s.average_task_us / 1000,
+      unit: 'ms', note: '从任务领取到完成，不含排队时间。', footer: '计时任务', count: s.timed_tasks },
+    { title: '吞吐', value: s.events_per_second, unit: '事件/秒',
+      note: '计时事件总数除以执行总秒数。', footer: '计时事件', count: s.timed_events },
+  ]
+  return <div role="region" aria-label="分析统计" className="metric-values">
+    {cards.map(card => <div className="panel" key={card.title}>
+      <dl>
+        <dt>{card.title}<Tooltip title={card.note} trigger={['focus', 'hover', 'click']}>
+          <button type="button" aria-label={card.title + '统计说明'}><Icon name="info" size={15} /></button>
+        </Tooltip></dt>
+        <dd>{card.value === null ? '—' : <>{number.format(card.value)}{card.unit && <span> {card.unit}</span>}</>}</dd>
+        <dt>{card.footer}</dt><dd>{number.format(card.count)}</dd>
+      </dl>
+    </div>)}
+  </div>
+}
+
+type Bar = { label: string; count: number }
+
+function Distribution({ bars, label }: { bars: Bar[]; label: string }) {
+  const total = bars.reduce((sum, bar) => sum + bar.count, 0)
+  if (!total) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
+    description={label === '告警' ? '此范围没有新建告警。' : '此范围没有已结束的任务。'} />
+  const peak = Math.max(...bars.map(bar => bar.count))
+  const step = Math.ceil(peak / 4)
+  const ticks = Math.ceil(peak / step)
+  return <figure className="distribution"
+    style={{ '--axis-width': (number.format(ticks * step).length + 2) + 'ch' } as CSSProperties}
+    aria-label={label + '数量和占比'}>
+    <div className="axis" aria-hidden="true">
+      {Array.from({ length: ticks + 1 }, (_, i) => <span key={i}>{number.format((ticks - i) * step)}</span>)}
     </div>
-    {summary.alerts > 0 ? <>
-      <div className="distribution">
-        <div className="severity-bar" aria-hidden="true">
-          {levels.map(level => <span key={level} data-level={level} style={{ flexGrow: summary.by_severity[level] ?? 0 }} />)}
-        </div>
-        <span>共 {number.format(summary.alerts)} 条</span>
+    {bars.map(({ label, count }) => <div className="bar" key={label}>
+      <div className="column" style={{ height: count / (ticks * step) * 100 + '%' }}>
+        <strong>{number.format(count)}</strong>
       </div>
-      <ul className="severity-list">{levels.map(level => {
-        const count = summary.by_severity[level] ?? 0
-        return <li key={level} data-level={level}>{severityNames[level]} <strong>{number.format(count)}</strong>
-          <span>({(count / summary.alerts * 100).toFixed(1)}%)</span></li>
-      })}</ul>
-    </> : <p className="muted">此范围没有新建告警。</p>}
-    <dl className="execution-status">
-      <div><dt><Icon name="check" />任务成功</dt><dd>{number.format(summary.succeeded_tasks)}</dd></div>
-      <div><dt><Icon name="error" />任务失败</dt><dd>{number.format(summary.failed_tasks)}</dd></div>
-      <div><dt><Icon name="warning" />解析错误</dt><dd>{number.format(summary.error_lines)} 行</dd></div>
-    </dl>
-    {hits.length > 0 && <details><summary>按规则查看命中数（{hits.length}）</summary>
-      <dl className="rule-counts">{hits.map(([id, count]) => <div className="overview-row" key={id}>
-        <dt><code>{id}</code></dt><dd>{number.format(count)} 条告警</dd>
-      </div>)}</dl>
-    </details>}
-    <details>
-      <summary>统计口径</summary>
-      <p>范围含首尾，只筛选统计和分析概览中各项记录的创建时间。告警按正式记录统计，含已关闭和误报。待处置包括已认领。复用告警不重复计数，命中数按规则 ID 合并各版本。</p>
-      <p>计时样本包括 {summary.timed_tasks} 次成功执行，共处理 {number.format(summary.timed_events)} 条事件，含重跑和回放前缀。耗时从领取到完成，不含排队。吞吐为总事件数除以总执行秒数。没有有效耗时时显示“—”。</p>
-    </details>
-    <p role="status" className="muted">统计更新于 {formatTime(summary.generated_at_us)}</p>
-  </section>
+      <div className="bar-caption">{label} <span>({(count / total * 100).toFixed(1)}%)</span></div>
+    </div>)}
+  </figure>
+}
+
+function AnalysisSummary({ summary, onNavigate, tab, onTab }: Pick<Navigation, 'onNavigate'> & {
+  summary: Summary; tab: string; onTab: (tab: string) => void
+}) {
+  const hits = Object.entries(summary.rule_hits).sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+  const alerts = ['low', 'medium', 'high', 'critical'].map(level => ({
+    label: severityNames[level] + (level === 'critical' ? '' : '危'), count: summary.by_severity[level] ?? 0,
+  }))
+  const tasks = [{ label: '成功', count: summary.succeeded_tasks }, { label: '失败', count: summary.failed_tasks }]
+  return <>
+    <Tabs size="large" activeKey={tab} onChange={onTab} items={[
+      { key: 'alerts', label: '告警分布', children: <div className="analysis-body">
+        <Distribution bars={alerts} label="告警" />
+        <section className="ranking">
+          <h2>规则命中排名</h2>
+          {hits.length ? <ol>{hits.map(([id, count]) => {
+            const href = '/alerts?rule_id=' + encodeURIComponent(id)
+            return <li key={id}>
+              <a href={href} title="查看此规则的全部告警" onClick={event => onNavigate(event, href)}>{id}</a>
+              <span>{number.format(count)}</span>
+            </li>
+          })}</ol> : <p className="muted">暂无命中记录</p>}
+        </section>
+      </div> },
+      { key: 'tasks', label: '任务执行', children: <div className="analysis-body">
+        <Distribution bars={tasks} label="任务" />
+        <section className="ranking">
+          <h2>任务结果</h2>
+          <p>任务成功　{number.format(summary.succeeded_tasks)}</p>
+          <p>任务失败　{number.format(summary.failed_tasks)}</p>
+          <a href="/tasks?status=failed" onClick={event => onNavigate(event, '/tasks?status=failed')}>全部失败任务 →</a>
+        </section>
+      </div> },
+    ]} />
+    {summary.datasets === 0 && <p className="range-note">当前统计范围没有日志输入，请同时核对采集计划和最近成功时间。</p>}
+    <div className="analysis-foot">
+      <details><summary>统计口径</summary>
+        <p>只统计创建时间在范围内的记录，包含首尾。告警含已关闭和误报，复用告警不重复计数。规则命中数按规则 ID 合并各版本，点击编号可查看该规则全部时段的告警。</p>
+        <p>计时样本包括 {summary.timed_tasks} 次成功执行，共处理 {number.format(summary.timed_events)} 条事件，含重跑和回放前缀。没有有效耗时时显示“—”。</p>
+      </details>
+      <small role="status">统计更新于 {formatTime(summary.generated_at_us)}</small>
+    </div>
+  </>
 }

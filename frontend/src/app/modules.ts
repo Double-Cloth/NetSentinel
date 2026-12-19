@@ -11,10 +11,10 @@ export const modules = [
 ] as const
 
 export const settingsLinks = [
-  { path: '/settings', label: '账号与权限', icon: 'users', short: '账号权限' },
-  { path: settingsPath, label: '飞书通知与投递记录', icon: 'bell', short: '飞书通知' },
-  { path: '/audit', label: '审计记录', icon: 'audit', short: '审计记录' },
-  { path: '/settings/logs', label: '日志数据管理', icon: 'database', short: '日志数据' },
+  { path: '/settings', label: '账号与权限', icon: 'users' },
+  { path: settingsPath, label: '飞书通知与投递记录', icon: 'bell' },
+  { path: '/audit', label: '审计记录', icon: 'audit' },
+  { path: '/settings/logs', label: '日志数据管理', icon: 'database' },
 ] as const
 
 const details = [

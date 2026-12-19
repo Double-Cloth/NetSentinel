@@ -165,7 +165,7 @@ export function AuthGate() {
         <Brand />
         <p>日志分析与告警平台</p>
       </div>
-      <section className="auth-content" aria-labelledby="sign-in-heading">
+      <section key={path} className="auth-content" aria-labelledby="sign-in-heading">
         <h1 id="sign-in-heading" tabIndex={-1}>{path === '/register' ? '申请账号' : '登录'}</h1>
         {state.phase === 'loading' && <p role="status">正在检查会话…</p>}
         {state.phase === 'error' && <>
@@ -201,12 +201,12 @@ export function AuthGate() {
         {state.phase === 'anonymous' && path !== '/register' && (
           <Form form={loginForm} disabled={pending} clearOnDestroy layout="vertical" key="login" method="post" onFinish={login}>
             <Form.Item label="用户名" name="username">
-              <Input name="username" placeholder="请输入用户名" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+              <Input name="username" size="large" prefix={<Icon name="user" />} placeholder="请输入用户名" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
             </Form.Item>
             <Form.Item label="密码" name="password">
-              <Input.Password name="password" placeholder="请输入密码" autoComplete="current-password" enterKeyHint="done" required />
+              <Input.Password name="password" size="large" prefix={<Icon name="lock" />} placeholder="请输入密码" autoComplete="current-password" enterKeyHint="done" required />
             </Form.Item>
-            <Button block htmlType="submit" type="primary" loading={pending}>{pending ? '正在登录…' : <>登录<Icon name="arrow" /></>}</Button>
+            <Button block htmlType="submit" type="primary" loading={pending}>{pending ? '正在登录…' : '登录'}</Button>
             {error && <Alert showIcon type="error" title={error} />}
           </Form>
         )}
