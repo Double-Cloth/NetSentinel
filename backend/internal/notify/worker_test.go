@@ -334,3 +334,29 @@ func BenchmarkDeliveriesByAlert(b *testing.B) {
 		}
 	}
 }
+
+func TestNotificationScope(t *testing.T) {
+	s, store := notificationFixture(t)
+	cfg := updateConfig(t, s, 0, true, syntheticWebhook, "synthetic-key")
+	for _, scope := range []Scope{{Severities: []string{}}, {Severities: []string{"high", "high"}}, {DetectionTypes: []string{"other"}}} {
+		if _, err := s.UpdateConfig(t.Context(), "admin", "test", ConfigUpdate{Revision: &cfg.Revision, Enabled: &cfg.Enabled, Scope: scope}); !errors.Is(err, ErrInput) {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.UpdateConfig(t.Context(), "admin", "test", ConfigUpdate{Revision: &cfg.Revision, Enabled: &cfg.Enabled, Scope: Scope{[]string{"low"}, []string{"distinct"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg = updateConfig(t, s, 2, true, "", "")
+	if !cfg.SecretConfigured || !cfg.Configured {
+		t.Fatal("更改范围丢失凭据")
+	}
+	d, err := s.TestDelivery(t.Context(), "admin", "test", "scope-test", cfg.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg string
+	if err := store.DB.QueryRow("SELECT message FROM notification_deliveries WHERE id=?", d.ID).Scan(&msg); err != nil || !strings.Contains(msg, "低危") || !strings.Contains(msg, "去重统计") || strings.Contains(msg, "synthetic") {
+		t.Fatal(msg, err)
+	}
+}

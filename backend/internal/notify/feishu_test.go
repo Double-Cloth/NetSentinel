@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -35,6 +36,7 @@ func TestDeliveryOutcomes(t *testing.T) {
 		{"HTTP 限流", 429, "", nil, outcome{"RATE_LIMITED", true}},
 		{"远端故障", 503, "", nil, outcome{"REMOTE_UNAVAILABLE", true}},
 		{"超时", 0, "", context.DeadlineExceeded, outcome{"TIMEOUT", true}},
+		{"证书校验失败", 0, "", &tls.CertificateVerificationError{Err: errors.New(syntheticWebhook)}, outcome{"TLS_CERTIFICATE_ERROR", true}},
 		{"断连", 0, "", errors.New(syntheticWebhook), outcome{"NETWORK_ERROR", true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

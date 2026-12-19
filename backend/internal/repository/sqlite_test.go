@@ -418,3 +418,36 @@ func TestLegacyWindowsMigration(t *testing.T) {
 		t.Fatal("不应接受未知摘要")
 	}
 }
+
+func TestUpgradeNotificationScope(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "scope.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	all := store.migrations
+	for i, m := range all {
+		if m.name == "0018_notification_scope.sql" {
+			store.migrations = all[:i]
+			break
+		}
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO notification_configs VALUES(1,1,X'01',1,1,'')`); err != nil {
+		t.Fatal(err)
+	}
+	store.migrations = all
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := store.DB.QueryRow(`SELECT sealed=X'01' AND enabled=1 AND severities='["critical","high"]' AND detection_types='["count","distinct","sequence"]' FROM notification_configs WHERE revision=1`).Scan(&ok); err != nil || !ok {
+		t.Fatal("旧配置升级失败", err)
+	}
+}

@@ -1,6 +1,6 @@
 # WP-15 飞书通知与事务 Outbox
 
-关联 [#23](https://github.com/Double-Cloth/NetSentinel/issues/23)、FR-21 / UC-21、TN-01—08。新增 `0010_notification_outbox.sql`。对已有部署先按 WP-18 备份完整数据卷，再执行已有 `server -migrate` 流程。历史告警继续可查，从新发布的 high、critical 告警开始创建自动投递。
+关联 [#23](https://github.com/Double-Cloth/NetSentinel/issues/23)、FR-21 / UC-21、TN-01—08。新增 `0010_notification_outbox.sql`。对已有部署先按 WP-18 备份完整数据卷，再执行已有 `server -migrate` 流程。历史告警继续可查，仅新发布的告警按当前配置创建自动投递。[0018](../../backend/migrations/0018_notification_scope.sql) 为旧配置保留 high、critical 和全部检测类型。
 
 ## 配置与接口
 
@@ -11,13 +11,13 @@
 | 方法与路径 | 权限 | 请求与响应 |
 | --- | --- | --- |
 | GET `/config` | admin | 当前 `revision`、`enabled`、密钥可用标记和脱敏配置。首次版本为 0。 |
-| PUT `/config` | admin | `revision`、`enabled`、可选 `webhook`、`secret` 和 `clear_secret`。空 webhook/secret 保留旧值。`clear_secret: true` 显式删除签名密钥。提交成功创建不可变新版本。 |
+| PUT `/config` | admin | `revision`、`enabled`、可选 `severities`、`detection_types`、`webhook`、`secret` 和 `clear_secret`。空 webhook/secret 保留旧值。`clear_secret: true` 显式删除签名密钥。提交成功创建不可变新版本。 |
 | POST `/test` | admin | 当前 `revision` 和 `Idempotency-Key`，返回 202 及投递记录。测试记录没有 `alert_id`。 |
 | GET `/deliveries` | 三角色 | 可按 `status`、`alert_id` 筛选，支持 `limit`、`offset`。 |
 | GET `/deliveries/{id}/attempts` | 三角色 | 返回尝试序号、起止时间及脱敏失败码，支持 `limit`、`offset`。 |
 | POST `/deliveries/{id}/retry` | admin | `row_version`、`reason` 和 `Idempotency-Key`。失败终态可开启新周期，返回 202。`reason` 可用 `remote_recovered`（远端恢复）、`configuration_verified`（配置已核对）或 `operator_recheck`（人工复核）。 |
 
-Webhook 仅接受飞书官方 HTTPS 机器人地址，客户端拒绝重定向。Webhook 和签名密钥通过 AES-GCM 加密，关联数据绑定配置版本。审计记录版本、状态及人工重投理由代码。投递 API 只返回脱敏结果与固定失败码。消息仅含告警标识、规则、级别、主机、时间、计数和平台链接，省略来源 IP、用户名与原文。
+Webhook 仅接受飞书官方 HTTPS 机器人地址，客户端拒绝重定向。Webhook 和签名密钥通过 AES-GCM 加密，关联数据绑定配置版本。审计记录版本、状态及人工重投理由代码。投递 API 只返回脱敏结果与固定失败码。自动消息包含级别、规则名称与版本、主机、UTC 时间、检测类型与触发计数，以及带告警标识的链接或告警 ID，省略来源 IP、用户名与原文。测试消息列出版本与所选范围。规则名称会发到群内，请勿在其中填写敏感信息。
 
 ## 一致性与失败恢复
 

@@ -33,13 +33,14 @@ const explanations: Record<string, string> = {
   LEASE_EXPIRED: '未能及时确认投递结果，请先检查收件情况。',
   CONFIG_UNAVAILABLE: '无法读取投递时的配置，未发送。请管理员核对原配置版本和部署密钥后再重投。',
   NETWORK_ERROR: '无法连接飞书，请检查网络。',
+  TLS_CERTIFICATE_ERROR: '飞书 HTTPS 证书验证失败，请检查 API 容器的根证书、系统时间和代理。',
   REMOTE_UNAVAILABLE: '飞书暂时不可用。',
   RATE_LIMITED: '发送过于频繁，请稍后再试。',
   WEBHOOK_INVALID: '请检查飞书机器人的接收地址。',
   MESSAGE_INVALID: '消息格式无效，请检查通知设置。',
   HTTP_REJECTED: '飞书拒绝了请求，请检查机器人地址和访问权限。',
   RESPONSE_INVALID: '无法确认飞书返回的结果，请检查群消息。',
-  SIGNATURE_REJECTED: '签名验证失败，请核对机器人密钥。',
+  SIGNATURE_REJECTED: '请核对飞书机器人的签名密钥和服务器时间，保存后重新试发。',
   REMOTE_REJECTED: '飞书未接受消息，请检查机器人设置。',
 }
 
