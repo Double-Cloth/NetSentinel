@@ -12,7 +12,7 @@
 - [项目需求](Requirements/)包含[需求规格说明书](Requirements/SRS_v1.0.md)、[追溯矩阵](Requirements/追溯矩阵_v1.md)和变更记录。
 - [系统设计](Design/)包含概要设计、数据库设计与 [API 契约](Design/API契约_v1.md)。设计取舍见[架构决策记录](ADR/)，图源见[模型目录](../models/README.md)。
 - [实现记录](Implementation/)按工作包和版本归档功能实现、部署与恢复步骤。
-- [测试与验收](Testing/)包含[人工测试手册与样例](Testing/manual/README.md)、[全站交互与恢复验收](Testing/WP-17_全站交互与恢复验收.md)、集成验收和性能报告。
+- [测试与验收](Testing/)包含[人工测试手册与样例](Testing/manual/README.md)、[全站交互与恢复验收](Testing/WP-17_全站交互与恢复验收.md)、[维护回归与性能对比](Testing/WP-17_维护回归与性能对比.md)和集成验收。
 
 ## 反思、回顾与交付
 

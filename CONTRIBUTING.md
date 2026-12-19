@@ -16,7 +16,7 @@ PR 填写变更目的、关联 Issue、验证记录和兼容性影响，邀请�
 
 ## CI 与本地验证
 
-[CI 配置](.github/workflows/ci.yml) 在 push、PR 和手动触发时运行。仓库检查通过后并行验证两个 Go 模块与 Web，最后运行 [Compose 合成源烟测](deploy/smoke_ci.py)。烟测依赖 CI 专用空卷、SFTP 配置和临时目录。对普通开发环境使用 [README 的隔离演练](README.md#浏览器人工测试)。
+[CI 配置](.github/workflows/ci.yml) 在 push、PR 和手动触发时运行。仓库检查通过后并行验证两个 Go 模块与 Web，后端作业还运行独立进程金标准。三个作业均成功后运行 [Compose 合成源烟测](deploy/smoke_ci.py)。汇总时要求每个作业成功，跳过也视为未通过。烟测依赖 CI 专用空卷、SFTP 配置和临时目录。对普通开发环境使用 [README 的隔离演练](README.md#浏览器人工测试)。
 
 在根目录用 Python 3 检查本地文档引用、模型、课程交付清单以及发布和迁移核验工具。
 
@@ -64,6 +64,20 @@ git diff --exit-code -- package.json package-lock.json
 `npm test` 使用 Vitest 单次运行。修改查询、会话或全局样式时检查 1440px 和 375px，覆盖键盘、请求取消、断网重试与会话失效。遇到工具链或依赖变更，在各 Go 模块执行 `go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...`，前端执行 `npm audit`，注明扫描日期和实际结果。网络扫描与离线构建分别记录。
 
 性能测试的固定输入、命令和比较方法见[维护回归](Documentation/Testing/WP-17_维护回归与性能对比.md)。基准使用同一工具链，耗时与分配量均保留，先核对结果摘要再解释数据。
+
+## 独立进程回归
+
+在仓库根目录执行以下 PowerShell 命令。测试脚本创建临时库和随机回环端口，关闭外部采集和通知。Go 构建产物放在临时目录。Linux 可在 `backend/` 使用 CI 的命令。
+
+```powershell
+$binary = Join-Path $env:TEMP ("netsentinel-" + [guid]::NewGuid() + ".exe")
+Push-Location backend
+try { go build -o $binary ./cmd/server } finally { Pop-Location }
+if ($LASTEXITCODE) { throw "构建失败" }
+python deploy/benchmark_pipeline.py $binary --check-only
+```
+
+先核对内置规则与夹具，再补齐缺失规则。两种输入规模都须产生 9 条告警、82 条证据，重跑全部复用。修改查询时另运行 `python deploy/benchmark_pipeline.py $binary --queries`，交替检查完整和摘要列表。切勿用生产实例执行烟测。
 
 ## GitHub 配置维护
 
