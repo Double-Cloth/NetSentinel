@@ -200,14 +200,13 @@ func (run *execution) detect(ctx context.Context, e event.Event, usage *windowUs
 	if finish && groups == 0 {
 		return nil, false, nil
 	}
-	values := make([]any, 0, len(run.config.GroupBy))
-	for _, field := range run.config.GroupBy {
-		value, ok := e.Field(field)
-		if !ok || value == "" {
-			run.stats.SkippedMissingGroup++
-			return nil, false, nil
-		}
-		values = append(values, value)
+	key, ok, err := run.config.GroupKey(e)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		run.stats.SkippedMissingGroup++
+		return nil, false, nil
 	}
 	if run.config.Type == "distinct" {
 		if value, ok := e.Field(run.config.DistinctField); !ok || value == "" {
@@ -215,11 +214,7 @@ func (run *execution) detect(ctx context.Context, e event.Event, usage *windowUs
 			return nil, false, nil
 		}
 	}
-	key, err := rule.CanonicalJSON(values)
-	if err != nil {
-		return nil, false, err
-	}
-	result, err := run.detector.Push(ctx, e, string(key), values)
+	result, err := run.detector.Push(ctx, e, key, nil)
 	g, r, b := run.detector.State()
 	usage.groups += g - groups
 	usage.refs += r - refs

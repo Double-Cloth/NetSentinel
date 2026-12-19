@@ -1,7 +1,7 @@
 import { withSearch, type Navigation } from './navigation'
 import { Button, Input, Modal } from 'antd'
 import { useId, useState, type ReactNode } from 'react'
-import { datetimeValue, filterParams } from '../api/business'
+import { datetimeValue, filterParams, filterTime } from '../api/business'
 import { FilterSelect } from './FilterSelect'
 import { Icon } from './Icon'
 
@@ -96,7 +96,7 @@ export function FilterForm({ path, params, label, children, fields = [], time, i
   const summary = conditions.map(({ name, label, options }: Field) => {
     const value = params.get(name)
     if (!value) return null
-    const text = name.endsWith('_us') ? datetimeValue(value).replace('T', ' ') + ' UTC'
+    const text = name.endsWith('_us') ? filterTime(value) + ' UTC'
       : options && Object.hasOwn(options, value) ? options[value] : value
     const caption = label + ' ' + text
     return <Button key={name} type="text" className="filter-chip" title={caption} aria-label={'移除筛选 ' + caption}

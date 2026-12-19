@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 const MaxBytes = 4 * 1024 * 1024
@@ -104,16 +105,6 @@ const columns = `id, digest, format, source_host, parser_version, year, timezone
 
 type scanner interface{ Scan(...any) error }
 
-func scanDataset(row scanner) (Dataset, error) {
-	var d Dataset
-	err := row.Scan(&d.ID, &d.Digest, &d.Format, &d.SourceHost, &d.ParserVersion, &d.Year, &d.Timezone,
-		&d.Status, &d.TotalLines, &d.ValidLines, &d.IgnoredLines, &d.ErrorLines, &d.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = ErrNotFound
-	}
-	return d, err
-}
-
 // Import 先持久化原文，再将全部解析结果和审计置于同一事务；不暴露 importing 中间态。
 func (s *Service) Import(ctx context.Context, input Input, raw []byte, actorID, requestID string) (ImportResult, error) {
 	return s.publish(ctx, input, raw, nil, actorID, requestID, nil)
@@ -146,16 +137,6 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 	if input.Format != "ssh_rfc3164" && (input.Year != 0 || input.Timezone != "") {
 		return ImportResult{}, &parser.Error{Code: "CONFIG_INVALID", Pointer: "/config"}
 	}
-	id, fileID := rand.Text(), rand.Text()
-	config := parser.Config{Format: input.Format, SourceHost: input.SourceHost, Year: input.Year, Timezone: input.Timezone,
-		DatasetID: id, FileID: fileID, AllowFinalLine: batch == nil, MaxBytes: MaxBytes}
-	if batch != nil {
-		config.FirstLine = batch.FirstLine
-	}
-	parsed, err := parser.Parse(ctx, bytes.NewReader(raw), config)
-	if err != nil {
-		return ImportResult{}, err
-	}
 	rawHash := hash(raw)
 	identity, err := json.Marshal(struct {
 		Input         Input  `json:"input"`
@@ -166,23 +147,48 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 	if err != nil {
 		return ImportResult{}, err
 	}
-	d := Dataset{Batch: batch, ID: id, Digest: hash(identity), Format: input.Format, SourceHost: input.SourceHost,
-		ParserVersion: parser.Version, Year: input.Year, Timezone: input.Timezone, Status: "failed",
-		TotalLines: len(parsed.Lines), ValidLines: parsed.Valid, IgnoredLines: parsed.Ignored,
-		ErrorLines: parsed.ErrorLines, CreatedAt: time.Now().UTC().UnixMicro()}
-	if parsed.Valid > 0 {
-		d.Status = "ready"
-	}
-	name := fileID + ".raw"
-	if err := s.writeRaw(name, raw); err != nil {
-		return ImportResult{}, err
-	}
-	keep := false
-	defer func() {
-		if !keep {
-			os.Remove(filepath.Join(s.directory, name))
+	d := Dataset{Batch: batch, Digest: hash(identity), Format: input.Format, SourceHost: input.SourceHost,
+		ParserVersion: parser.Version, Year: input.Year, Timezone: input.Timezone}
+	// 重复补录不再解析或写入临时副本。预查未命中也可能有并发发布，最终仍由唯一约束裁决。
+	var reused bool
+	if batch == nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM datasets WHERE digest=?)`, d.Digest).Scan(&reused); err != nil {
+			return ImportResult{}, err
 		}
-	}()
+	}
+	var parsed parser.Result
+	var fileID, name string
+	keep := false
+	if reused {
+		if err := parser.ValidateSource(input.Format, input.SourceHost, input.Year, input.Timezone); err != nil {
+			return ImportResult{}, err
+		}
+	} else {
+		d.ID, fileID = rand.Text(), rand.Text()
+		config := parser.Config{Format: input.Format, SourceHost: input.SourceHost, Year: input.Year, Timezone: input.Timezone,
+			DatasetID: d.ID, FileID: fileID, AllowFinalLine: batch == nil, MaxBytes: MaxBytes}
+		if batch != nil {
+			config.FirstLine = batch.FirstLine
+		}
+		parsed, err = parser.Parse(ctx, bytes.NewReader(raw), config)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		d.TotalLines, d.ValidLines, d.IgnoredLines, d.ErrorLines = len(parsed.Lines), parsed.Valid, parsed.Ignored, parsed.ErrorLines
+		d.CreatedAt, d.Status = time.Now().UTC().UnixMicro(), "failed"
+		if parsed.Valid > 0 {
+			d.Status = "ready"
+		}
+		name = fileID + ".raw"
+		if err := s.writeRaw(name, raw); err != nil {
+			return ImportResult{}, err
+		}
+		defer func() {
+			if !keep {
+				os.Remove(filepath.Join(s.directory, name))
+			}
+		}()
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return ImportResult{}, err
@@ -193,46 +199,51 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 			return ImportResult{}, err
 		}
 	}
-	insert, err := tx.ExecContext(ctx, `INSERT INTO datasets (`+columns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(digest) DO NOTHING`, d.ID, d.Digest, d.Format, d.SourceHost, d.ParserVersion, d.Year, d.Timezone,
-		d.Status, d.TotalLines, d.ValidLines, d.IgnoredLines, d.ErrorLines, d.CreatedAt)
-	if err != nil {
-		return ImportResult{}, err
+	if !reused {
+		insert, err := tx.ExecContext(ctx, `INSERT INTO datasets (`+columns+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+			ON CONFLICT(digest) DO NOTHING`, d.ID, d.Digest, d.Format, d.SourceHost, d.ParserVersion, d.Year, d.Timezone,
+			d.Status, d.TotalLines, d.ValidLines, d.IgnoredLines, d.ErrorLines, d.CreatedAt)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		n, err := insert.RowsAffected()
+		if err != nil {
+			return ImportResult{}, err
+		}
+		reused = n == 0
 	}
-	n, err := insert.RowsAffected()
-	if err != nil {
-		return ImportResult{}, err
-	}
-	reused := n == 0
 	if reused {
 		if batch != nil {
 			return ImportResult{}, ErrIntegrity
 		}
-		d, err = scanDataset(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM active_datasets WHERE digest = ?`, d.Digest))
-		if errors.Is(err, ErrNotFound) {
-			return ImportResult{}, ErrDeleted
-		}
+		d, err = scanDatasetWithBatch(tx.QueryRowContext(ctx, datasetDetail+` WHERE datasets.digest = ?`, d.Digest))
 		if err != nil {
 			return ImportResult{}, err
+		}
+		if d.Deleted {
+			return ImportResult{}, ErrDeleted
 		}
 		var oldName, oldHash string
 		var oldSize int64
 		if err := tx.QueryRowContext(ctx, `SELECT storage_name, raw_hash, byte_size FROM source_files WHERE dataset_id = ?`, d.ID).Scan(&oldName, &oldHash, &oldSize); err != nil {
 			return ImportResult{}, err
 		}
+		if oldHash != rawHash || oldSize != int64(len(raw)) {
+			return ImportResult{}, ErrIntegrity
+		}
 		if _, err := s.verifyRaw(ctx, oldName, oldHash, oldSize, 0, 0); err != nil {
 			return ImportResult{}, err
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO source_files(id,dataset_id,storage_name,raw_hash,byte_size) VALUES (?,?,?,?,?)`, fileID, id, name, rawHash, len(raw)); err != nil {
+		if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO source_files(id,dataset_id,storage_name,raw_hash,byte_size) VALUES (?,?,?,?,?)`, fileID, d.ID, name, rawHash, len(raw)); err != nil {
 			return ImportResult{}, err
 		}
-		if err := insertParsed(ctx, tx, id, fileID, parsed); err != nil {
+		if err := insertParsed(ctx, tx, d.ID, fileID, parsed); err != nil {
 			return ImportResult{}, err
 		}
 	}
 	if batch != nil {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO collection_batches VALUES(?,?,?,?,?,?)`, id, batch.SourceID, batch.Generation, batch.StartOffset, batch.EndOffset, batch.FirstLine); err != nil {
+		if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO collection_batches VALUES(?,?,?,?,?,?)`, d.ID, batch.SourceID, batch.Generation, batch.StartOffset, batch.EndOffset, batch.FirstLine); err != nil {
 			return ImportResult{}, err
 		}
 		if err := finish(ctx, tx, d); err != nil {
@@ -250,7 +261,7 @@ func (s *Service) publish(ctx context.Context, input Input, raw []byte, batch *B
 			action = "dataset.reuse"
 		}
 		change, _ := json.Marshal(map[string]any{"digest": d.Digest, "status": d.Status, "total_lines": d.TotalLines})
-		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+		if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
 			VALUES (?,?,?,'dataset',?,?,?,'success',?)`, rand.Text(), actorID, action, d.ID, requestID, string(change), time.Now().UTC().UnixMicro()); err != nil {
 			return ImportResult{}, err
 		}
@@ -350,34 +361,56 @@ var rawObjectName = regexp.MustCompile("^[A-Z2-7]{26}[.]raw$")
 
 // RecoverRaw 在单实例启动时清理由中断事务留下的未引用原文对象。
 func (s *Service) RecoverRaw(ctx context.Context) error {
+	s.publishing.Lock()
+	defer s.publishing.Unlock()
 	entries, err := os.ReadDir(s.directory)
 	if err != nil {
 		return err
 	}
-	removed := false
+	candidates := make(map[string]struct{}, len(entries))
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() || !rawObjectName.MatchString(entry.Name()) {
-			continue
-		}
-		var referenced bool
-		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM source_files WHERE storage_name=?)`, entry.Name()).Scan(&referenced); err != nil {
-			return err
-		}
-		if !referenced {
-			if err := os.Remove(filepath.Join(s.directory, entry.Name())); err != nil {
-				return err
-			}
-			removed = true
+		if entry.Type().IsRegular() && rawObjectName.MatchString(entry.Name()) {
+			candidates[entry.Name()] = struct{}{}
 		}
 	}
-	if removed {
+	if len(candidates) == 0 {
+		return nil
+	}
+	// 一次读取全部引用（含逻辑删除的数据集），完整读取成功后才允许移除孤立文件。
+	rows, err := s.db.QueryContext(ctx, `SELECT storage_name FROM source_files`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		delete(candidates, name)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for name := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := os.Remove(filepath.Join(s.directory, name)); err != nil {
+			return err
+		}
+	}
+	if len(candidates) > 0 {
 		return syncDirectory(s.directory)
 	}
 	return nil
 }
 
+const datasetDetail = `SELECT ` + columnsWithBatch + ` FROM datasets
+	LEFT JOIN dataset_labels l ON l.dataset_id=datasets.id LEFT JOIN collection_batches b ON b.dataset_id=datasets.id`
+
 func (s *Service) Get(ctx context.Context, id string) (Dataset, error) {
-	return scanDatasetWithBatch(s.db.QueryRowContext(ctx, `SELECT `+columnsWithBatch+` FROM datasets LEFT JOIN dataset_labels l ON l.dataset_id=datasets.id LEFT JOIN collection_batches b ON b.dataset_id = datasets.id WHERE datasets.id = ?`, id))
+	return scanDatasetWithBatch(s.db.QueryRowContext(ctx, datasetDetail+` WHERE datasets.id = ?`, id))
 }
 
 func requireAdmin(ctx context.Context, tx *sql.Tx, actorID string) error {
@@ -401,23 +434,20 @@ func (s *Service) Delete(ctx context.Context, id, actorID, requestID string) err
 	if err := requireAdmin(ctx, tx, actorID); err != nil {
 		return err
 	}
-	var exists bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM datasets WHERE id=?)`, id).Scan(&exists); err != nil {
-		return err
-	}
-	if !exists {
+	var deleted bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM dataset_deletions WHERE dataset_id=datasets.id)
+		FROM datasets WHERE id=?`, id).Scan(&deleted)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
+	if err != nil || deleted {
+		return err
+	}
 	now := time.Now().UTC().UnixMicro()
-	result, err := tx.ExecContext(ctx, `INSERT INTO dataset_deletions(dataset_id,deleted_at) VALUES (?,?) ON CONFLICT(dataset_id) DO NOTHING`, id, now)
-	if err != nil {
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO dataset_deletions(dataset_id,deleted_at) VALUES (?,?)`, id, now); err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err != nil || n == 0 {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
  VALUES (?,?,'dataset.delete','dataset',?,?,'{"deleted":true}','success',?)`, rand.Text(), actorID, id, requestID, now); err != nil {
 		return err
 	}
@@ -447,12 +477,12 @@ func (s *Service) Rename(ctx context.Context, id, name string, version int64, ac
 	if current != version {
 		return ErrLabelVersion
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO dataset_labels(dataset_id,display_name,row_version) VALUES(?,?,1)
+	err = repository.ExecRows(ctx, tx, 1, `INSERT INTO dataset_labels(dataset_id,display_name,row_version) VALUES(?,?,1)
  ON CONFLICT(dataset_id) DO UPDATE SET display_name=excluded.display_name,row_version=row_version+1`, id, name)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+	err = repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
  VALUES (?,?,'dataset.rename','dataset',?,?,json_object('row_version',?),'success',?)`, rand.Text(), actor, id, requestID, current+1, time.Now().UnixMicro())
 	if err != nil {
 		return err

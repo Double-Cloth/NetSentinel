@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 var commandKey = regexp.MustCompile(`^[A-Za-z0-9_-]{8,128}$`)
@@ -95,14 +96,19 @@ func (s *Service) Attempts(ctx context.Context, id string, limit, offset int) (p
 	if id == "" || len(id) > 128 || !pagination.Valid(limit, offset) {
 		return page, ErrInput
 	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return page, err
+	}
+	defer tx.Rollback()
 	var exists bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notification_deliveries WHERE id=?)`, id).Scan(&exists); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM notification_deliveries WHERE id=?)`, id).Scan(&exists); err != nil {
 		return page, err
 	}
 	if !exists {
 		return page, ErrNotFound
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT attempt_no,started_at,finished_at,error_code FROM notification_attempts
+	rows, err := tx.QueryContext(ctx, `SELECT attempt_no,started_at,finished_at,error_code FROM notification_attempts
 		WHERE delivery_id=? ORDER BY attempt_no DESC LIMIT ? OFFSET ?`, id, limit+1, offset)
 	if err != nil {
 		return page, err
@@ -145,7 +151,7 @@ func (s *Service) Retry(ctx context.Context, actor, requestID, key, id string, i
 		ID string
 		RetryInput
 	}{id, in}
-	return s.command(ctx, actor, "retry", key, input, func(tx *sql.Tx, _ Config) (string, error) {
+	return s.command(ctx, actor, "retry", key, input, func(tx *sql.Tx, cfg Config) (string, error) {
 		current, err := scanDelivery(tx.QueryRowContext(ctx, `SELECT `+deliveryColumns+` FROM notification_deliveries WHERE id=?`, id))
 		if err != nil {
 			return "", err
@@ -153,8 +159,17 @@ func (s *Service) Retry(ctx context.Context, actor, requestID, key, id string, i
 		if current.Status != Dead || current.RowVersion != in.RowVersion {
 			return "", ErrConflict
 		}
+		if current.ConfigRevision != cfg.Revision {
+			var sealed []byte
+			if err := tx.QueryRowContext(ctx, "SELECT sealed FROM notification_configs WHERE revision=?", current.ConfigRevision).Scan(&sealed); err != nil {
+				return "", err
+			}
+			if _, err := s.open(current.ConfigRevision, sealed); err != nil {
+				return "", err
+			}
+		}
 		now := s.now().UnixMicro()
-		if _, err := tx.ExecContext(ctx, `UPDATE notification_deliveries SET status='pending',cycle_attempts=0,error_code='',
+		if err := repository.ExecRows(ctx, tx, 1, `UPDATE notification_deliveries SET status='pending',cycle_attempts=0,error_code='',
 			next_at=?,updated_at=?,row_version=row_version+1 WHERE id=?`, now, now, id); err != nil {
 			return "", err
 		}
@@ -211,7 +226,7 @@ func (s *Service) command(ctx context.Context, actor, operation, key string, inp
 	if err != nil {
 		return Delivery{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO notification_commands VALUES(?,?,?,?,?)`, actor, operation, key, requestHash, id); err != nil {
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO notification_commands VALUES(?,?,?,?,?)`, actor, operation, key, requestHash, id); err != nil {
 		return Delivery{}, err
 	}
 	delivery, err := scanDelivery(tx.QueryRowContext(ctx, `SELECT `+deliveryColumns+` FROM notification_deliveries WHERE id=?`, id))

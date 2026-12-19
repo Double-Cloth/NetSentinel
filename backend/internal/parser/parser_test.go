@@ -44,6 +44,50 @@ func parse(t *testing.T, text string, cfg parser.Config) parser.Result {
 	return result
 }
 
+func TestEventIdentityAndOrderedTies(t *testing.T) {
+	cfg := config()
+	cfg.DatasetID, cfg.FileID = "值<&引号\"\u2028", "文\\件"
+	cfg.FirstLine = 100001
+	late := strings.Replace(sshLine, "10:00:00", "10:00:00.000001", 1)
+	input := strings.Repeat(late+"\r\n"+sshLine+"\n", 64) + "\n坏行\n"
+	result := parse(t, input, cfg)
+	if result.Valid != 128 || result.Ignored != 1 || result.ErrorLines != 1 {
+		t.Fatal(result.Valid, result.Ignored, result.ErrorLines)
+	}
+	for i, e := range result.Events {
+		// 仍按最初版本的四元组编码校验事件 ID，包含特殊字符转义和非 1 起始的原始行号。
+		wantLine := cfg.FirstLine + int64(2*(i%64)+1-i/64)
+		raw, err := json.Marshal([]any{cfg.DatasetID, cfg.FileID, wantLine, result.Lines[wantLine-cfg.FirstLine].RawHash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		if e.RawRef.LineNo != wantLine || e.ID != "event-"+hex.EncodeToString(sum[:]) || e.Index != int64(i+1) {
+			t.Fatalf("第 %d 项身份或时间顺序变化，原始行号应为 %d", i+1, wantLine)
+		}
+	}
+}
+
+func BenchmarkParse1000(b *testing.B) {
+	for _, scenario := range []struct{ name, line string }{
+		{"有序", sshLine + "\n" + sshLine + "\n"},
+		{"交错", strings.Replace(sshLine, "10:00:00", "10:00:01", 1) + "\n" + sshLine + "\n"},
+	} {
+		b.Run(scenario.name, func(b *testing.B) {
+			cfg := config()
+			raw := bytes.Repeat([]byte(scenario.line), 500)
+			b.SetBytes(int64(len(raw)))
+			for b.Loop() {
+				result, err := parser.Parse(b.Context(), bytes.NewReader(raw), cfg)
+				if err != nil || result.Valid != 1000 || result.ConsumedBytes != int64(len(raw)) ||
+					result.Events[0].TimeUS > result.Events[999].TimeUS || result.Events[999].Index != 1000 {
+					b.Fatal(result.Valid, err)
+				}
+			}
+		})
+	}
+}
+
 type iterator struct {
 	events []event.Event
 	next   int

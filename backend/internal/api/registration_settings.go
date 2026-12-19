@@ -14,6 +14,9 @@ func handleRegistrationSettings(w http.ResponseWriter, r *http.Request, deps Dep
 	if status != 0 {
 		return status
 	}
+	if r.URL.RawQuery != "" {
+		return identityError(w, deps, result, auth.ErrInput)
+	}
 	if r.Method == http.MethodGet {
 		settings, err := deps.Auth.GetRegistrationSettings(r.Context(), session.User.ID)
 		if err != nil {

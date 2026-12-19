@@ -14,6 +14,9 @@ func handleUsers(w http.ResponseWriter, r *http.Request, deps Dependencies, resu
 	if status != 0 {
 		return status
 	}
+	if r.Method != http.MethodGet && r.URL.RawQuery != "" {
+		return identityError(w, deps, result, auth.ErrInput)
+	}
 	var err error
 	status = http.StatusOK
 	switch {

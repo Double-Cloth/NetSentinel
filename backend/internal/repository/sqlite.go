@@ -18,6 +18,22 @@ type Store struct {
 	migrations []migration
 }
 
+// ExecRows 用于必须写足指定行数的事务步骤。被触发器跳过的写入也应使调用方回滚。
+func ExecRows(ctx context.Context, tx *sql.Tx, expected int, query string, args ...any) error {
+	result, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != int64(expected) {
+		return fmt.Errorf("事务应写入 %d 行，实际写入 %d 行", expected, n)
+	}
+	return nil
+}
+
 func Open(ctx context.Context, path string) (*Store, error) {
 	files, err := loadMigrations()
 	if err != nil {

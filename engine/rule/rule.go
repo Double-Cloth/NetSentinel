@@ -6,11 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"maps"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/Double-Cloth/NetSentinel/engine/event"
@@ -74,25 +73,6 @@ func (c CompiledRule) JSON() []byte                   { return append([]byte(nil
 func (c CompiledRule) Match(e event.Event) bool       { return c.matcher != nil && c.matcher(e) }
 func (c CompiledRule) MatchFinish(e event.Event) bool { return c.finish != nil && c.finish(e) }
 
-// structuralErrorPath 提供严格解码错误的字段位置，无法定位时使用根指针。
-func structuralErrorPath(raw []byte, err error) string {
-	var typeError *json.UnmarshalTypeError
-	if errors.As(err, &typeError) && typeError.Field != "" {
-		return "/" + strings.ReplaceAll(typeError.Field, ".", "/")
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil {
-		return ""
-	}
-	known := []string{"schema_version", "rule_id", "name", "description", "source", "type", "severity", "group_by", "window_seconds", "where", "threshold", "distinct_field", "stages"}
-	for _, key := range slices.Sorted(maps.Keys(fields)) {
-		if !slices.Contains(known, strings.ToLower(key)) {
-			return "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
-		}
-	}
-	return ""
-}
-
 var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
 func Compile(snapshot Snapshot) (CompiledRule, error) {
@@ -102,14 +82,18 @@ func Compile(snapshot Snapshot) (CompiledRule, error) {
 	if snapshot.Version < 0 || snapshot.SemanticsVersion != SemanticsVersion {
 		return fail("RULE_SCHEMA_INVALID", "/version", "规则版本或引擎语义版本无效")
 	}
-	if err := checkJSON(snapshot.Spec); err != nil {
+	if err := checkJSON(snapshot.Spec, snapshot.SpecHash != ""); err != nil {
 		return fail("RULE_SCHEMA_INVALID", "", err.Error())
 	}
-	decoder := json.NewDecoder(bytes.NewReader(snapshot.Spec))
-	decoder.DisallowUnknownFields()
+	// 精确匹配每层字段名，避免大小写别名覆盖阈值或绕过检测器专属字段检查。
 	var spec Spec
-	if err := decoder.Decode(&spec); err != nil {
-		return fail("RULE_SCHEMA_INVALID", structuralErrorPath(snapshot.Spec, err), "规则结构或字段类型无效")
+	if err := jsonv2.Unmarshal(snapshot.Spec, &spec, jsonv2.RejectUnknownMembers(true)); err != nil {
+		var field *jsonv2.SemanticError
+		var path string
+		if errors.As(err, &field) {
+			path = string(field.JSONPointer)
+		}
+		return fail("RULE_SCHEMA_INVALID", path, "规则结构或字段类型无效，请检查字段名及大小写")
 	}
 	if spec.SchemaVersion != 1 || !identifier.MatchString(spec.RuleID) || strings.TrimSpace(spec.Name) == "" || len(spec.Name) > 256 || len(spec.Description) > 8192 {
 		return fail("RULE_SCHEMA_INVALID", "", "规则身份、名称或结构版本无效")
@@ -121,7 +105,7 @@ func Compile(snapshot Snapshot) (CompiledRule, error) {
 		return fail("RULE_TYPE_UNSUPPORTED", "/type", "检测器类型不受支持")
 	}
 	if spec.WindowSeconds < 1 || spec.WindowSeconds > 86400 {
-		return fail("RULE_LIMIT_EXCEEDED", "", "阈值或窗口超出范围")
+		return fail("RULE_LIMIT_EXCEEDED", "/window_seconds", "窗口超出范围")
 	}
 	switch spec.Severity {
 	case "low", "medium", "high", "critical":
@@ -197,6 +181,16 @@ func Compile(snapshot Snapshot) (CompiledRule, error) {
 	canonical, err := CanonicalJSON(spec)
 	if err != nil {
 		return CompiledRule{}, err
+	}
+	if len(canonical) > maxSpecBytes {
+		return fail("RULE_LIMIT_EXCEEDED", "", "规范化后的规则超过 64 KiB，请缩短说明或拆分条件")
+	}
+	if len(snapshot.Spec) > maxSpecBytes {
+		// 仅允许任务外层 json.Marshal 对规范快照进行的 HTML 转义；仍须核验原摘要。
+		nested, err := json.Marshal(json.RawMessage(canonical))
+		if err != nil || !bytes.Equal(nested, snapshot.Spec) {
+			return fail("RULE_SCHEMA_INVALID", "", "规则超过 64 KiB")
+		}
 	}
 	digest := sha256.Sum256(canonical)
 	hash := hex.EncodeToString(digest[:])

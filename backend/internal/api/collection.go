@@ -52,6 +52,9 @@ func handleCollection(w http.ResponseWriter, r *http.Request, deps Dependencies,
 	if !strings.Contains(", "+expected+", ", ", "+r.Method+", ") {
 		return methodNotAllowed(w, result, expected)
 	}
+	if r.URL.RawQuery != "" && (write || (path != "sources" && path != "attempts")) {
+		return collectionError(result, auth.ErrInput)
+	}
 	svc := deps.Collection
 	if svc == nil {
 		return businessError(result, 503, "COLLECTION_UNAVAILABLE", "日志采集服务暂不可用")

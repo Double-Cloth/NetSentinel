@@ -9,7 +9,11 @@ afterEach(() => vi.restoreAllMocks())
 const session = { user: { id: 'analyst', username: 'analyst', role: 'analyst' }, permissions: ['tasks.create'], csrf_token: 'synthetic' } as Session
 
 it('任务行按独立权限提供重跑、改名与删除，不从旧的管理标识推断权限', () => {
-  const items = [{ id: 't1', source_host: 'fixture', created_at_us: 0, status: 'succeeded', origin: 'manual' }]
+  const snapshot = { dataset_id: 'd1', dataset_digest: 'sample', parser_version: '1', engine_build: '1' }
+  const items = [
+    { id: 't1', source_host: 'fixture', created_at_us: 0, status: 'succeeded', origin: 'manual', snapshot },
+    { id: 't2', source_host: 'corrupt', created_at_us: 0, status: 'succeeded', origin: 'manual', error_code: 'INPUT_SNAPSHOT_INVALID' },
+  ]
   vi.spyOn(business, 'useAPI').mockReturnValue({
     data: { items, limit: 25, offset: 0, has_more: false }, loading: false, error: undefined, reload: vi.fn(),
   })
@@ -18,6 +22,7 @@ it('任务行按独立权限提供重跑、改名与删除，不从旧的管理�
   expect(render(['tasks.create', 'tasks.manage'])).not.toMatch(/aria-label="重跑 |编辑名称|管理任务/)
   const analyst = render(['tasks.create', 'tasks.rerun'])
   expect(analyst).toContain('aria-label="重跑 fixture')
+  expect(analyst).not.toContain('aria-label="重跑 corrupt')
   expect(analyst).not.toMatch(/编辑名称|管理任务/)
   const admin = render(['tasks.edit', 'tasks.delete'])
   expect(admin).toContain('编辑名称 t1')

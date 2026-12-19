@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 var (
@@ -247,6 +248,6 @@ func userAudit(ctx context.Context, tx *sql.Tx, actorID, id, action, requestID s
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at) VALUES(?,?,?,'user',?,?,?,'success',?)`, rand.Text(), actorID, action, id, requestID, string(raw), time.Now().UnixMicro())
+	err = repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at) VALUES(?,?,?,'user',?,?,?,'success',?)`, rand.Text(), actorID, action, id, requestID, string(raw), time.Now().UnixMicro())
 	return err
 }

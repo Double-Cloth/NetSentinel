@@ -9,7 +9,7 @@ import { formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../sh
 import type { Session } from '../../shared/api/session'
 import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
-import { isActive, phases, taskStatus, type Task } from './types'
+import { canRerun, isActive, phases, taskStatus, type Task } from './types'
 import { CreateTask } from './CreateTask'
 import { eventRange, taskOrigin, taskOrigins, taskRules } from './taskPresentation'
 
@@ -21,7 +21,7 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
   const query = useAPI<Page<Task>>(`/tasks?${params}`, { pollWhen: pollTasks, decode: decodeExactJSON, refreshAfterPurge: true })
   const commands: RowCommand<Task>[] = []
   if (session.permissions.includes('tasks.rerun')) commands.push({
-    label: '重跑', impact: '按原快照创建新任务。', available: task => !isActive(task),
+    label: '重跑', impact: '按原快照创建新任务。', available: canRerun,
     run: (task, key) => requestAPI('/tasks/' + task.id + '/rerun', jsonRequest('POST', {}, key), session.csrf_token),
   })
   if (session.permissions.includes('tasks.delete')) commands.push({

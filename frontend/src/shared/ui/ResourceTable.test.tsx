@@ -59,3 +59,10 @@ it('收起筛选时显示中文条件，已应用的编号在展开后可见', (
   expect(html).toContain('移除筛选 状态 待处置')
   expect(render(true)).toContain('class="advanced-filters" open=""')
 })
+
+it('筛选摘要准确展示不足一秒的 UTC 范围', () => {
+  const html = renderToStaticMarkup(<FilterForm path="/alerts" label="告警" time
+    params={new URLSearchParams('from_us=-1&to_us=1')} go={vi.fn()} />)
+  expect(html).toContain('1969-12-31 23:59:59.999999 UTC')
+  expect(html).toContain('1970-01-01 00:00:00.000001 UTC')
+})

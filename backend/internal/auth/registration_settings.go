@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 var (
@@ -69,7 +71,7 @@ func (s *Service) SetRegistrationSettings(ctx context.Context, actorID, requestI
 	if err != nil {
 		return RegistrationSettings{}, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at) VALUES(?,?,'registration_settings.update','registration_settings','global',?,?,'success',?)`, rand.Text(), actorID, requestID, string(change), time.Now().UnixMicro())
+	err = repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at) VALUES(?,?,'registration_settings.update','registration_settings','global',?,?,'success',?)`, rand.Text(), actorID, requestID, string(change), time.Now().UnixMicro())
 	if err != nil {
 		return RegistrationSettings{}, err
 	}

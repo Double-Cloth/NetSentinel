@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Spin, type ButtonProps } from 'antd'
 import type { Page } from '../api/business'
 import { Icon } from './Icon'
@@ -21,6 +21,17 @@ export function RefreshButton({ children, onClick, loading, disabled }: RefreshP
 
 export function QueryState({ loading, error, retry, data, retryAt, reference }: { reference?: string; retryAt?: number; loading: boolean; data?: unknown; error?: string; retry: () => void }) {
   const [waiting, setWaiting] = useState(false)
+  const retryButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null)
+  const retryArea = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (loading || !retryArea.current) return
+    const area = retryArea.current
+    retryArea.current = null
+    // 手动重试会卸载按钮。仅在焦点随之丢失时恢复，避免打断用户后续操作。
+    if (document.activeElement !== document.body || !area.isConnected) return
+    const target = retryButton.current ?? area.querySelector<HTMLElement>('h1[tabindex], h2[tabindex], button.refresh-button:enabled')
+    target?.focus({ preventScroll: true })
+  }, [loading, error])
   useEffect(() => {
     let timer: number | undefined
     function update() {
@@ -34,7 +45,10 @@ export function QueryState({ loading, error, retry, data, retryAt, reference }: 
   if (loading && data === undefined) return <div className="loading" role="status"><Spin size="small" />正在加载…</div>
   if (error) return <Alert className="query-error" type="error" showIcon title={error}
     description={reference && <details><summary>排查信息</summary><code>{reference}</code></details>}
-    action={<Button disabled={waiting} onClick={retry} icon={<Icon name="refresh" size={16} />}>重新加载</Button>} />
+    action={<Button ref={retryButton} disabled={waiting} icon={<Icon name="refresh" size={16} />} onClick={event => {
+      retryArea.current = event.currentTarget.closest('section, [role="dialog"], main')
+      retry()
+    }}>重新加载</Button>} />
   if (loading) return <span className="refreshing" aria-label="正在刷新"><Spin size="small" /></span>
   return null
 }

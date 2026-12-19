@@ -93,7 +93,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, file.statement); err != nil {
 			return fmt.Errorf("迁移 %s 失败: %w", file.name, err)
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations(name, checksum, applied_at) VALUES (?, ?, ?)", file.name, file.checksum, time.Now().UnixMicro()); err != nil {
+		if err := ExecRows(ctx, tx, 1, "INSERT INTO schema_migrations(name, checksum, applied_at) VALUES (?, ?, ?)", file.name, file.checksum, time.Now().UnixMicro()); err != nil {
 			return err
 		}
 	}

@@ -33,7 +33,7 @@ export function AlertDelivery({ id, onNavigate }: Links & { id: string }) {
 function Attention({ status, onNavigate }: Links & { status: 'dead' | 'retry_wait' }) {
   const filter = '?status=' + status
   const target = settingsPath + filter
-  const query = useAPI<Page<Delivery>>(deliveryPath + filter + '&limit=1', { pollWhen: () => true })
+  const query = useAPI<Page<Delivery>>(deliveryPath + filter + '&limit=1', { refreshAfterPurge: true })
   const item = query.data?.items[0]
   return <div className="delivery-row">
     <a href={target} onClick={event => onNavigate(event, target)}>

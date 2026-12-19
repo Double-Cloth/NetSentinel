@@ -11,6 +11,8 @@ import (
 	"errors"
 	"strconv"
 	"time"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 var (
@@ -91,8 +93,16 @@ func (s *Service) viewConfig(cfg Config) Config {
 }
 
 func (s *Service) Config(ctx context.Context) (Config, error) {
-	cfg, _, err := currentConfig(ctx, s.db)
-	return s.viewConfig(cfg), err
+	cfg, sealed, err := currentConfig(ctx, s.db)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg = s.viewConfig(cfg)
+	if cfg.KeyAvailable && cfg.Revision != 0 {
+		_, err := s.open(cfg.Revision, sealed)
+		cfg.KeyAvailable = err == nil
+	}
+	return cfg, nil
 }
 
 func (s *Service) UpdateConfig(ctx context.Context, actor, requestID string, in ConfigUpdate) (Config, error) {
@@ -143,7 +153,7 @@ func (s *Service) UpdateConfig(ctx context.Context, actor, requestID string, in 
 	}
 	sealed = s.aead.Seal(nil, nil, raw, configAAD(cfg.Revision))
 	clear(raw)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO notification_configs VALUES(?,?,?,?,?,?)`,
+	if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO notification_configs VALUES(?,?,?,?,?,?)`,
 		cfg.Revision, cfg.Enabled, sealed, cfg.Configured, cfg.SecretConfigured, s.origin); err != nil {
 		return Config{}, err
 	}
@@ -191,7 +201,7 @@ func audit(ctx context.Context, tx *sql.Tx, actor, action, kind, id, requestID s
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
+	err = repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs(id,actor_id,action,object_type,object_id,request_id,change_json,result,created_at)
 		VALUES(?,?,?,?,?,?,?,'success',?)`, rand.Text(), actor, action, kind, id, requestID, string(raw), time.Now().UnixMicro())
 	return err
 }

@@ -269,6 +269,9 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const edited = json && selected ? entryConnection(selected) : asConnection(connection)
   const sendConnection = (direct || json) && connectionChanged(edited, original)
   const [format, setFormat] = useState(source?.format ?? 'ssh_rfc3339')
+  const [year, setYear] = useState(source?.year?.toString() ?? '')
+  const [timezone, setTimezone] = useState(source?.timezone ?? '')
+  const [enabled, setEnabled] = useState(source?.enabled ?? false)
   const [version, setVersion] = useState(source?.row_version)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -304,7 +307,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
     if (disabled) return
     const data = new FormData(event.currentTarget)
     const input: SourceInput = { name: String(data.get('name')).trim(), format, interval_seconds: Number(data.get('interval_seconds')),
-      enabled: data.get('enabled') === 'on', ...(format === 'ssh_rfc3164' && { year: Number(data.get('year')), timezone: String(data.get('timezone')).trim() }) }
+      enabled: mode !== 'later' && enabled, ...(format === 'ssh_rfc3164' && { year: Number(year), timezone: timezone.trim() }) }
     if (direct && sendConnection && (!connection.host_key_file || !connection.private_key_file)) {
       const missing = !connection.host_key_file ? 'host_key_file' : 'private_key_file'
       setInvalid('/connection/' + missing)
@@ -410,14 +413,14 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
           <small>{{ ssh_rfc3339: 'SSH 时间含日期和时区。', ssh_rfc3164: '传统系统日志，需补年份和时区。',
             nginx_combined: 'Nginx 默认组合访问日志。', nginx_json_v1: '每行一条 v1 格式的访问记录。' }[format]}</small></div>
         {format === 'ssh_rfc3164' && <>
-          <div className="field"><label htmlFor="source-year">日志年份</label><Input id="source-year" name="year" type="number" min={1} max={9999} defaultValue={source?.year} required {...field('/year')} /><small>用于补全每行缺失的年份。</small></div>
-          <div className="field"><label htmlFor="source-timezone">日志时区</label><Input id="source-timezone" name="timezone" defaultValue={source?.timezone} required {...field('/timezone')} /><small>按日志所在时区换算 UTC，如 Asia/Shanghai。</small></div>
+          <div className="field"><label htmlFor="source-year">日志年份</label><Input id="source-year" name="year" type="number" min={1} max={9999} value={year} onChange={event => setYear(event.target.value)} required {...field('/year')} /><small>用于补全每行缺失的年份。</small></div>
+          <div className="field"><label htmlFor="source-timezone">日志时区</label><Input id="source-timezone" name="timezone" value={timezone} onChange={event => setTimezone(event.target.value)} required {...field('/timezone')} /><small>按日志所在时区换算 UTC，如 Asia/Shanghai。</small></div>
         </>}
         <div className="field"><label htmlFor="source-interval">采集间隔（秒）</label>
           <Input title="30 至 3600 秒" id="source-interval" name="interval_seconds" type="number" min={30} max={3600} required defaultValue={source?.interval_seconds ?? 60} {...field('/interval_seconds')} /><small>检查新日志的间隔，30–3600 秒。</small></div>
         <div className="field full">
-          <Checkbox key={mode === 'later' ? 'later' : 'configured'} disabled={canBind && mode === 'later'} id="source-enabled" name="enabled"
-            aria-describedby={source?.generation ? undefined : 'source-first-read'} defaultChecked={source?.enabled ?? false}>启用定时采集</Checkbox>
+          <Checkbox disabled={mode === 'later'} id="source-enabled" name="enabled" onChange={event => setEnabled(event.target.checked)}
+            aria-describedby={source?.generation ? undefined : 'source-first-read'} checked={mode !== 'later' && enabled}>启用定时采集</Checkbox>
           {source?.generation && <small>按间隔自动读取新日志，停用后保留断点。</small>}
           {!source?.generation && <small id="source-first-read">启用后按间隔拉取。首次采集从头读取，历史记录也可能触发告警。</small>}
         </div>

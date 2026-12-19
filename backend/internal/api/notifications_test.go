@@ -87,6 +87,8 @@ func TestNotificationsAPI(t *testing.T) {
 		call(role, "GET", "/deliveries", "", "", false, 200)
 	}
 	call("admin", "PUT", "/config", config, "", false, 403)
+	call("admin", "GET", "/config?revision=1", "", "", false, 422)
+	call("admin", "PUT", "/config?enabled=false", config, "", true, 422)
 	call("admin", "PUT", "/config", config, "", true, 200)
 	call("admin", "GET", "/config", "", "", false, 200)
 	call("admin", "PUT", "/config", config, "", true, 409)

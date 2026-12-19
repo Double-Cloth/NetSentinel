@@ -13,7 +13,7 @@ import type { Dataset } from '../datasets/types'
 import { describeRule } from './explainFinding'
 import { Severity } from './FindingSummary'
 import { eventRange, taskDescription, taskOrigin, taskRules } from './taskPresentation'
-import { isActive, taskStatus, type Task } from './types'
+import { canRerun, isActive, taskStatus, type Task } from './types'
 import '../../shared/styles/task.css'
 
 export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: string; session: Session }) {
@@ -50,11 +50,11 @@ export function TaskDetail({ id, session, onNavigate, go }: Navigation & { id: s
             <Icon name={success ? 'check' : failed ? 'error' : 'clock'} size={30} />
             {success ? '分析成功' : failed ? '分析失败' : taskStatus[task.status] ?? task.status}
           </h2>
-          <div>{taskDescription(task)}{failed && <p>{diagnostic(task.error_code)}</p>}</div>
+          <div>{taskDescription(task)}{(failed || !task.snapshot) && <p>{diagnostic(task.error_code)}</p>}</div>
         </div>
         <div className="actions">
           <RefreshButton loading={query.loading} onClick={query.reload}>刷新状态</RefreshButton>
-          {session.permissions.includes('tasks.rerun') && !isActive(task) &&
+          {session.permissions.includes('tasks.rerun') && canRerun(task) &&
             <Button icon={<Icon name="task" />} type={failed ? 'primary' : 'default'} disabled={pending || !!query.error || query.loading}
               onClick={() => void rerun()}>{pending ? '正在排队…' : '重跑原快照'}</Button>}
         </div>

@@ -16,6 +16,7 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/dataset"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/parser"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 const maxLine = parser.MaxLineBytes
@@ -208,12 +209,12 @@ func (s *Service) Run(ctx context.Context, logger *slog.Logger) {
 
 func (s *Service) claim(ctx context.Context) (job, error) {
 	var j job
-	now := s.now().UnixMicro()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return j, err
 	}
 	defer tx.Rollback()
+	now := s.now().UnixMicro()
 	a, err := scanAttempt(tx.QueryRowContext(ctx, `SELECT `+attemptColumns+` FROM collection_attempts WHERE status='queued' ORDER BY created_at,id LIMIT 1`), false)
 	switch {
 	case errors.Is(err, ErrNotFound):
@@ -227,7 +228,7 @@ func (s *Service) claim(ctx context.Context) (job, error) {
 			return j, err
 		}
 		a = Attempt{ID: rand.Text(), SourceID: source.ID, Version: source.Version, Kind: "scheduled", requestID: rand.Text()}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO collection_attempts(id,source_id,source_version,kind,status,request_id,created_at)
+		if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO collection_attempts(id,source_id,source_version,kind,status,request_id,created_at)
 			VALUES(?,?,?,'scheduled','running',?,?)`, a.ID, source.ID, source.Version, a.requestID, now); err != nil {
 			return j, err
 		}
@@ -239,7 +240,7 @@ func (s *Service) claim(ctx context.Context) (job, error) {
 		if err != nil {
 			return j, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE collection_attempts SET status='running' WHERE id=?`, a.ID); err != nil {
+		if err := repository.ExecRows(ctx, tx, 1, `UPDATE collection_attempts SET status='running' WHERE id=? AND status='queued'`, a.ID); err != nil {
 			return j, err
 		}
 	}

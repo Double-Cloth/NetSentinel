@@ -231,3 +231,78 @@ func BenchmarkEightRules100000(b *testing.B) {
 	}
 	b.Logf("结果摘要=%s", firstDigest)
 }
+
+// 固定窗口与配额，分别压测逐个过期的高基数分组、大窗口及密集输出。
+func BenchmarkWindowPressure(b *testing.B) {
+	rules := performanceRules(b)
+	b.Run("RotatingGroups", func(b *testing.B) {
+		input := eventsAt(make([]int64, 10000)...)
+		for i := range input {
+			input[i].TimeUS = int64(i) * 300_000
+			input[i].User.Name = fmt.Sprintf("u%d", i)
+		}
+		options := engine.DefaultOptions()
+		options.MaxGroups = 1001 // 300 秒闭区间，每 300 毫秒一个新分组。
+		b.ReportAllocs()
+		for b.Loop() {
+			stats, err := engine.Run(b.Context(), &iterator{events: input}, rules[:1], options, &sink{})
+			if err != nil || stats.InputEvents != len(input) || stats.Findings != 0 ||
+				stats.PeakGroups != options.MaxGroups || stats.PeakBufferedRefs != options.MaxGroups {
+				b.Fatal(stats, err)
+			}
+		}
+	})
+	b.Run("LargeWindow", func(b *testing.B) {
+		const count = 5000
+		compiled := advancedRule(b, "R-002", func(m map[string]any) {
+			m["window_seconds"], m["threshold"] = 86400, count
+		})
+		times, paths := make([]int64, count), make([]string, count)
+		for i := range times {
+			times[i] = int64(i) * 86_400_000_000 / (count - 1)
+			paths[i] = fmt.Sprintf("/resource/%d", i)
+		}
+		input := httpEvents(times, paths, 404)
+		b.ReportAllocs()
+		for b.Loop() {
+			output := &sink{}
+			stats, err := engine.Run(b.Context(), &iterator{events: input}, []rule.CompiledRule{compiled}, engine.DefaultOptions(), output)
+			if err != nil || stats.InputEvents != count || stats.Findings != 1 || stats.EvidenceRefs != count ||
+				output.results[0].ActualDistinct != count || output.results[0].WindowStartUS != 0 {
+				b.Fatal(stats, err)
+			}
+			if got := output.results[0].ResultDigest; got != "7d942ca2c3e9cc6fd864c13c008e9ec90d4920156cf29f0d2bfda6d162a85da3" {
+				b.Fatalf("大窗口与 f086977 结果摘要不一致 %s", got)
+			}
+		}
+	})
+	b.Run("DenseFindings", func(b *testing.B) {
+		input := performanceEvents(2000)
+		for i := range input {
+			if input[i].Source == "nginx" {
+				input[i].SourceHost = fmt.Sprintf("web-%d", i)
+				input[i].HTTP.Path = "/.env"
+			}
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			output := &sink{}
+			stats, err := engine.Run(b.Context(), &iterator{events: input}, rules[5:6], engine.DefaultOptions(), output)
+			if err != nil || stats.InputEvents != len(input) || stats.Findings != 1000 || stats.EvidenceRefs != 1000 {
+				b.Fatal(stats, err)
+			}
+			b.StopTimer()
+			digests := make([]string, len(output.results))
+			for i, f := range output.results {
+				if f.TriggerIndex != int64(2*i+2) || len(f.Evidence) != 1 || f.Evidence[0].EventID != input[2*i+1].ID {
+					b.Fatal("密集输出的触发顺序或证据发生变化")
+				}
+				digests[i] = f.ResultDigest
+			}
+			if got := performanceDigest(sha256.New(), digests); got != "3dfc68b2cd8523887e6a8f1154fa237f4b7631709e5895f8f3da38aec9e6c394" {
+				b.Fatalf("密集输出与 f086977 结果摘要不一致 %s", got)
+			}
+			b.StartTimer()
+		}
+	})
+}

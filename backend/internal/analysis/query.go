@@ -177,8 +177,11 @@ func listAlerts[T any](ctx context.Context, db *sql.DB, f Filter, columns string
 		where = append(where, `EXISTS(SELECT 1 FROM alert_evidence ae JOIN events e ON e.id=ae.event_id WHERE ae.alert_id=a.id AND e.src_ip=?)`)
 		args = append(args, f.IP)
 	}
+	from := " FROM alerts a"
 	if f.TaskID != "" {
-		where = append(where, `EXISTS(SELECT 1 FROM task_alerts ta WHERE ta.alert_id=a.id AND ta.task_id=?)`)
+		// (task_id,alert_id) 唯一。由任务找到关联项，避免逐条探测全部历史告警。
+		from += " JOIN task_alerts ta ON ta.alert_id=a.id"
+		where = append(where, "ta.task_id=?")
 		args = append(args, f.TaskID)
 	}
 	if f.FromUS != nil {
@@ -195,7 +198,7 @@ func listAlerts[T any](ctx context.Context, db *sql.DB, f Filter, columns string
 		return page, err
 	}
 	defer tx.Rollback()
-	filter := ` FROM alerts a WHERE ` + strings.Join(where, " AND ")
+	filter := from + " WHERE " + strings.Join(where, " AND ")
 	if err := tx.QueryRowContext(ctx, `SELECT count(*)`+filter, args...).Scan(&page.Total); err != nil {
 		return page, err
 	}
@@ -204,7 +207,13 @@ func listAlerts[T any](ctx context.Context, db *sql.DB, f Filter, columns string
 	}
 	page.HasMore = f.Offset+f.Limit < page.Total
 	args = append(args, f.Limit, f.Offset)
-	rows, err := tx.QueryContext(ctx, `SELECT `+columns+filter+` ORDER BY a.trigger_time_us DESC,a.id LIMIT ? OFFSET ?`, args...)
+	const order = " ORDER BY a.trigger_time_us DESC,a.id"
+	pageSQL := filter + order + " LIMIT ? OFFSET ?"
+	if f.TaskID != "" {
+		// 关联项需要重新排序。只对当前页取证据载荷、主机和规则名称。
+		pageSQL = " FROM (SELECT a.id" + pageSQL + ") p JOIN alerts a ON a.id=p.id" + order
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT "+columns+pageSQL, args...)
 	if err != nil {
 		return page, err
 	}

@@ -106,9 +106,30 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	}
 	t.Run("缺少任务编号不能扩大查询范围，写入不能忽略额外参数", func(t *testing.T) {
 		requestFor(t, "auditor", "GET", "/tasks//alerts", nil, "", "", false, 404)
+		for _, path := range []string{"/log-sources/options", "/log-sources/connection-options", "/log-sources/missing", "/log-sources/missing/attempts/id", "/rules/R-001/draft", "/registration-settings"} {
+			requestFor(t, "admin", "GET", path+"?q=extra", nil, "", "", false, 422)
+		}
 		for _, path := range []string{"/tasks?dataset_id=extra", "/tasks/missing/rerun?rules=extra"} {
 			requestFor(t, "admin", "POST", path, []byte("{}"), "application/json", "invalid-query", true, 422)
 		}
+	})
+	t.Run("任务规则必须显式为非空数组或省略", func(t *testing.T) {
+		for _, value := range []string{"null", "[]", "{}"} {
+			body := []byte(`{"dataset_id":"missing","rules":` + value + `}`)
+			requestFor(t, "analyst", "POST", "/tasks", body, "application/json", "invalid-rules", true, 422)
+		}
+	})
+	t.Run("百条最长规则引用可进入数据集查找", func(t *testing.T) {
+		refs := make([]analysis.RuleRef, 100)
+		for i := range refs {
+			refs[i] = analysis.RuleRef{RuleID: fmt.Sprintf("R%063d", i), Version: 1}
+		}
+		body, err := json.Marshal(map[string]any{"dataset_id": "missing", "rules": refs})
+		if err != nil || len(body) <= 8192 {
+			t.Fatal(len(body), err)
+		}
+		requestFor(t, "analyst", "POST", "/tasks", body, "application/json", "full-rules", true, 404)
+		requestFor(t, "analyst", "POST", "/tasks", append(body, bytes.Repeat([]byte(" "), 16*1024)...), "application/json", "large-command", true, 422)
 	})
 	t.Run("工作台指标权限与范围", func(t *testing.T) {
 		const path = "/metrics/summary"

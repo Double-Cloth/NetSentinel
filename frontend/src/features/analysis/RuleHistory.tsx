@@ -52,9 +52,9 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
                 { title: '变更字段', key: '变更字段', rowScope: 'row',
                   render: (_, change) => change.label.replace('谓词', '匹配条件') },
                 { title: <>v{compare}</>, key: 'before',
-                  render: (_, change) => {change.before} },
+                  render: (_, change) => change.before },
                 { title: <>v{version}</>, key: 'after',
-                  render: (_, change) => {change.after} },
+                  render: (_, change) => change.after },
               ]} />
           </div> : <p role="status">两个版本的配置一致。</p>)}
         </>}

@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 const (
@@ -210,7 +212,7 @@ func digest(token string) string {
 }
 
 func audit(ctx context.Context, tx *sql.Tx, actorID, action, requestID string, now int64) error {
-	_, err := tx.ExecContext(ctx, `INSERT INTO audit_logs
+	err := repository.ExecRows(ctx, tx, 1, `INSERT INTO audit_logs
 		(id, actor_id, action, object_type, object_id, request_id, change_json, result, created_at)
 		VALUES (?, ?, ?, 'user', ?, ?, '{}', 'success', ?)`, rand.Text(), actorID, action, actorID, requestID, now)
 	return err

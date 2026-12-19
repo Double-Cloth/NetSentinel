@@ -55,7 +55,7 @@ func handleSandbox(w http.ResponseWriter, r *http.Request, deps Dependencies, re
 	case errors.Is(err, analysis.ErrInput):
 		return businessError(result, 422, "SANDBOX_INPUT_INVALID", "请选择来源匹配、包含 1 至 10000 条事件的就绪数据集，并提供有效幂等键")
 	case errors.Is(err, analysis.ErrConflict):
-		return businessError(result, 409, "SANDBOX_CONFLICT", "幂等键已用于不同的沙箱输入")
+		return businessError(result, 409, "SANDBOX_CONFLICT", "幂等键已用于其他输入，或过期试跑尚未结束，请核对后重试")
 	case errors.Is(err, analysis.ErrQueueFull):
 		w.Header().Set("Retry-After", "5")
 		return businessError(result, 429, "SANDBOX_QUEUE_FULL", "沙箱队列已满，请稍后重试")

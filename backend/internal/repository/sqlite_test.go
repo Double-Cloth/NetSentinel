@@ -31,6 +31,31 @@ func BenchmarkReady(b *testing.B) {
 	}
 }
 
+func TestMigrationSkippedHistoryRollsBackDDL(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	store.migrations = append(store.migrations, migration{"test.sql", "synthetic", "CREATE TABLE probe(id TEXT)"})
+	if _, err := store.DB.Exec(`CREATE TRIGGER skip_history BEFORE INSERT ON schema_migrations BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx); err == nil {
+		t.Fatal("缺失历史记录时不得提交结构变更")
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER skip_history"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx); err != nil || store.Ready(ctx) != nil {
+		t.Fatal("迁移回滚后应能重新执行", err)
+	}
+}
+
 func TestMigrationHistoryMustBeContinuous(t *testing.T) {
 	store, err := Open(t.Context(), filepath.Join(t.TempDir(), "gap.db"))
 	if err != nil {

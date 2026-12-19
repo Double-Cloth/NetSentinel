@@ -17,15 +17,16 @@ export const accountHeader = 'X-NetSentinel-Account'
 // null 表示本页尚未选过账号，空串表示已退出，不能自动切到另一个身份。
 let account: string | null = null
 let requests = new AbortController()
+let generation = 0
 
 export function bindAccount(id: string) {
-  if (id !== account) {
-    requests.abort()
-    requests = new AbortController()
-  }
+  // 同一账号在其他标签页重新登录也会轮换 Cookie。旧响应不得影响新会话。
+  requests.abort()
+  requests = new AbortController()
   account = id
   // 浏览器禁用存储时仍可在当前页面切换。会话凭证始终由 HttpOnly Cookie 管理。
   try { sessionStorage.setItem(accountHeader, id) } catch { /* 仅在内存中保留 */ }
+  return ++generation
 }
 
 export function savedAccount() {

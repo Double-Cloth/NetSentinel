@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/notify"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/engine/finding"
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
 )
@@ -39,13 +40,13 @@ func (s *Service) publish(ctx context.Context, task Task, stats engine.RunStats)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE analysis_tasks SET status='succeeded',phase='completed',processed_events=total_events,new_alerts=?,reused_alerts=?,stats_json=?,finished_at=? WHERE id=? AND status='committing'`, newCount, reusedCount, string(raw), time.Now().UnixMicro(), task.ID); err != nil {
+	if err := repository.ExecRows(ctx, tx, 1, `UPDATE analysis_tasks SET status='succeeded',phase='completed',processed_events=total_events,new_alerts=?,reused_alerts=?,stats_json=?,finished_at=? WHERE id=? AND status='committing'`, newCount, reusedCount, string(raw), time.Now().UnixMicro(), task.ID); err != nil {
 		return err
 	}
 	if err := audit(ctx, tx, "", "analysis.succeeded", "task", task.ID, requestID, map[string]any{"new_alerts": newCount, "reused_alerts": reusedCount}, "success"); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM task_findings WHERE task_id=?`, task.ID); err != nil {
+	if err := repository.ExecRows(ctx, tx, stats.Findings, `DELETE FROM task_findings WHERE task_id=?`, task.ID); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -69,6 +70,12 @@ func publishFindings(ctx context.Context, tx *sql.Tx, task Task, expected int) (
 			return 0, 0, err
 		}
 		if f.Fingerprint != fingerprint || f.ResultDigest != digest {
+			return 0, 0, errInconsistent
+		}
+		// 本次运行的暂存载荷由 json.Marshal 生成。拒绝重复键和大小写别名，
+		// 避免 Go 复核摘要与 SQLite 提取证据时采用不同的字段值。
+		encoded, err := json.Marshal(f)
+		if err != nil || string(encoded) != raw {
 			return 0, 0, errInconsistent
 		}
 		// 同时复核载荷本身，防止两个摘要字段一致但证据或解释已被改写。
@@ -120,7 +127,7 @@ func publishAlert(ctx context.Context, tx *sql.Tx, task Task, f finding.Finding,
 	switch {
 	case isNew:
 		id = rand.Text()
-		if _, err := tx.ExecContext(ctx, `INSERT INTO alerts(id,fingerprint,result_digest,dataset_id,rule_id,rule_version,severity,trigger_time_us,payload_json,created_at)
+		if err := repository.ExecRows(ctx, tx, 1, `INSERT INTO alerts(id,fingerprint,result_digest,dataset_id,rule_id,rule_version,severity,trigger_time_us,payload_json,created_at)
 			VALUES(?,?,?,?,?,?,?,?,?,?)`, id, f.Fingerprint, f.ResultDigest, task.DatasetID, f.RuleID, f.RuleVersion, f.Severity, f.TriggerTimeUS, raw, time.Now().UnixMicro()); err != nil {
 			return false, err
 		}
@@ -135,7 +142,7 @@ func publishAlert(ctx context.Context, tx *sql.Tx, task Task, f finding.Finding,
 	case digest != f.ResultDigest:
 		return false, errInconsistent
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO task_alerts VALUES(?,?,?)`, task.ID, id, isNew)
+	err = repository.ExecRows(ctx, tx, 1, `INSERT INTO task_alerts VALUES(?,?,?)`, task.ID, id, isNew)
 	return isNew, err
 }
 

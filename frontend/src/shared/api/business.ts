@@ -92,13 +92,14 @@ export function watchChanges(reportFailure: (failed: boolean) => void) {
       const path = '/changes' + (revision ? '?since=' + encodeURIComponent(revision) : '')
       const next = await requestAPI<{ revision: string }>(path, { signal })
       if (signal.aborted) return
-      if (!next.revision) throw new Error('缺少变更标识')
+      if (typeof next.revision !== 'string' || !next.revision || next.revision.length > 64) throw new Error('变更标识无效')
       reportFailure(false)
       // 首次握手也复查，避免漏掉页面首次读取到订阅建立之间的提交。
       if (next.revision !== revision) refresh()
       revision = next.revision
     } catch (failure) {
-      if (signal.aborted || (failure instanceof ApiError && failure.status === 401)) return
+      if (signal.aborted || (failure instanceof DOMException && failure.name === 'AbortError') ||
+        (failure instanceof ApiError && failure.status === 401)) return
       reportFailure(true)
       revision = ''
       refresh()
@@ -236,9 +237,13 @@ export function formatTime(us: number | { readonly rawJSON: string }) {
   return date.toISOString().replace('T', ' ').slice(0, -1) + (remainder ? String(remainder).padStart(3, '0') : '') + ' UTC'
 }
 
-export function datetimeValue(us: string | null) {
+export function filterTime(us: string | null) {
   if (!us || !/^-?\d{1,19}$/.test(us)) return ''
-  const time = formatTime({ rawJSON: us })
+  return formatTime({ rawJSON: us }).replace(/(?:\.000)? UTC$/, '')
+}
+
+export function datetimeValue(us: string | null) {
+  const time = filterTime(us)
   return /^\d{4}-/.test(time) ? time.slice(0, 19).replace(' ', 'T') : ''
 }
 

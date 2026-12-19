@@ -24,6 +24,9 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 	if status != 0 {
 		return status
 	}
+	if r.URL.RawQuery != "" && (write || path != "rules/drafts") {
+		return ruleResult(deps, result, auth.ErrInput)
+	}
 	if deps.Analysis == nil {
 		return businessError(result, 503, "ANALYSIS_UNAVAILABLE", "分析服务暂不可用")
 	}
@@ -59,7 +62,7 @@ func handleDrafts(w http.ResponseWriter, r *http.Request, deps Dependencies, res
 		var input struct {
 			Revision int64 `json:"draft_revision"`
 		}
-		if r.URL.RawQuery != "" || readJSON(w, r, &input) != nil || input.Revision < 1 {
+		if readJSON(w, r, &input) != nil || input.Revision < 1 {
 			err = auth.ErrInput
 		} else {
 			err = deps.Analysis.DeleteRule(ctx, strings.Split(path, "/")[1], input.Revision, true, session.User.ID, result.RequestID)
