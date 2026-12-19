@@ -3,22 +3,54 @@ package rule
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"io"
-	"slices"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
 // CanonicalJSON 按对象键排序编码，保留数组顺序并关闭 HTML 转义。
 func CanonicalJSON(value any) ([]byte, error) {
-	// 事件字段和分组数组只含标量，直接编码就已符合规范顺序。
-	if fields, ok := value.([]any); ok {
-		if !slices.ContainsFunc(fields, needsNormalization) {
-			return encodeJSON(value)
+	if fields, ok := value.([]any); ok && fields != nil {
+		dst := make([]byte, 1, 64)
+		dst[0] = '['
+		for i, field := range fields {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			dst = appendField(dst, field)
+			if dst == nil {
+				return normalizeJSON(value)
+			}
 		}
-	} else if !needsNormalization(value) {
-		return encodeJSON(value)
+		return append(dst, ']'), nil
 	}
+	if raw := appendField(nil, value); raw != nil {
+		return raw, nil
+	}
+	return normalizeJSON(value)
+}
+
+// 分组与去重的热路径只含事件标量。特殊分隔符沿用旧编码器的转义，保持指纹兼容。
+func appendField(dst []byte, value any) []byte {
+	switch v := value.(type) {
+	case string:
+		if !strings.ContainsAny(v, "\u2028\u2029") {
+			if quoted, err := jsontext.AppendQuote(dst, v); err == nil {
+				return quoted
+			}
+		}
+	case int64:
+		return strconv.AppendInt(dst, v, 10)
+	case bool:
+		return strconv.AppendBool(dst, v)
+	}
+	return nil
+}
+
+func normalizeJSON(value any) ([]byte, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
@@ -30,17 +62,6 @@ func CanonicalJSON(value any) ([]byte, error) {
 		return nil, err
 	}
 	return encodeJSON(normalized)
-}
-
-func needsNormalization(value any) bool {
-	switch v := value.(type) {
-	case string:
-		return !utf8.ValidString(v)
-	case bool, int64:
-		return false
-	default:
-		return true
-	}
 }
 
 func encodeJSON(value any) ([]byte, error) {

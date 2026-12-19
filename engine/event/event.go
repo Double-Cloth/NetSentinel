@@ -129,7 +129,8 @@ func (e Event) Validate() error {
 		return fmt.Errorf("INPUT_EVENT_INVALID: 事件时间超出支持范围")
 	}
 	ip, err := netip.ParseAddr(e.SrcIP)
-	if err != nil || ip.Zone() != "" || ip.Unmap().String() != e.SrcIP {
+	var address [45]byte
+	if err != nil || ip.Zone() != "" || string(ip.Unmap().AppendTo(address[:0])) != e.SrcIP {
 		return fmt.Errorf("INPUT_EVENT_INVALID: 来源 IP 需要规范化")
 	}
 	if e.RawRef.FileID == "" || e.RawRef.LineNo < 1 || e.RawRef.RawHash == "" {

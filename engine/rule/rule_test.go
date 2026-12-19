@@ -84,6 +84,9 @@ func TestCanonicalFieldValues(t *testing.T) {
 		value any
 		want  string
 	}{
+		{[]any{"a\u2028b\u2029", int64(-9223372036854775808)}, `["a\u2028b\u2029",-9223372036854775808]`},
+		{[]any{"中文\n\t\x00\"\\", true}, `["中文\n\t\u0000\"\\",true]`},
+		{string([]byte{0xff}), `"�"`},
 		{[]any{"<>&", int64(9223372036854775807), false}, `["<>&",9223372036854775807,false]`},
 		{[]any{string([]byte{0xff})}, `["�"]`},
 		{[]any(nil), "null"},
