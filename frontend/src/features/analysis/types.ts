@@ -51,7 +51,7 @@ export interface Task {
   reused_alerts: number
   error_code?: string
   snapshot_hash: string
-  snapshot: { dataset_id: string; dataset_digest: string; parser_version: string; rule?: PublishedRule['snapshot']; rules?: PublishedRule['snapshot'][]; engine_build: string }
+  snapshot: { source_scope?: { source_id: string }; dataset_id: string; dataset_digest: string; parser_version: string; rule?: PublishedRule['snapshot']; rules?: PublishedRule['snapshot'][]; engine_build: string }
   stats: { input_events?: number; findings?: number; evidence_refs?: number; engine_elapsed_ns?: number }
 }
 export interface Alert {

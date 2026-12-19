@@ -25,6 +25,7 @@ button, input, textarea, summary, a { -webkit-tap-highlight-color: transparent; 
 .data-table:has(th:nth-child(5)) { min-width: 820px; }
 .data-table td, .data-table th { max-width: 350px; overflow-wrap: anywhere; }
 .data-table thead { white-space: nowrap; }
+.data-table .ant-table-tbody th[scope="row"] { background: transparent; }
 .data-table pre { max-width: 38ch; }
 button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 fieldset { margin: 0; border: 1px solid var(--border); border-radius: var(--control-radius); padding: 8px 16px; min-width: 0; }
@@ -55,11 +56,10 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .row-actions { column-gap: 16px; row-gap: 4px; }
 .data-table .ant-btn-link { padding-inline: 2px; height: auto; min-height: 32px; }
 .field-heading label { font-weight: 600; }
-.field-heading, .task-actions, .management-actions {
+.field-heading, .management-actions {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
 }
-.task-actions, .management-actions { border-top: 1px solid var(--border); padding-top: 14px; }
-.task-actions .actions { gap: 8px 22px; }
+.management-actions { border-top: 1px solid var(--border); padding-top: 14px; }
 .dataset-management summary, .management-actions { color: var(--muted); }
 .purge-scope { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: var(--gap); }
 .purge-scope dt { color: var(--muted); }
@@ -130,7 +130,26 @@ p.error-message:not(:empty) { background: var(--danger-soft); margin-block: 14px
 .pagination > span { text-align: center; min-width: 72px; }
 details { margin-top: 10px; }
 details[open] > summary { margin-bottom: 10px; }
-summary { cursor: pointer; color: var(--accent); font-weight: 600; width: fit-content; }
+summary {
+  cursor: pointer; color: var(--accent); font-weight: 600; width: fit-content;
+  max-width: 100%; list-style: none; position: relative; padding-inline-start: 16px;
+}
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: ''; position: absolute; top: 50%; left: 2px; width: 6px; height: 6px;
+  border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: translateY(-50%) rotate(45deg);
+}
+details[open] > summary::before { transform: translateY(-65%) rotate(135deg); }
+.chevron { width: 14px; height: 14px; pointer-events: none; stroke-width: 2.2; }
+.ant-select .ant-select-suffix:has(.chevron) { display: inline-flex; align-items: center; color: var(--muted); }
+.ant-select-open .chevron, [aria-expanded="true"] > .chevron { transform: rotate(180deg); }
+.host-toggle[aria-expanded] > .chevron { transform: rotate(-90deg); }
+.host-toggle[aria-expanded="true"] > .chevron { transform: none; }
+.data-table details { margin-top: 4px; }
+.data-table summary { font-size: 13px; }
+.row-actions details { margin-top: 0; }
+.row-actions summary { font-size: 14px; }
+
 summary:hover { text-decoration: underline; text-underline-offset: 4px; }
 pre, code, #rule-json { font-family: var(--mono); font-size: 13px; }
 pre, #rule-json { background: var(--subtle); border-radius: var(--control-radius); white-space: pre-wrap; padding: 16px; line-height: 1.7; }
@@ -207,8 +226,7 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .section-heading .actions { flex: 1 1 auto; justify-content: flex-end; }
   .section-heading .actions button { flex: 0 1 auto; }
   .data-table .ant-btn-link, .source-workspace .field-heading button { min-height: 44px; }
-  .task-actions > button, .management-actions button { width: 100%; }
-  .task-actions .actions { gap: 0 16px; }
+  .management-actions button { width: 100%; }
   .panel > search .filter-form > .field:first-of-type:nth-last-child(2) { max-width: none; }
 }
 
@@ -290,7 +308,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .data-table .row-actions { gap: 4px 12px; min-width: 100px; }
 .row-actions .ant-btn-link { font-weight: 600; padding-inline: 0; }
 .row-actions a, .row-actions .ant-btn-link { display: inline-flex; align-items: center; white-space: nowrap; }
-.row-actions summary { white-space: nowrap; }
 .business-form .role-options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 .role-options .ant-radio-wrapper { align-items: baseline; margin: 0; }
 .role-options small { display: block; margin-top: 4px; }
@@ -304,7 +321,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 }
 
 .filter-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.filter-toggle[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
 .filter-toolbar .filter-chip { background: var(--accent-soft); color: var(--accent); max-width: 100%; }
 .filter-chip span { max-width: 28ch; text-overflow: ellipsis; overflow: hidden; }
 .filter-toolbar + div:not([hidden]) {
@@ -330,7 +346,7 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 }
 @media (max-width: 760px) {
   .filter-toolbar .filter-toggle { width: 100%; justify-content: flex-start; }
-  .filter-toggle svg:last-child { margin-left: auto; }
+  .filter-toggle .chevron { margin-left: auto; }
   .filter-toolbar + div:not([hidden]) { padding: 12px; }
   .filter-actions button[value="mine"] { order: 1; }
   .table-group .host-toggle { gap: 6px; padding-inline: 8px; }
@@ -356,4 +372,29 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 @media (max-width: 760px) {
   .filter-fields:has(.field:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-fields:has(.field:nth-child(5)) .field:has(input[name="q"]) { grid-column: 1 / -1; }
+}
+
+/* 动效只在视图进入和交互状态改变时播放，轮询沿用原节点。 */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes reveal {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes draw {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+  .content, .auth-content, .task-report, .role-banner, .metric-values,
+  #navigation.is-open, #metrics-range:not([hidden]), .filter-toolbar + div:not([hidden]),
+  .host-toggle + .table-scroll, details[open] > :not(summary), .query-error, .error-message:not(:empty) {
+    animation: reveal .18s ease-out;
+  }
+  .nav-link[aria-current]::after, .severity-bar { transform-origin: left; animation: draw .24s ease-out; }
+  .chevron, summary::before, .section-heading a svg, .recent-list a svg { transition: transform .16s ease; }
+  .section-heading a:hover svg, .recent-list a:hover svg { transform: translateX(2px); }
+  .view-links a, .recent-list > li, .role-shortcuts .ant-btn { transition: color .16s, border-color .16s, background-color .16s; }
+  .severity-bar span { transition: flex-grow .24s ease; }
+}
+@media (hover: hover) {
+  .overview .recent-list > li:hover { background-color: var(--subtle); }
 }

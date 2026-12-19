@@ -2,12 +2,13 @@ import { Button, Space } from 'antd'
 import { FilterForm } from '../../shared/ui/FilterPanel'
 import { useRef, useState } from 'react'
 import { datetimeValue, formatTime, useAPI } from '../../shared/api/business'
-import type { Session } from '../../shared/api/session'
+import { roleNames, roleSummary, type Session } from '../../shared/api/session'
 import { Icon } from '../../shared/ui/Icon'
 import { RecentAlerts } from '../analysis/AlertsPanel'
 import { RecentSources } from '../sources/SourcesPanel'
 import { DeliverySummary } from '../notifications/DeliverySummary'
 import { settingsPath } from '../notifications/delivery'
+import { RecentAudit } from './RecentAudit'
 import { RecentDatasets } from './RecentDatasets'
 import { HealthPanel } from './HealthPanel'
 import { QueryState } from '../../shared/ui/QueryState'
@@ -50,13 +51,14 @@ function Shortcuts({ session, onNavigate }: Pick<Navigation, 'onNavigate'> & { s
   } as const
   return <nav className="role-shortcuts" aria-label="常用操作">
     {links[session.user.role].map(([permission, href, label, icon]) => session.permissions.includes(permission) &&
-      <Button key={href} href={href} icon={<Icon name={icon} size={16} />} onClick={event => onNavigate(event, href)}>{label}</Button>)}
+      <Button ghost key={href} href={href} icon={<Icon name={icon} size={16} />} onClick={event => onNavigate(event, href)}>{label}</Button>)}
   </nav>
 }
 
 export function Overview({ session, search, go, onNavigate }: Navigation & { session: Session; search: string }) {
   const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''), { retainOnRefresh: true, refreshAfterPurge: true })
   const summary = query.data
+  const audit = session.user.role === 'auditor' && session.permissions.includes('audit.read')
   const params = new URLSearchParams(search)
   const from = datetimeValue(params.get('from_us'))
   const to = datetimeValue(params.get('to_us'))
@@ -71,13 +73,12 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
 
   return <div className="overview">
     <div className="overview-header">
-      <div><h1 id="page-heading" tabIndex={-1}>工作台</h1><span className="muted">{session.user.role === 'auditor' ? '只读访问' : '安全监测与分析'}</span></div>
-      <Shortcuts session={session} onNavigate={onNavigate} />
+      <h1 id="page-heading" tabIndex={-1}>工作台</h1>
       <Space.Compact className="stats-actions" role="group" aria-label="统计操作">
         <Button ref={toggle} aria-expanded={expanded} aria-controls="metrics-range"
           onKeyDown={event => { if (event.key === 'Escape') setExpanded(false) }}
           onClick={() => setExpanded(value => !value)}>
-          <Icon name="calendar" />{from || to ? '自定义时间' : '全部时间'}<Icon name="down" size={16} />
+          <Icon name="calendar" />{from || to ? '自定义时间' : '全部时间'}<Icon name="down" />
         </Button>
         <Button type="primary" icon={<Icon name="refresh" />} loading={query.loading} onClick={query.reload}>
           刷新统计
@@ -91,6 +92,14 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
         go={target => applyRange(target)} />
       <small>按记录创建时间筛选，仅影响统计数字和分析概览。</small>
     </div>
+    <section className="role-banner" aria-labelledby="role-heading">
+      <img src="/shield.svg" width="46" height="50" alt="" />
+      <div>
+        <h2 id="role-heading">{roleNames[session.user.role]}</h2>
+        <p>{roleSummary[session.user.role]}</p>
+      </div>
+      <Shortcuts session={session} onNavigate={onNavigate} />
+    </section>
     {(from || to) && <p className="range-note">统计与分析概览 · {from.replace('T', ' ') || '不限起点'} 至 {to.replace('T', ' ') || '不限终点'} UTC</p>}
     <div className="panel metrics" aria-label="分析统计" role="region">
       <QueryState {...query} retry={query.reload} />
@@ -102,16 +111,18 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
       </dl>}
     </div>
     {summary && summary.datasets === 0 && <p className="range-note">当前统计范围没有日志输入，请同时核对采集计划和最近成功时间。</p>}
+    {audit && <div className="overview-pair">
+      <RecentAudit onNavigate={onNavigate} />
+      <div className="panel"><DeliverySummary onNavigate={onNavigate} /></div>
+    </div>}
     <div className="overview-pair">
-      <RecentAlerts search={search} onNavigate={onNavigate} />
+      <RecentAlerts session={session} search={search} onNavigate={onNavigate} />
       <RecentSources session={session} onNavigate={onNavigate} />
     </div>
-    <div className={summary ? 'overview-pair' : undefined}>
+    <div className={summary && !audit ? 'overview-operations' : 'overview-pair'}>
       {summary && <AnalysisSummary summary={summary} onNavigate={onNavigate} />}
-      <div className="panel operations">
-        <DeliverySummary onNavigate={onNavigate} />
-        <HealthPanel />
-      </div>
+      {!audit && <div className="panel"><DeliverySummary onNavigate={onNavigate} /></div>}
+      <div className="panel"><HealthPanel /></div>
     </div>
     <RecentDatasets onNavigate={onNavigate} />
   </div>

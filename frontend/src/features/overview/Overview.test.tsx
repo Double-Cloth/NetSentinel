@@ -61,3 +61,34 @@ it('创建时间范围只用于统计请求，来源和待处置列表保留独�
   expect(paths).toContain('/alerts?status=active&limit=3')
   expect(paths).toContain('/log-sources?order=attention&limit=3')
 })
+
+it('审计工作台只在有权限时查询近期记录，并按动作和对象进入只读追溯', () => {
+  const query = vi.spyOn(business, 'useAPI').mockImplementation(path => ({
+    data: path === '/audit-logs?limit=3' ? { items: [{ id: 'e1', actor_username: 'reader', result: 'denied',
+      action: 'rule.publish', object_type: 'rule', object_id: 'R-001', created_at_us: 1 }] } : undefined,
+    loading: false, error: undefined, reload: vi.fn(),
+  }))
+  const render = (permissions: string[]) => renderToStaticMarkup(<Overview search="" go={vi.fn()} onNavigate={vi.fn()}
+    session={{ user: { id: 'u', username: 'reader', role: 'auditor' }, permissions, csrf_token: '' }} />)
+  expect(render([])).not.toContain('最近审计记录')
+  expect(query.mock.calls.some(([path]) => path.startsWith('/audit-logs'))).toBe(false)
+  const html = render(['audit.read'])
+  expect(html).toMatch(/只读访问.*最近审计记录.*reader.*发布规则.*拒绝/)
+  expect(html).toContain('/audit?action=rule.publish&amp;object_type=rule&amp;object_id=R-001')
+  expect(html).not.toContain('我负责的')
+})
+
+it('分析员看到本人处置范围、个人筛选和负责的告警', () => {
+  vi.spyOn(business, 'useAPI').mockImplementation(path => ({
+    data: path.startsWith('/alerts?') ? { items: [{ id: 'a1', source_host: 'lab-gateway', assignee_id: 'u',
+      finding: { severity: 'medium', rule_id: 'R-001', rule_version: 1, group_values: [], trigger_time_us: 1 } }] } : undefined,
+    loading: false, error: undefined, reload: vi.fn(),
+  }))
+  const html = renderToStaticMarkup(<Overview search="" go={vi.fn()} onNavigate={vi.fn()}
+    session={{ user: { id: 'u', username: 'reader', role: 'analyst' }, permissions: ['alerts.act', 'audit.read'], csrf_token: '' }} />)
+  expect(html).toContain('仅处置本人负责的告警')
+  expect(html).toContain('/alerts?status=acknowledged&amp;assignee_id=u')
+  expect(html).toContain('class="my-alert">我负责')
+  expect(html).toContain('lab-gateway')
+  expect(html).not.toContain('最近审计记录')
+})

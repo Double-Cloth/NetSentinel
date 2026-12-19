@@ -32,7 +32,7 @@ const RulesPanel = lazy(() => import('../features/analysis/RulesPanel')
   .then(module => ({ default: module.RulesPanel })).catch(pageFailure))
 const TasksPanel = lazy(() => import('../features/analysis/TasksPanel')
   .then(module => ({ default: module.TasksPanel })).catch(pageFailure))
-const TaskDetail = lazy(() => import('../features/analysis/TasksPanel')
+const TaskDetail = lazy(() => import('../features/analysis/TaskDetail')
   .then(module => ({ default: module.TaskDetail })).catch(pageFailure))
 
 function pageFailure() {

@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { App, ConfigProvider, theme, type ThemeConfig } from 'antd'
+import { Icon } from '../shared/ui/Icon'
 import zhCN from 'antd/locale/zh_CN'
 
 const nonce = document.querySelector<HTMLMetaElement>('meta[name="style-nonce"]')?.content
@@ -27,7 +28,7 @@ export function DesignProvider({ children }: { children: ReactNode }) {
       colorPrimary: dark ? '#a2baff' : primary, colorLink: primary, colorInfo: primary,
       colorBgLayout: dark ? '#0d1321' : '#f3f5fb', colorBgContainer: dark ? '#171f31' : '#ffffff',
       colorText: dark ? '#e8edff' : '#101a35', colorTextSecondary: dark ? '#b6c2dc' : '#56647e',
-      colorSuccessText: dark ? '#75dbab' : '#08764d', colorErrorText: dark ? '#ff9b9e' : '#b52340',
+      colorSuccessBg: dark ? '#11362f' : '#e4f8ef', colorSuccessText: dark ? '#75dbab' : '#08764d', colorErrorText: dark ? '#ff9b9e' : '#b52340',
       colorWarningText: dark ? '#f5c876' : '#905807',
       colorBorderSecondary: dark ? '#2e3951' : '#dfe5f1',
       fontFamily: "Geist, 'Noto Sans SC Variable', 'Microsoft YaHei', sans-serif",
@@ -49,10 +50,10 @@ export function DesignProvider({ children }: { children: ReactNode }) {
         darkItemSelectedColor: '#ffffff', horizontalLineHeight: '66px', itemHeight: 48,
       },
       Form: { itemMarginBottom: 20 },
-      Table: { cellPaddingBlock: 13, cellPaddingInline: 14, headerSplitColor: 'transparent' },
+      Table: { headerBg: dark ? '#202c43' : '#edf1fa', rowHoverBg: dark ? '#1e2b47' : '#f5f8ff', cellPaddingBlock: 12, cellPaddingInline: 14, headerSplitColor: 'transparent' },
     },
   }
-  return <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }} theme={config} csp={nonce ? { nonce } : undefined}>
+  return <ConfigProvider locale={zhCN} select={{ suffix: <Icon name="down" /> }} button={{ autoInsertSpace: false }} theme={config} csp={nonce ? { nonce } : undefined}>
     <Workspace>{children}</Workspace>
   </ConfigProvider>
 }
@@ -66,7 +67,7 @@ function Workspace({ children }: { children: ReactNode }) {
     '--border': token.colorBorderSecondary, '--control': token.colorBorder, '--accent': token.colorLink,
     '--accent-soft': token.colorPrimaryBg,
     '--success': token.colorSuccessText, '--warning': token.colorWarningText, '--danger': token.colorErrorText,
-    '--warning-soft': token.colorWarningBg, '--danger-soft': token.colorErrorBg,
+    '--success-soft': token.colorSuccessBg, '--warning-soft': token.colorWarningBg, '--danger-soft': token.colorErrorBg,
     '--control-radius': token.borderRadius + 'px', '--radius': token.borderRadiusLG + 'px',
     '--gap': token.marginLG + 'px', '--inset': token.paddingLG + 'px', '--shadow': token.boxShadowTertiary,
     '--mono': token.fontFamilyCode, '--title': token.fontSizeHeading1 + 'px', '--section': token.fontSizeHeading2 + 'px',

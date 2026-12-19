@@ -117,7 +117,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
   </>
 }
 
-export function RecentAlerts({ onNavigate, search }: Pick<Navigation, 'onNavigate'> & { search: string }) {
+export function RecentAlerts({ onNavigate, search, session }: Pick<Navigation, 'onNavigate'> & { search: string; session: Session }) {
   const path = '/alerts?status=active'
   const query = useAPI<Page<AlertSummary>>(path + '&limit=3', { view: 'summary', pollWhen: () => true, decode: decodeExactJSON })
   return <section className="panel alerts-preview" aria-labelledby="recent-alerts-heading">
@@ -127,6 +127,7 @@ export function RecentAlerts({ onNavigate, search }: Pick<Navigation, 'onNavigat
       ? <div className="overview-empty"><Icon name="bell" size={26} /><strong>暂无待处置告警</strong>请同时核对来源与任务状态。</div>
       : <ul className="recent-list">{query.data.items.map(alert => {
         const url = `/alerts/${alert.id}?back=${encodeURIComponent(search ? '/?' + search : '/')}`
+        const mine = session.permissions.includes('alerts.act') && session.user.id === alert.assignee_id
         const { severity, rule_id, rule_version, group_values, trigger_time_us } = alert.finding
         return <li key={alert.id}>
           <Severity level={severity} />
@@ -134,9 +135,9 @@ export function RecentAlerts({ onNavigate, search }: Pick<Navigation, 'onNavigat
             <div className="alert-line">
               <strong>{alert.rule_name || rule_id} <small>v{rule_version}</small></strong>
               <span>{formatGroup(group_values)}</span>
-              <span>{alert.assignee_username || '未认领'}</span>
+              <span className={mine ? 'my-alert' : undefined}>{mine ? '我负责' : alert.assignee_username || '未认领'}</span>
             </div>
-            <span className="timestamp">触发于 {formatTime(trigger_time_us)}</span>
+            <span className="timestamp">{alert.source_host && !group_values.includes(alert.source_host) && alert.source_host + ' · '}触发于 {formatTime(trigger_time_us)}</span>
           </div>
           <a href={url} aria-label={rule_id + ' v' + rule_version + ' · 查看证据'} onClick={event => onNavigate(event, url)}>查看证据<Icon name="right" size={15} /></a>
         </li>
