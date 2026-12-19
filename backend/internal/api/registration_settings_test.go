@@ -1,61 +1,19 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
-	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 func TestRegistrationSettingsAndSelectedRoles(t *testing.T) {
-	ctx := context.Background()
-	store, err := repository.Open(ctx, filepath.Join(t.TempDir(), "settings.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	const password = "synthetic-password"
-	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", password); err != nil {
-		t.Fatal(err)
-	}
-	identity, err := auth.NewService(store.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const origin = "https://netsentinel.example"
+	store, identity := newAdminIdentity(t, t.TempDir())
+	const password = testPassword
+	const origin = testOrigin
 	handler := New(Dependencies{Auth: identity, PublicOrigin: origin})
-	request := func(method, path, body, source, csrf string, cookie *http.Cookie, want int) *httptest.ResponseRecorder {
-		t.Helper()
-		r := httptest.NewRequest(method, origin+"/api/v1"+path, strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		if source != "" {
-			r.Header.Set("Origin", source)
-		}
-		if csrf != "" {
-			r.Header.Set("X-CSRF-Token", csrf)
-		}
-		if cookie != nil {
-			r.AddCookie(cookie)
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != want {
-			t.Fatalf("%s %s: %d，期望 %d: %s", method, path, w.Code, want, w.Body)
-		}
-		if strings.Contains(w.Body.String(), password) || strings.Contains(w.Body.String(), "password_hash") {
-			t.Fatal("响应泄露密码")
-		}
-		return w
-	}
+	request := identityRequests(t, handler)
 	var admin struct {
 		Data auth.Session `json:"data"`
 	}

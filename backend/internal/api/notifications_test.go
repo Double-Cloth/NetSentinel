@@ -8,40 +8,23 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/notify"
-	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
 func TestNotificationsAPI(t *testing.T) {
 	ctx := t.Context()
-	store, err := repository.Open(ctx, filepath.Join(t.TempDir(), "notify.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	const password = "synthetic-password"
-	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", password); err != nil {
-		t.Fatal(err)
-	}
+	store, identity := newAdminIdentity(t, t.TempDir())
+	const password = testPassword
 	for _, role := range []string{"analyst", "auditor"} {
 		if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at)
 			SELECT ?,?,password_hash,?,0 FROM users WHERE username='admin'`, role, role, role); err != nil {
 			t.Fatal(err)
 		}
 	}
-	identity, err := auth.NewService(store.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const origin = "https://netsentinel.example"
+	const origin = testOrigin
 	service, err := notify.NewService(store.DB, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{8}, 32)), origin)
 	if err != nil {
 		t.Fatal(err)

@@ -4,7 +4,24 @@
 
 ## 启动与接入
 
-运行 `.\start.cmd test` 仅启动日志生成主机 `lab-ssh`。需要采集时按[独立演练](../../README.md#独立演练)运行 `.\start.cmd all`，登录[项目工作台](http://127.0.0.1:8088)。演练结束后按[停止说明](../../README.md#停止独立演练)保留数据。
+**先确认工作台适合演练。** 模拟主机有独立的日志卷，但接入后会替换工作台的真实来源挂载，演练记录和告警将写入当前工作台。先停用相关采集并检查外部通知。确认 Docker 内网段 `172.30.139.0/24` 可用。只读 SFTP 地址为 `172.30.139.10:2222`。
+
+Windows 运行 `.\start.cmd all` 接通两个项目。只需生成日志时运行 `.\start.cmd test`。分别启动常规工作台和模拟主机不会自动接通采集。使用 Compose 时，先启动模拟主机。
+
+```sh
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml up --build -d --wait
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml ps -a
+```
+
+确认 `prepare` 以 0 退出，`host` 和 `stream` 正在运行。再让工作台挂载模拟主机的授权配置。
+
+```sh
+docker compose -f compose.yml -f deploy/compose.lab.yml up --build -d --wait
+```
+
+空库按[首次启动](../../README.md#首次启动)初始化管理员，命令中的 `docker compose` 换成 `docker compose -f compose.yml -f deploy/compose.lab.yml`。登录[工作台](http://127.0.0.1:8088)后[绑定并启用采集](#登记主机并确认首次采集)。
+
+Windows 启动脚本用 `.lab-access-<Compose 项目名>` 记住演练接入，不记录凭据。再次运行 `.\start.cmd` 会恢复授权挂载并确保只读主机就绪，无需启动模拟台。直接运行常规 `docker compose up` 不读此标记，可能移除挂载。退出演练前先停用 `lab-ssh` 定时采集，再按[启动模式](../README.md#启动模式)切回常规工作台或授权采集。
 
 ## 模拟台
 
@@ -31,7 +48,7 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml restart stream
 
 ## 登记主机并确认首次采集
 
-1. 用管理员账号确认测试环境未启用真实外部通知，并检查下表四条 SSH 规则的 v1 均已启用。升级会保留原有规则状态。
+1. 用管理员账号确认测试环境未启用真实外部通知，并检查下表四条 SSH 规则的 v1 均已启用。升级会保留原有规则状态。若已配置[主机规则](../../Documentation/工作台使用指南.md#新建规则与按主机启用)，还需核对 `lab-ssh` 的 SSH 规则选择。
 2. 从导航进入「源主机」→「添加主机」。来源主机名填 `lab-ssh`，与日志原文一致。格式选 `SSH RFC3339`，间隔填 `30`，在弹窗顶部选择「绑定授权条目」，将「授权条目」设为「独立登录测试主机」。先不勾选「启用定时采集」，点「保存主机」。已有待授权的同名主机可直接在详情中绑定。演练配置也支持直接编辑连接，目标限定为 `172.30.139.10:2222`。
 3. 打开主机详情，点「测试连接与预览」。在「采集与测试记录」确认连接测试成功。预览不会启动定时采集。
 4. 在「编辑采集设置」勾选「启用定时采集」，点「保存日志源」。等「最近成功」更新，点「查看此来源的采集批次」。全新空日志可成功采集，此时没有批次或告警。若已有日志，等积压处理完成，记下最新批次和时间，再开始手动测试。
@@ -79,6 +96,15 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml exec -T host sh /log
 docker compose -p netsentinel-lab -f deploy/lab/compose.yml exec -T host tail -f /srv/fixture/export/ssh.log
 ```
 
-[暂停自动写入或停止服务](../../README.md#停止独立演练) · [恢复演练](../../README.md#独立演练)
-
 日志持续追加。工作台按来源前缀回放，单次分析上限为 10 万事件、2000 个命中和 2 万条证据引用。演练结束后建议暂停写入，长时间演练请规划独立测试环境和存储空间，不要截断已绑定的日志或删除工作卷。
+
+## 停止独立演练
+
+只暂停自动写入时，在模拟台点「停止自动写入」。只关闭模拟台时用 `docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop stream`，恢复时将 `stop` 换成 `start`。只读主机保持运行。
+
+仅停止工作台用 `.\stop.cmd`，仅停止模拟主机用 `.\stop.cmd test`，同时停止用 `.\stop.cmd all`。若只停主机，先停用工作台中该主机的定时采集。以下两条命令先停止演练工作台，再停止模拟主机，均保留容器与命名卷。
+
+```sh
+docker compose -f compose.yml -f deploy/compose.lab.yml stop
+docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
+```

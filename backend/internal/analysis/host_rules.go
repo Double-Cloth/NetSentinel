@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
 )
 
@@ -144,17 +145,9 @@ func (s *Service) SaveHostSelection(ctx context.Context, host RuleHost, version 
 	if err != nil {
 		return HostSelection{}, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO host_rules(source_host,source,rule_ids,row_version) VALUES(?,?,?,1)
- ON CONFLICT(source_host,source) DO UPDATE SET rule_ids=excluded.rule_ids,row_version=row_version+1 WHERE row_version=?`, host.Host, host.Source, string(raw), version)
-	if err != nil {
+	if err := repository.ExecOne(ctx, tx, ErrHostChanged, `INSERT INTO host_rules(source_host,source,rule_ids,row_version) VALUES(?,?,?,1)
+ ON CONFLICT(source_host,source) DO UPDATE SET rule_ids=excluded.rule_ids,row_version=row_version+1 WHERE row_version=?`, host.Host, host.Source, string(raw), version); err != nil {
 		return HostSelection{}, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return HostSelection{}, err
-	}
-	if n != 1 {
-		return HostSelection{}, ErrHostChanged
 	}
 	change := map[string]any{"source": host.Source, "rule_ids": ids, "row_version": version + 1}
 	if err := audit(ctx, tx, actor, "rule.host.update", "host", host.Host, requestID, change, "success"); err != nil {

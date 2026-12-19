@@ -11,7 +11,6 @@ import (
 	"errors"
 	"regexp"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -67,7 +66,7 @@ func BootstrapAdmin(ctx context.Context, db *sql.DB, username, password string) 
 	if !usernameSyntax.MatchString(username) {
 		return errors.New("用户名须为 3—32 位小写字母、数字或下划线")
 	}
-	if utf8.RuneCountInString(password) < 12 || len(password) > 72 || !utf8.ValidString(password) {
+	if !validPassword(password) {
 		return errors.New("密码至少 12 个字符且最多 72 个 UTF-8 字节")
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), passwordCost)
@@ -137,18 +136,10 @@ func (s *Service) Login(ctx context.Context, username, password, ip, previous, r
 	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE expires_at <= ? OR token_hash = ?", now.UnixMicro(), digest(previous)); err != nil {
 		return Session{}, "", err
 	}
-	result, err := tx.ExecContext(ctx, `INSERT INTO sessions(token_hash, user_id, expires_at, created_at)
+	if err := repository.ExecOne(ctx, tx, ErrCredentials, `INSERT INTO sessions(token_hash, user_id, expires_at, created_at)
 		SELECT ?, id, ?, ? FROM users WHERE id = ? AND enabled = 1 AND password_hash = ? AND role = ?`,
-		digest(token), now.Add(SessionLifetime).UnixMicro(), now.UnixMicro(), user.ID, string(hash), user.Role)
-	if err != nil {
+		digest(token), now.Add(SessionLifetime).UnixMicro(), now.UnixMicro(), user.ID, string(hash), user.Role); err != nil {
 		return Session{}, "", err
-	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return Session{}, "", err
-	}
-	if rows != 1 {
-		return Session{}, "", ErrCredentials
 	}
 	if err := audit(ctx, tx, user.ID, "auth.login", requestID, now.UnixMicro()); err != nil {
 		return Session{}, "", err

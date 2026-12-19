@@ -23,7 +23,7 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
   return <>
     <section className="panel" aria-labelledby="version-heading">
       <h2 id="version-heading">{id} · 发布版本 v{version}</h2>
-      <QueryState {...current} retry={current.reload} />
+      <QueryState {...current} />
       {current.data && <>
         <p>{current.data.name} · {current.data.source.toUpperCase()}</p>
         <p>{describeRule(current.data.snapshot.spec)}</p>
@@ -45,7 +45,7 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
         <Button htmlType="submit" type="primary">比较版本</Button>
       </form>
       {!compare ? <p>输入版本号，可与 v{version} 比较。</p> : compare === version ? <p role="status">选择了相同版本，配置一致。</p> :
-        <><QueryState {...previous} retry={previous.reload} />
+        <><QueryState {...previous} />
           {changes && (changes.length ? <div className="table-scroll" role="region" aria-labelledby="compare-heading" tabIndex={0}>
             <Table className="data-table" pagination={false} rowKey="label" dataSource={changes}
               columns={[
@@ -60,7 +60,7 @@ export function RuleHistory({ id, version, search, go, onNavigate }: HistoryProp
         </>}
     </section>
     <section className="panel" aria-labelledby="history-heading"><h2 id="history-heading">发布历史</h2>
-      <QueryState {...history} retry={history.reload} />
+      <QueryState {...history} />
       {history.data && <>
         <ResourceTable key={offset} label="发布历史" items={history.data.items}
           identify={entry => entry.rule_id + ' v' + entry.snapshot.version}

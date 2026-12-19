@@ -29,9 +29,9 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
     draft.forEach((value, name) => next.set('draft_' + name, value))
     go(withSearch('/rules', next))
   }
-  const query = useAPI<PublishedRule[]>(withSearch('/rules', params), { retainOnRefresh: true, decode: decodeExactJSON })
+  const query = useAPI<PublishedRule[]>(withSearch('/rules', params), { decode: decodeExactJSON })
   const canDraft = session.permissions.includes('rules.draft')
-  const drafts = useAPI<Page<DraftSummary>>(withSearch('/rules/drafts', draftParams), { enabled: canDraft, retainOnRefresh: true })
+  const drafts = useAPI<Page<DraftSummary>>(withSearch('/rules/drafts', draftParams), { enabled: canDraft })
   const deleted = params.get('deleted') === 'true'
   const commands: RowCommand<PublishedRule>[] = []
   if (deleted && session.permissions.includes('rules.enable')) commands.push({
@@ -69,7 +69,7 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
           { name: 'enabled', label: '默认设置', options: { true: '已启用', false: '已停用' } },
           { name: 'deleted', label: '范围', placeholder: '当前规则', options: { true: '已删除' } },
         ]} />
-      <QueryState {...query} retry={query.reload} />
+      <QueryState {...query} />
       {query.data && (query.data.length ? <ResourceTable key={params.toString()} label="已发布规则" items={query.data}
           identify={rule => rule.rule_id} describe={rule => rule.name} commands={commands} disabled={!!query.error || query.loading} reload={query.reload}
           actions={rule => {
@@ -97,7 +97,7 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
       {canDraft && <>
         <FilterForm path="/rules" params={draftParams} go={target => navigateRules(params, new URLSearchParams(target.split('?')[1]))}
           label="筛选草稿" fields={[{ name: 'q', label: '规则 ID' }]} />
-        <QueryState {...drafts} retry={drafts.reload} />
+        <QueryState {...drafts} />
         {drafts.data && <>
           {drafts.data.items.length ? <ResourceTable key={draftParams.toString()} label="规则草稿" items={drafts.data.items}
             identify={draft => draft.rule_id} reload={drafts.reload} disabled={!!drafts.error || drafts.loading}

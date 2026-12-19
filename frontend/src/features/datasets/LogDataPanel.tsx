@@ -63,7 +63,7 @@ export function LogDataPanel({ session }: { session: Session }) {
     {result && <Alert className="query-error" showIcon type={result.cleanup_pending ? 'warning' : 'success'}
       title={`已清除 ${describe(result)}。`}
       description={result.cleanup_pending ? '部分本地原文清理尚未确认，请检查存储权限并重启 API，核验原文清理结果。' : undefined} />}
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     {scope && (counts.every(key => scope[key] === 0)
       ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前没有可清除的日志数据" />
       : <>

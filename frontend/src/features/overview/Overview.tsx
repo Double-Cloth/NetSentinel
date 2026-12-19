@@ -89,7 +89,7 @@ function StatisticsRange({ search, go }: Pick<Navigation, 'go'> & { search: stri
 }
 
 export function Overview({ session, search, go, onNavigate }: Navigation & { session: Session; search: string }) {
-  const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''), { retainOnRefresh: true, refreshAfterPurge: true })
+  const query = useAPI<Summary>('/metrics/summary' + (search ? '?' + search : ''), { refreshAfterPurge: true })
   const summary = query.data
   const audit = session.user.role === 'auditor' && session.permissions.includes('audit.read')
   const [tab, setTab] = useState('alerts')
@@ -97,7 +97,7 @@ export function Overview({ session, search, go, onNavigate }: Navigation & { ses
   return <div className="overview">
     <h1 className="visually-hidden" id="page-heading" tabIndex={-1}>工作台</h1>
     <div className="visually-hidden">{roleNames[session.user.role]} · {roleSummary[session.user.role]}</div>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     {summary && <Metrics summary={summary} />}
     <section className="panel analysis" aria-label="分析概览">
       <StatisticsRange search={search} go={go} />

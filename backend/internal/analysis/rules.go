@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 	engine "github.com/Double-Cloth/NetSentinel/engine/runtime"
 )
@@ -208,18 +209,10 @@ func (s *Service) Publish(ctx context.Context, id string, revision, rowVersion i
 		}
 	}
 	// 发布行、最新版本、对象修订与审计在同一事务内生效。
-	res, err := tx.ExecContext(ctx, `INSERT INTO rule_versions(rule_id,version,spec_json,spec_hash,engine_semantics_version,created_at,published_by,draft_revision)
+	if err := repository.ExecOne(ctx, tx, ErrRuleVersion, `INSERT INTO rule_versions(rule_id,version,spec_json,spec_hash,engine_semantics_version,created_at,published_by,draft_revision)
 		VALUES(?,COALESCE((SELECT latest_version FROM rule_states WHERE rule_id=?),0)+1,?,?,?,?,?,?)
-		ON CONFLICT(rule_id,draft_revision) WHERE draft_revision IS NOT NULL DO NOTHING`, id, id, string(compiled.JSON()), draft.Hash, draft.SemanticsVersion, time.Now().UnixMicro(), actor, revision)
-	if err != nil {
+		ON CONFLICT(rule_id,draft_revision) WHERE draft_revision IS NOT NULL DO NOTHING`, id, id, string(compiled.JSON()), draft.Hash, draft.SemanticsVersion, time.Now().UnixMicro(), actor, revision); err != nil {
 		return PublishedRule{}, err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return PublishedRule{}, err
-	}
-	if n != 1 {
-		return PublishedRule{}, ErrRuleVersion
 	}
 	p, err := latestRule(ctx, tx, id)
 	if err != nil {
@@ -254,16 +247,8 @@ func (s *Service) SetRuleEnabled(ctx context.Context, id string, enabled bool, r
 				return PublishedRule{}, err
 			}
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE rule_states SET enabled=?,deleted=0,row_version=row_version+1 WHERE rule_id=? AND row_version=?`, enabled, id, rowVersion)
-		if err != nil {
+		if err := repository.ExecOne(ctx, tx, ErrRuleVersion, `UPDATE rule_states SET enabled=?,deleted=0,row_version=row_version+1 WHERE rule_id=? AND row_version=?`, enabled, id, rowVersion); err != nil {
 			return PublishedRule{}, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return PublishedRule{}, err
-		}
-		if n != 1 {
-			return PublishedRule{}, ErrRuleVersion
 		}
 		p.Enabled, p.RowVersion = enabled, p.RowVersion+1
 	}
@@ -292,16 +277,8 @@ func (s *Service) DeleteRule(ctx context.Context, id string, version int64, draf
 		action = "rule.draft.delete"
 		key = "draft_revision"
 	}
-	res, err := tx.ExecContext(ctx, query, id, version)
-	if err != nil {
+	if err := repository.ExecOne(ctx, tx, ErrRuleVersion, query, id, version); err != nil {
 		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n != 1 {
-		return ErrRuleVersion
 	}
 	if err = audit(ctx, tx, actor, action, "rule", id, requestID, map[string]any{key: version}, "success"); err != nil {
 		return err

@@ -15,6 +15,49 @@ import (
 	"modernc.org/sqlite"
 )
 
+func TestExecOneChecksAffectedRows(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "rows.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	tx, err := store.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "CREATE TABLE probe(id INTEGER PRIMARY KEY, revision INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	conflict := errors.New("修订冲突")
+	if err := ExecRows(ctx, tx, 2, "INSERT INTO probe VALUES(1,1),(2,1)"); err != nil {
+		t.Fatal(err)
+	}
+	const update = "UPDATE probe SET revision=revision+1 WHERE id=? AND revision=?"
+	if err := ExecOne(ctx, tx, conflict, update, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := ExecOne(ctx, tx, conflict, update, 1, 1); err != conflict {
+		t.Fatalf("旧版本应返回冲突，得到 %v", err)
+	}
+	if err := ExecOne(ctx, tx, conflict, "UPDATE probe SET revision=0"); err != conflict {
+		t.Fatalf("多行写入应返回冲突，得到 %v", err)
+	}
+	if err := ExecOne(ctx, tx, conflict, "INSERT INTO probe VALUES(1,1)"); err == nil || err == conflict {
+		t.Fatalf("主键冲突应保留数据库错误，得到 %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, "CREATE TRIGGER skip_update BEFORE UPDATE ON probe BEGIN SELECT RAISE(IGNORE); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ExecOne(ctx, tx, conflict, update, 1, 0); err != conflict {
+		t.Fatalf("触发器跳过写入应返回冲突，得到 %v", err)
+	}
+	if err := ExecRows(ctx, tx, 1, update, 1, 0); err == nil {
+		t.Fatal("未指定业务冲突时也必须检查影响行数")
+	}
+}
+
 func BenchmarkReady(b *testing.B) {
 	store, err := Open(b.Context(), filepath.Join(b.TempDir(), "ready.db"))
 	if err != nil {

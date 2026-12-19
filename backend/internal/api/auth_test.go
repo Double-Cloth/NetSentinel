@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,32 +13,46 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 )
 
-func TestSessionLifecycle(t *testing.T) {
-	ctx := context.Background()
-	store, err := repository.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+const (
+	testPassword = "synthetic-password"
+	testOrigin   = "https://netsentinel.example"
+)
+
+func newAPIStore(t *testing.T, dir string) *repository.Store {
+	t.Helper()
+	store, err := repository.Open(t.Context(), filepath.Join(dir, "api.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := store.Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	const correct = "synthetic-password"
-	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", correct); err != nil {
+	return store
+}
+
+func newAdminIdentity(t *testing.T, dir string) (*repository.Store, *auth.Service) {
+	t.Helper()
+	store := newAPIStore(t, dir)
+	if err := auth.BootstrapAdmin(t.Context(), store.DB, "admin", testPassword); err != nil {
 		t.Fatal(err)
-	}
-	if err := auth.BootstrapAdmin(ctx, store.DB, "another_admin", correct); err == nil {
-		t.Fatal("重复初始化应失败")
 	}
 	identity, err := auth.NewService(store.DB)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const origin = "https://netsentinel.example"
-	handler := New(Dependencies{Auth: identity, PublicOrigin: origin})
-	request := func(method, path, source, body, csrf string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
+	return store, identity
+}
+
+func identityRequests(t *testing.T, handler http.Handler) func(method, path, body, source, csrf string, cookie *http.Cookie, want int) *httptest.ResponseRecorder {
+	t.Helper()
+	return func(method, path, body, source, csrf string, cookie *http.Cookie, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(method, origin+"/api/v1/auth/"+path, strings.NewReader(body))
+		r := httptest.NewRequest(method, testOrigin+"/api/v1"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		if source != "" {
 			r.Header.Set("Origin", source)
@@ -50,12 +63,30 @@ func TestSessionLifecycle(t *testing.T) {
 		if cookie != nil {
 			r.AddCookie(cookie)
 		}
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, r)
-		if rec.Code != status {
-			t.Fatalf("%s %s: 状态为 %d，期望 %d", method, path, rec.Code, status)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if strings.Contains(w.Body.String(), testPassword) || strings.Contains(w.Body.String(), "password_hash") {
+			t.Fatal("响应泄露密码")
 		}
-		return rec
+		if w.Code != want {
+			t.Fatalf("%s %s: %d，期望 %d: %s", method, path, w.Code, want, w.Body)
+		}
+		return w
+	}
+}
+
+func TestSessionLifecycle(t *testing.T) {
+	store, identity := newAdminIdentity(t, t.TempDir())
+	const correct = testPassword
+	if err := auth.BootstrapAdmin(t.Context(), store.DB, "another_admin", correct); err == nil {
+		t.Fatal("重复初始化应失败")
+	}
+	const origin = testOrigin
+	handler := New(Dependencies{Auth: identity, PublicOrigin: origin})
+	call := identityRequests(t, handler)
+	request := func(method, path, source, body, csrf string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return call(method, "/auth/"+path, body, source, csrf, cookie, status)
 	}
 	const credentials = `{"username":"admin","password":"` + correct + `"}`
 	request("GET", "me", "", "", "", nil, 401)
@@ -108,27 +139,12 @@ func TestSessionLifecycle(t *testing.T) {
 }
 
 func TestBrowserAccounts(t *testing.T) {
-	ctx := context.Background()
-	store, err := repository.Open(ctx, filepath.Join(t.TempDir(), "accounts.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", "synthetic-password"); err != nil {
-		t.Fatal(err)
-	}
+	store, service := newAdminIdentity(t, t.TempDir())
 	if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at)
 	SELECT 'reader','reader',password_hash,'auditor',0 FROM users WHERE username='admin'`); err != nil {
 		t.Fatal(err)
 	}
-	service, err := auth.NewService(store.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const origin = "https://netsentinel.example"
+	const origin = testOrigin
 	handler := New(Dependencies{Auth: service, PublicOrigin: origin})
 	var cookies []*http.Cookie
 	request := func(path, id, body, csrf string, status int) *httptest.ResponseRecorder {

@@ -26,7 +26,7 @@ function Attempts({ item }: { item: Delivery }) {
   const query = useAPI<Page<Attempt>>(`${deliveryPath}/${item.id}/attempts?limit=10&offset=${offset}`)
   const page = query.data
   return <>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     {page && <>
       {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>尚未开始投递。</>} /> : <ol className="action-history">
         {page.items.map(attempt => <li key={attempt.attempt_no}>
@@ -98,7 +98,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
   }
   return <>
     <p className="page-description">飞书通知失败不影响站内告警和处置。</p>
-    {manager ? <QueryState {...config} retry={config.reload} /> : <p>当前为只读访问。请联系管理员核对配置或重投。</p>}
+    {manager ? <QueryState {...config} /> : <p>当前为只读访问。请联系管理员核对配置或重投。</p>}
     {manager && config.data && <ConfigPanel key={reset + ':' + (editing?.revision ?? config.data.revision)} config={editing ?? config.data}
       changed={!!editing && editing.revision !== config.data.revision} onEdit={setEditing}
       csrf={session.csrf_token} reload={() => { setEditing(undefined); setReset(value => value + 1); config.reload() }}
@@ -112,7 +112,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
       <FilterForm path={settingsPath} params={params} go={go} label="筛选投递记录" button="筛选记录" fields={[
         { name: 'status', label: '投递状态', options: statusNames }, { name: 'alert_id', label: '告警 ID' },
       ]} />
-      <QueryState {...query} retry={query.reload} />
+      <QueryState {...query} />
       {page && <>
         {page.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的投递记录。请核对筛选条件及通知启用时间。</>} />
           : <ResourceTable key={search} label="投递记录" items={page.items} identify={item => item.id}

@@ -14,7 +14,7 @@ import { pageURL, type Navigation } from '../../shared/ui/navigation'
 export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & { session: Session; search: string }) {
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '25')
-  const query = useAPI<Page<Dataset>>(`/datasets?${params}`, { retainOnRefresh: true, refreshAfterPurge: true })
+  const query = useAPI<Page<Dataset>>(`/datasets?${params}`, { refreshAfterPurge: true })
   return <>
     <ListHeading title="数据集" action="补录授权日志" icon="upload">
       {session.permissions.includes('datasets.import') && (close => <UploadForm session={session} onImported={query.reload} onNavigate={onNavigate} close={close} />)}
@@ -28,7 +28,7 @@ export function DatasetsPanel({ session, search, onNavigate, go }: Navigation & 
         { name: 'status', label: '状态', options: { ready: '就绪', failed: '无有效事件' } },
         { name: 'origin', label: '输入方式', options: { automatic: '定时采集', manual: '手工补录' } },
       ]} />
-      <QueryState {...query} retry={query.reload} />
+      <QueryState {...query} />
       {query.data && <>
         {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<>暂无符合条件的数据集。{session.permissions.includes('datasets.import') ? '可点击上方「补录授权日志」添加文件。' : '请联系管理员配置日志来源或补录。'}</>} /> : <ResourceTable key={search} label="数据集列表" items={query.data.items}
             groupBy={item => item.source_host} identify={item => item.id} describe={item => item.source_host + ' · ' + formatTime(item.created_at_us)}

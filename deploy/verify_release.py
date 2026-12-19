@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+SERVICE_IMAGES = (("api", "api"), ("migrate", "api"), ("web", "web"))
+
 
 def require(condition, message):
     if not condition:
@@ -50,7 +52,7 @@ def verify_assets(directory, expected):
 
 def verify_compose(config, images):
     services = config["services"]
-    for service, image in (("api", "api"), ("migrate", "api"), ("web", "web")):
+    for service, image in SERVICE_IMAGES:
         require(services[service].get("image") == images[image]["tag"],
                 f"Compose {service} 镜像标签与发布清单不一致")
 
@@ -71,7 +73,7 @@ def inspect_images(images, platform):
 
 def verify_containers(compose_args, inspected):
     containers = {}
-    for service, image in (("api", "api"), ("migrate", "api"), ("web", "web")):
+    for service, image in SERVICE_IMAGES:
         ids = command(*compose_args, "ps", "-a", "-q", service).splitlines()
         require(len(ids) == 1, f"{service} 应恰有一个 Compose 容器")
         container = json.loads(command("docker", "inspect", ids[0]))[0]

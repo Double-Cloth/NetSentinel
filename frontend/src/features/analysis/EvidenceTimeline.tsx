@@ -5,7 +5,7 @@ import { Table } from 'antd'
 import { formatTime } from '../../shared/api/business'
 import type { Navigation } from '../../shared/ui/navigation'
 
-export interface TimelineItem {
+interface TimelineItem {
   ordinal: number; event_index: number; event_time_us: number; stage_id?: string; dataset_id: string
   raw_ref: { file_id: string; line_no: number }
   isTrigger?: boolean; kind?: string; src_ip?: string; username?: string

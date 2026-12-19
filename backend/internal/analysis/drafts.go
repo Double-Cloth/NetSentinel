@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Double-Cloth/NetSentinel/backend/internal/pagination"
+	"github.com/Double-Cloth/NetSentinel/backend/internal/repository"
 	"github.com/Double-Cloth/NetSentinel/engine/predicate"
 	"github.com/Double-Cloth/NetSentinel/engine/rule"
 )
@@ -110,25 +111,17 @@ func (s *Service) SaveDraft(ctx context.Context, id string, revision int64, raw 
 		return Draft{}, err
 	}
 	draft.UpdatedAt = time.Now().UnixMicro()
-	var result sql.Result
 	if revision == 0 {
-		result, err = tx.ExecContext(ctx, `INSERT INTO rule_drafts(rule_id,revision,spec_json,spec_hash,updated_at) VALUES(?,1,?,?,?)
+		err = repository.ExecOne(ctx, tx, ErrDraftVersion, `INSERT INTO rule_drafts(rule_id,revision,spec_json,spec_hash,updated_at) VALUES(?,1,?,?,?)
 			ON CONFLICT(rule_id) DO UPDATE SET deleted=0,revision=rule_drafts.revision+1,spec_json=excluded.spec_json,
 			spec_hash=excluded.spec_hash,updated_at=excluded.updated_at WHERE rule_drafts.deleted=1`,
 			id, string(draft.Spec), draft.Hash, draft.UpdatedAt)
 	} else {
-		result, err = tx.ExecContext(ctx, `UPDATE rule_drafts SET revision=revision+1,spec_json=?,spec_hash=?,updated_at=? WHERE rule_id=? AND revision=? AND deleted=0`,
+		err = repository.ExecOne(ctx, tx, ErrDraftVersion, `UPDATE rule_drafts SET revision=revision+1,spec_json=?,spec_hash=?,updated_at=? WHERE rule_id=? AND revision=? AND deleted=0`,
 			string(draft.Spec), draft.Hash, draft.UpdatedAt, id, revision)
 	}
 	if err != nil {
 		return Draft{}, err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return Draft{}, err
-	}
-	if n != 1 {
-		return Draft{}, ErrDraftVersion
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT revision,COALESCE(s.row_version,0) FROM rule_drafts d LEFT JOIN rule_states s ON s.rule_id=d.rule_id WHERE d.rule_id=?`, id).Scan(&draft.Revision, &draft.RowVersion); err != nil {
 		return Draft{}, err

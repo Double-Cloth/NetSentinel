@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -19,51 +18,19 @@ import (
 
 func TestUserAdministrationAndAudit(t *testing.T) {
 	ctx := context.Background()
-	store, err := repository.Open(ctx, filepath.Join(t.TempDir(), "users.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	const password = "synthetic-password"
-	if err := auth.BootstrapAdmin(ctx, store.DB, "admin", password); err != nil {
-		t.Fatal(err)
-	}
-	identity, err := auth.NewService(store.DB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const origin = "https://netsentinel.example"
+	store, identity := newAdminIdentity(t, t.TempDir())
+	const password = testPassword
+	const origin = testOrigin
 	changes := repository.NewChanges()
 	handler := New(Dependencies{Auth: identity, PublicOrigin: origin, Changes: changes})
 	type client struct {
 		cookie  *http.Cookie
 		session auth.Session
 	}
+	call := identityRequests(t, handler)
 	request := func(c client, method, path, body, source, csrf string, expected int) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(method, origin+"/api/v1"+path, strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		if source != "" {
-			r.Header.Set("Origin", source)
-		}
-		if csrf != "" {
-			r.Header.Set("X-CSRF-Token", csrf)
-		}
-		if c.cookie != nil {
-			r.AddCookie(c.cookie)
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != expected {
-			t.Fatalf("%s %s: %d，期望 %d: %s", method, path, w.Code, expected, w.Body)
-		}
-		if strings.Contains(w.Body.String(), password) || strings.Contains(w.Body.String(), "password_hash") {
-			t.Fatal("响应泄露密码")
-		}
-		return w
+		return call(method, path, body, source, csrf, c.cookie, expected)
 	}
 	login := func(username string) client {
 		t.Helper()

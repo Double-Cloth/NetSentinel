@@ -89,7 +89,7 @@
 | `GET /api/v1/log-sources/{id}/attempts` | 全部 | 采集尝试分页，按创建时间倒序，支持 `kind,status,from_us,to_us` |
 | `GET /api/v1/log-sources/{id}/attempts/{attempt_id}` | 全部 | 读取该来源下的尝试。仅管理员可在测试完成后 10 分钟内读取可选 `preview[]`，每项含 `line_no,status` 和可选 `code` |
 
-`connection` 包含 `address`（字面 IP 和端口，IPv6 用方括号）、`user`（至多 64 字节）、`log_path,generation_path`（不同的规范绝对文件路径，分别至多 1024 字节）、`host_key_file,private_key_file`（从选项选择文件名）和可选的 `allow_generation_handoff`（默认关闭）。仅使用[部署授权范围](../Implementation/v0.1.0_定时采集与发布验收.md#管理员表单)。不接受密钥内容。校验失败返回 422 和字段路径。列表、写入响应和审计不包含连接参数。
+`connection` 包含 `address`（字面 IP 和端口，IPv6 用方括号）、`user`（至多 64 字节）、`log_path,generation_path`（不同的规范绝对文件路径，分别至多 1024 字节）、`host_key_file,private_key_file`（从选项选择文件名）和可选的 `allow_generation_handoff`（默认关闭）。仅使用[部署授权范围](../../deploy/README.md#管理员表单)。不接受密钥内容。校验失败返回 422 和字段路径。列表、写入响应和审计不包含连接参数。
 
 相同目标、账号和路径组合不允许重复绑定。排队或运行中不能改连接（409 `SOURCE_BUSY`）。已有代次时改变地址、账号或任一路径返回 409 `SOURCE_REPLACE_REQUIRED`。用户确认后按原版本再次 PATCH，附 `replace_source=true,enabled=false`。同一事务归档原来源并创建独立来源，200 返回新 ID、版本 1 和空断点。原来源保留历史。仅修改密钥引用或轮转开关可沿用断点。
 
@@ -110,7 +110,7 @@
 | `GET /api/v1/datasets/{id}/lines` | 全部 | 原行元数据分页，按行号升序。`classification` 取 `event,error,ignored`，返回 `line_no,byte_offset,byte_length,raw_hash,classification` 和可选诊断 `code` |
 | `GET /api/v1/datasets/{id}/lines/{line_no}` | 全部 | 正整数行号，返回原行元数据及 `text`。大小或摘要不符返回 409 `RAW_INTEGRITY_FAILED` |
 
-[全量清除](../../README.md#清除平台日志数据)只作用于平台内日志及派生记录。采集、分析、试跑有排队或执行中任务、关联通知发送中或提交时遇到发布冲突返回 409 `PURGE_BUSY`。预览版本失效或提交空范围返回 409 `PURGE_CHANGED`，需重新核对。确认短语错误或附加筛选返回 422。成功后 `cleanup_pending=true` 表示数据库已提交，仍需核验原文清理，不应重复提交。
+[全量清除](../工作台使用指南.md#清除平台日志数据)只作用于平台内日志及派生记录。采集、分析、试跑有排队或执行中任务、关联通知发送中或提交时遇到发布冲突返回 409 `PURGE_BUSY`。预览版本失效或提交空范围返回 409 `PURGE_CHANGED`，需重新核对。确认短语错误或附加筛选返回 422。成功后 `cleanup_pending=true` 表示数据库已提交，仍需核验原文清理，不应重复提交。
 
 补录的 `config` 为最多 4 KiB 的 JSON，包含 `format,source_host` 和适用的年份、时区。`file` 上限 4 MiB，整个请求上限 4 MiB 加 16 KiB。单行最多 64 KiB，最多 100000 行，补录允许末行无换行符。服务按解析配置、原文摘要和解析版本复用数据集，无需幂等键。复用时校验存档文件，返回当前显示名称和对象版本，写入复用审计，不创建第二个自动任务。超限可返回 413 `INPUT_LIMIT_EXCEEDED` 或解析阶段的 422 `LINE_TOO_LONG`、`LINE_LIMIT_EXCEEDED`。队列满返回 429 `ANALYSIS_QUEUE_FULL`，本次补录未发布。
 

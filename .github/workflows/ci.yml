@@ -28,8 +28,10 @@ jobs:
           persist-credentials: false
       - name: 检查提交中的空白错误
         run: git show --format= --check HEAD
-      - name: 检查文档相对路径
-        run: python3 Documentation/check_links.py
+      - name: 检查文档路径与章节
+        run: |
+          python3 Documentation/check_links.py
+          python3 -m unittest discover -s Documentation -p 'test_check_links.py'
       - name: 检查分析模型与需求追溯
         run: python3 models/check_models.py
       - name: 检查课程交付证据

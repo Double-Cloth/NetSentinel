@@ -10,7 +10,7 @@ export function RecentSources({ session, onNavigate }: Pick<Navigation, 'onNavig
   const query = useAPI<Page<Source>>('/log-sources?order=attention&limit=3', { pollWhen: refreshSources })
   return <section className="panel sources-preview" aria-labelledby="recent-sources-heading">
     <div className="section-heading"><h2 id="recent-sources-heading">日志源状态</h2><a href={sourcePath} onClick={event => onNavigate(event, sourcePath)}>查看全部来源<Icon name="arrow" size={16} /></a></div>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     {query.data && (query.data.items.length === 0
       ? <div className="overview-empty">
           <Icon name="database" size={26} /><strong>尚未配置日志源</strong>

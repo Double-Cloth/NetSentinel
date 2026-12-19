@@ -57,7 +57,7 @@ function SourcesTable({ query, onNavigate, session, onPage }: Pick<Navigation, '
     run: source => requestAPI('/log-sources/' + source.id, jsonRequest('DELETE', { row_version: source.row_version }), session.csrf_token),
   })
   return <>
-    <QueryState {...query} retry={reload} />
+    <QueryState {...query} />
     {data && (data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的日志源。" /> :
       <ResourceTable label="日志源状态表" items={data.items} identify={source => source.id} describe={source => source.name}
         reload={reload} disabled={!!error}
@@ -147,7 +147,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
   }
 
   return <>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     <div className="source-workspace">
       {query.data && <section className="panel" aria-labelledby="source-heading">
         <div className="section-heading">
@@ -197,7 +197,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
       <FilterForm path={url} params={params} go={go} label="筛选记录" time fields={[
         { name: 'kind', label: '类型', options: attemptKinds }, { name: 'status', label: '结果', options: attemptLabels },
       ]} />
-      <QueryState {...attempts} retry={attempts.reload} />
+      <QueryState {...attempts} />
       {attempts.data && <>
         {attempts.data.items.length ? <ResourceTable key={params.toString()} label="采集与测试记录表" items={attempts.data.items} identify={item => item.id}
             actions={item => {
@@ -222,7 +222,7 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Navigat
   const query = useAPI<Attempt>(path, { pollWhen: pendingAttempt })
   const item = query.data
   return <section className="panel" aria-labelledby="attempt-heading">
-    <h2 id="attempt-heading" tabIndex={-1}>执行详情</h2><QueryState {...query} retry={query.reload} />
+    <h2 id="attempt-heading" tabIndex={-1}>执行详情</h2><QueryState {...query} />
     {item && <>
       <p role="status">{attemptKinds[item.kind]} · {attemptLabels[item.status]}</p>
       {item.error && <p className="error-message">{item.error.message}</p>}
@@ -248,8 +248,8 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
     if (value) { setInvalid(''); setNotice(''); setError('') }
   }
   const canBind = !source || source.health === 'pending'
-  const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind, retainOnRefresh: true })
-  const access = useAPI<Access>('/log-sources/connection-options', { retainOnRefresh: true })
+  const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind })
+  const access = useAPI<Access>('/log-sources/connection-options')
   const [method, setMethod] = useState<'direct' | 'json' | 'manifest' | 'later'>()
   const [ref, setRef] = useState('')
   const [raw, setRaw] = useState<string>()
@@ -381,7 +381,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
         : mode === 'manifest' ? '沿用服务器已加载的连接参数，无需填写密钥和路径。'
           : '只登记主机与采集计划。以后在详情页补齐连接，才能测试或启用采集。'}</small>
     </div>}
-    <QueryState {...access} retry={access.reload} />
+    <QueryState {...access} />
     {(direct || json) && access.data && !available && <Alert showIcon type="warning" title="尚未开放手动配置"
       description="保存连接前请挂载只读密钥目录并设置 NETSENTINEL_SOURCE_TARGETS，再重启 API。仍可编辑和下载清单，或绑定授权条目。" />}
     <div className="source-fields">
@@ -400,7 +400,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
             loading={options.loading} disabled={!options.data?.length} {...field('/source_ref')}
             options={options.data?.map(item => ({ value: item.source_ref, label: item.label }))}
             onChange={value => { setMethod('manifest'); setRef(value); setDirty(true) }} />
-          <QueryState {...options} retry={options.reload} />
+          <QueryState {...options} />
           <small>{options.data?.length === 0 ? '暂无未绑定条目。请核对 sources.json 挂载，更新后需重启 API。'
             : '每个条目只能绑定一次。保存前请核对主机和日志格式。'}</small>
         </div>}

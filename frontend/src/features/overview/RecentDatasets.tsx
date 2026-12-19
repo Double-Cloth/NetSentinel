@@ -7,10 +7,10 @@ import { formats, type Dataset } from '../datasets/types'
 import type { Navigation } from '../../shared/ui/navigation'
 
 export function RecentDatasets({ onNavigate }: Pick<Navigation, 'onNavigate'>) {
-  const query = useAPI<Page<Dataset>>('/datasets?limit=5', { refreshAfterPurge: true, retainOnRefresh: true })
+  const query = useAPI<Page<Dataset>>('/datasets?limit=5', { refreshAfterPurge: true })
   return <section className="panel" aria-labelledby="recent-datasets-heading">
     <div className="section-heading"><h2 id="recent-datasets-heading">最近日志输入</h2><a href="/datasets" onClick={event => onNavigate(event, '/datasets')}>查看数据集<Icon name="arrow" size={16} /></a></div>
-    <QueryState {...query} retry={query.reload} />
+    <QueryState {...query} />
     {query.data && (query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚无日志输入。请核对采集计划，或由管理员补录授权日志。" /> : <div className="table-scroll" role="region" aria-labelledby="recent-datasets-heading" tabIndex={0}>
       <Table className="data-table responsive-table" pagination={false} rowKey="id" dataSource={query.data.items}
         columns={[
