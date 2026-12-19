@@ -2,6 +2,8 @@
 
 部署和本地开发从[项目首页](../README.md)开始。查阅课程成果可直接进入[交付清单](Delivery/README.md)或[个人反思](Reflections/README.md)。
 
+第 15 周 · [详细设计规约](Design/详细设计规约_v1.md) · [部署图](../models/deployment-v1.svg) · [迭代计划](Iterations/第15周迭代计划.md) · [测试计划](Testing/第15周测试计划.md) · [讲解与评审单](Design/第15周设计评审.md) · [课堂汇报稿](Design/NetSentinel-第07课详细设计汇报稿.pdf)
+
 ## 课程与项目规划
 
 - [原始课程资料](Requirement/)收录教师要求、教学进度和课堂材料。
