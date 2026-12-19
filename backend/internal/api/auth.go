@@ -10,7 +10,62 @@ import (
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 )
 
-const sessionCookie = "netsentinel_session"
+const (
+	sessionCookie = "netsentinel_session"
+	accountHeader = "X-NetSentinel-Account"
+)
+
+// 账号标识只用于选择 Cookie。即使浏览器还保留旧版 Cookie，也必须核对会话本人。
+func selectedSession(r *http.Request, service *auth.Service) (auth.Session, *http.Cookie, error) {
+	ids := r.Header.Values(accountHeader)
+	name := sessionCookie
+	if len(ids) > 0 {
+		if len(ids) != 1 || ids[0] == "" {
+			return auth.Session{}, nil, auth.ErrSession
+		}
+		name += "_" + ids[0]
+	}
+	cookies := r.CookiesNamed(name)
+	if len(cookies) == 0 && len(ids) == 1 {
+		cookies = r.CookiesNamed(sessionCookie)
+	}
+	if len(cookies) != 1 {
+		return auth.Session{}, nil, auth.ErrSession
+	}
+	session, err := service.Current(r.Context(), cookies[0].Value)
+	if err == nil && len(ids) == 1 && session.User.ID != ids[0] {
+		return auth.Session{}, nil, auth.ErrSession
+	}
+	return session, cookies[0], err
+}
+
+// 只列出本次请求持有且仍有效的会话。列表不返回令牌和权限，切换时重新调用 me。
+func browserAccounts(r *http.Request, service *auth.Service, username string) ([]auth.User, string, error) {
+	var previous string
+	var users []auth.User
+	seen := make(map[string]bool)
+	for _, c := range r.Cookies() {
+		if c.Name != sessionCookie && !strings.HasPrefix(c.Name, sessionCookie+"_") {
+			continue
+		}
+		session, err := service.Current(r.Context(), c.Value)
+		if errors.Is(err, auth.ErrSession) {
+			continue
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		user := session.User
+		if !seen[user.ID] && (c.Name == sessionCookie || c.Name == sessionCookie+"_"+user.ID) {
+			users = append(users, user)
+			seen[user.ID] = true
+			if user.Username == username {
+				previous = c.Value
+			}
+		}
+	}
+	return users, previous, nil
+}
 
 func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
 	fail := func(status int, code, message string) int {
@@ -18,9 +73,10 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 		return status
 	}
 	me := r.URL.Path == "/api/v1/auth/me"
+	accounts := r.URL.Path == "/api/v1/auth/accounts"
 	login := r.URL.Path == "/api/v1/auth/login"
 	method := http.MethodPost
-	if me {
+	if me || accounts {
 		method = http.MethodGet
 	}
 	if r.Method != method {
@@ -30,19 +86,25 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 		return fail(http.StatusServiceUnavailable, "AUTH_UNAVAILABLE", "认证服务暂不可用")
 	}
 	origin := expectedOrigin(r, deps.PublicOrigin)
-	if !me && !validOrigin(r, origin) {
+	if method == http.MethodPost && !validOrigin(r, origin) {
 		return fail(http.StatusForbidden, "ORIGIN_DENIED", "请求来源不受信任")
 	}
 	cookie := &http.Cookie{
 		Name: sessionCookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: strings.HasPrefix(origin, "https://"),
 	}
-	var token string
-	if current, err := r.Cookie(sessionCookie); err == nil {
-		token = current.Value
-	}
 	var err error
-	if login {
+	if accounts {
+		users, _, err := browserAccounts(r, deps.Auth, "")
+		if err != nil {
+			return fail(503, "AUTH_UNAVAILABLE", "认证服务暂不可用")
+		}
+		if len(users) == 0 {
+			return fail(401, "AUTH_REQUIRED", "请先登录")
+		}
+		result.Data = users
+		return http.StatusOK
+	} else if login {
 		var input struct {
 			Username string `json:"username"`
 			Password string `json:"password"`
@@ -55,10 +117,33 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 		if readErr != nil || decodeObject(raw, &input) != nil {
 			return fail(http.StatusUnprocessableEntity, "INPUT_INVALID", "请输入用户名和密码")
 		}
+		ids := r.Header.Values(accountHeader)
+		var token string
+		if len(ids) == 0 {
+			if current, err := r.Cookie(sessionCookie); err == nil {
+				token = current.Value
+			}
+		} else {
+			if len(ids) != 1 || ids[0] != "new" {
+				return fail(422, "INPUT_INVALID", "登录模式无效")
+			}
+			users, previous, err := browserAccounts(r, deps.Auth, input.Username)
+			if err != nil {
+				return fail(503, "AUTH_UNAVAILABLE", "认证服务暂不可用")
+			}
+			// 重新登录只轮换同一账号的会话，不撤销其他标签页的账号。
+			token = previous
+			if token == "" && len(users) >= 8 {
+				return fail(409, "ACCOUNT_LIMIT", "已登录 8 个账号，请先退出一个账号")
+			}
+		}
 		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 		var session auth.Session
 		session, cookie.Value, err = deps.Auth.Login(r.Context(), input.Username, input.Password, ip, token, result.RequestID)
 		if err == nil {
+			if len(ids) != 0 {
+				cookie.Name = sessionCookie + "_" + session.User.ID
+			}
 			cookie.MaxAge = int(auth.SessionLifetime.Seconds())
 			http.SetCookie(w, cookie)
 			result.Data = session
@@ -66,7 +151,8 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 		}
 	} else {
 		var session auth.Session
-		session, err = deps.Auth.Current(r.Context(), token)
+		var selected *http.Cookie
+		session, selected, err = selectedSession(r, deps.Auth)
 		if err == nil {
 			if me {
 				result.Data = session
@@ -75,8 +161,9 @@ func handleAuth(w http.ResponseWriter, r *http.Request, deps Dependencies, resul
 			if !validCSRF(r, session.CSRFToken) {
 				return fail(http.StatusForbidden, "CSRF_INVALID", "会话验证失败，请刷新后重试")
 			}
-			err = deps.Auth.Logout(r.Context(), session.User, token, result.RequestID)
+			err = deps.Auth.Logout(r.Context(), session.User, selected.Value, result.RequestID)
 			if err == nil {
+				cookie.Name = selected.Name
 				cookie.MaxAge = -1
 				http.SetCookie(w, cookie)
 				return http.StatusNoContent

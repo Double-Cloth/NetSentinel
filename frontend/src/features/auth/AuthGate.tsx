@@ -1,9 +1,18 @@
-import { Alert, Button, Form, Input, Radio } from 'antd'
+import { Alert, Avatar, Button, Form, Input, Modal, Radio } from 'antd'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Brand, Icon } from '../../shared/ui/Icon'
-import { ApiError, sessionExpired, sessionCheck } from '../../shared/api/client'
-import { requestSession, validPassword, type Session } from '../../shared/api/session'
+import { accountHeader, ApiError, bindAccount, savedAccount, sessionExpired, sessionCheck } from '../../shared/api/client'
+import { browserAccounts, requestSession, roleNames, selectAccount, validPassword, type Session } from '../../shared/api/session'
 import { requestRegistration, type RegistrationRole, type RegistrationStatus } from '../../shared/api/registration'
+
+const accountUpdates = 'netsentinel:account-updates'
+
+function notifyAccount(id: string) {
+  if (typeof BroadcastChannel === 'undefined') return
+  const channel = new BroadcastChannel(accountUpdates)
+  channel.postMessage(id)
+  channel.close()
+}
 
 const App = lazy(async () => {
   try {
@@ -28,6 +37,9 @@ export function AuthGate() {
   const checking = useRef<AbortController | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [accounts, setAccounts] = useState<Session['user'][]>([])
+  const [listRevision, setListRevision] = useState(0)
+  const [dialog, setDialog] = useState<'choose' | 'add' | null>(null)
   const [registrationForm] = Form.useForm()
   const [loginForm] = Form.useForm<{ username: string; password: string }>()
   const [path, setPath] = useState(window.location.pathname)
@@ -43,9 +55,13 @@ export function AuthGate() {
     return () => window.removeEventListener('popstate', updatePath)
   }, [])
 
-  function enter(session: Session) {
+  function enter(session: Session, switching = false) {
+    bindAccount(session.user.id)
+    setDialog(null)
+    setError('')
+    if (switching) window.scrollTo(0, 0)
     // 认证页没有对应的业务模块，其余深链接保留路径和筛选条件。
-    if (window.location.pathname === '/login' || window.location.pathname === '/register') {
+    if (switching || window.location.pathname === '/login' || window.location.pathname === '/register') {
       window.history.replaceState(null, '', '/')
       setPath('/')
     }
@@ -62,25 +78,80 @@ export function AuthGate() {
   }
 
   useEffect(() => {
-    const expired = () => { checking.current?.abort(); setState({ phase: 'anonymous' }); setError('会话已失效，请重新登录。') }
+    const expired = () => {
+      checking.current?.abort()
+      bindAccount('')
+      setDialog(null)
+      setState({ phase: 'anonymous' })
+      setError('会话已失效，请重新登录。')
+      setAttempt(value => value + 1)
+    }
     const check = () => setAttempt(value => value + 1)
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(accountUpdates)
+    if (channel) channel.onmessage = event => {
+      if (pending) return
+      if (event.data === savedAccount() || state.phase === 'anonymous') check()
+      else if (dialog === 'choose') setListRevision(value => value + 1)
+    }
     window.addEventListener(sessionExpired, expired)
     window.addEventListener(sessionCheck, check)
-    return () => { window.removeEventListener(sessionExpired, expired); window.removeEventListener(sessionCheck, check) }
-  }, [])
+    return () => {
+      channel?.close()
+      window.removeEventListener(sessionExpired, expired)
+      window.removeEventListener(sessionCheck, check)
+    }
+  }, [state.phase, dialog, pending])
 
   useEffect(() => {
     const controller = new AbortController()
     checking.current = controller
-    requestSession('me', { signal: controller.signal }).then(
-      session => { if (!controller.signal.aborted) enter(session) },
-      (failure: ApiError) => {
-        if (controller.signal.aborted) return
-        setState(failure.status === 401 ? { phase: 'anonymous' } : { phase: 'error', message: failure.message })
-      },
-    )
+    const { signal } = controller
+    async function restore() {
+      const id = savedAccount()
+      if (id) {
+        try {
+          const session = await selectAccount(id, signal)
+          if (!signal.aborted) enter(session)
+          return
+        } catch (failure) {
+          if (signal.aborted) return
+          if (!(failure instanceof ApiError) || failure.status !== 401) throw failure
+          bindAccount('')
+          setDialog(null)
+          setError('会话已失效，请重新登录。')
+          setState({ phase: 'anonymous' })
+        }
+      }
+      const users = await browserAccounts(signal)
+      if (signal.aborted) return
+      // 新标签页只有一个可用账号时直接进入。主动退出或会话失效后必须手动选择。
+      if (id === null && users.length === 1 && window.location.pathname !== '/login') {
+        const session = await selectAccount(users[0].id, signal)
+        if (!signal.aborted) enter(session)
+      } else {
+        bindAccount('')
+        setAccounts(users)
+        setState({ phase: 'anonymous' })
+      }
+    }
+    restore().catch((failure: ApiError) => {
+      if (signal.aborted) return
+      if (failure.status === 401) bindAccount('')
+      setState(failure.status === 401 ? { phase: 'anonymous' } : { phase: 'error', message: failure.message })
+    })
     return () => { controller.abort(); checking.current = null }
   }, [attempt])
+
+  useEffect(() => {
+    if (dialog !== 'choose') return
+    const controller = new AbortController()
+    browserAccounts(controller.signal).then(users => {
+      if (!controller.signal.aborted) setAccounts(users)
+    }, (failure: ApiError) => {
+      if (!controller.signal.aborted) setError(failure.message)
+    })
+    return () => controller.abort()
+  }, [dialog, listRevision])
 
   useEffect(() => {
     if (state.phase !== 'authenticated') document.title = `NetSentinel · ${path === '/register' ? '注册申请' : '登录'}`
@@ -114,21 +185,28 @@ export function AuthGate() {
     }
   }
 
-  async function login(values: { username: string; password: string }) {
+  async function login(values: { username: string; password: string } | string) {
     if (pending) return
     setPending(true)
     setError('')
     try {
-      const session = await requestSession('login', {
+      checking.current?.abort()
+      const session = typeof values === 'string' ? await selectAccount(values) : await requestSession('login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', [accountHeader]: 'new' },
         body: JSON.stringify(values),
       })
-      enter(session)
+      if (typeof values !== 'string') notifyAccount(session.user.id)
+      enter(session, state.phase === 'authenticated' && state.session.user.id !== session.user.id)
     } catch (failure) {
-      setError(failure instanceof ApiError ? failure.message : '登录失败，请重试。')
-      loginForm.setFieldValue('password', '')
-      window.requestAnimationFrame(() => loginForm.focusField('password'))
+      if (typeof values === 'string') {
+        if (failure instanceof ApiError && failure.status === 401) setAccounts(current => current.filter(user => user.id !== values))
+        setError(failure instanceof ApiError && failure.status === 401 ? '该账号已失效，请重新登录。' : '无法切换账号，请重试。')
+      } else {
+        setError(failure instanceof ApiError ? failure.message : '登录失败，请重试。')
+        loginForm.setFieldValue('password', '')
+        window.requestAnimationFrame(() => loginForm.focusField('password'))
+      }
     } finally {
       setPending(false)
     }
@@ -140,22 +218,64 @@ export function AuthGate() {
     setPending(true)
     setError('')
     try {
-      await requestSession('logout', { method: 'POST', headers: { 'X-CSRF-Token': session.csrf_token } })
-      setState({ phase: 'anonymous' })
+      await requestSession('logout', { method: 'POST', headers: { 'X-CSRF-Token': session.csrf_token, [accountHeader]: session.user.id } })
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) {
-        setState({ phase: 'anonymous' })
-      } else {
+      if (!(failure instanceof ApiError) || failure.status !== 401) {
         setError(failure instanceof ApiError ? failure.message : '退出登录失败，请重试。')
+        return
       }
     } finally {
       setPending(false)
     }
+    bindAccount('')
+    notifyAccount(session.user.id)
+    setAccounts([])
+    setState({ phase: 'loading' })
+    setAttempt(value => value + 1)
   }
 
+  const credentials = <Form form={loginForm} disabled={pending} clearOnDestroy layout="vertical" key="login" method="post" onFinish={login}>
+    <Form.Item label="用户名" name="username">
+      <Input name="username" size="large" prefix={<Icon name="user" />} placeholder="请输入用户名" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+    </Form.Item>
+    <Form.Item label="密码" name="password">
+      <Input.Password name="password" size="large" prefix={<Icon name="lock" />} placeholder="请输入密码" autoComplete="current-password" enterKeyHint="done" required />
+    </Form.Item>
+    <Button block htmlType="submit" type="primary" loading={pending}>{pending ? '正在登录…' : '登录'}</Button>
+    {error && <Alert showIcon type="error" title={error} />}
+  </Form>
+  const choices = <div className="account-list">
+    {accounts.map(user => {
+      const current = state.phase === 'authenticated' && user.id === state.session.user.id
+      return <button type="button" className="account-option" key={user.id} aria-current={current}
+        disabled={current || pending} onClick={() => void login(user.id)}>
+        <Avatar size={36}>{user.username[0].toUpperCase()}</Avatar>
+        <span><strong>{user.username}</strong><small>{roleNames[user.role]}</small></span>
+        {current ? <span>当前账号</span> : <Icon name="right" size={16} />}
+      </button>
+    })}
+  </div>
+
   if (state.phase === 'authenticated') {
+    const open = () => { setAccounts([state.session.user]); setError(''); setDialog('choose') }
     return <Suspense fallback={<p role="status">正在加载工作台…</p>}>
-      <App key={state.session.user.id} session={state.session} logoutPending={pending} logoutError={error} onLogout={() => void logout(state.session)} />
+      <App key={state.session.user.id} session={state.session} logoutPending={pending} logoutError={dialog ? '' : error}
+        onSwitch={open} onLogout={() => void logout(state.session)} />
+      <Modal centered open={!!dialog} getContainer=".ant-app" title={dialog === 'add' ? '登录其他账号' : '切换账号'}
+        width={420} footer={null} destroyOnHidden closable={!pending} onCancel={() => {
+          if (!pending) { setDialog(null); setError('') }
+        }}>
+        <p className="muted">仅切换当前标签页，其他账号会保持登录。</p>
+        {dialog === 'add' ? <>
+          {credentials}
+          <Button type="link" block disabled={pending} onClick={open}>返回账号列表</Button>
+        </> : <>
+          {choices}
+          {error && <Alert showIcon type="error" title={error} />}
+          <Button block disabled={pending} icon={<Icon name="plus" size={16} />}
+            onClick={() => { setError(''); setDialog('add') }}>登录其他账号</Button>
+        </>}
+      </Modal>
     </Suspense>
   }
 
@@ -199,16 +319,10 @@ export function AuthGate() {
           {!pending && <a className="auth-link" href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}>已有账号？返回登录</a>}
         </>)}
         {state.phase === 'anonymous' && path !== '/register' && (
-          <Form form={loginForm} disabled={pending} clearOnDestroy layout="vertical" key="login" method="post" onFinish={login}>
-            <Form.Item label="用户名" name="username">
-              <Input name="username" size="large" prefix={<Icon name="user" />} placeholder="请输入用户名" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
-            </Form.Item>
-            <Form.Item label="密码" name="password">
-              <Input.Password name="password" size="large" prefix={<Icon name="lock" />} placeholder="请输入密码" autoComplete="current-password" enterKeyHint="done" required />
-            </Form.Item>
-            <Button block htmlType="submit" type="primary" loading={pending}>{pending ? '正在登录…' : '登录'}</Button>
-            {error && <Alert showIcon type="error" title={error} />}
-          </Form>
+          <>
+            {accounts.length > 0 && <>{choices}<p className="account-divider">或登录其他账号</p></>}
+            {credentials}
+          </>
         )}
         {state.phase === 'anonymous' && path !== '/register' && !pending && <p className="auth-link">还没有账号？ <a href="/register" onClick={event => { event.preventDefault(); navigate('/register') }}>申请新账号</a></p>}
       </section>

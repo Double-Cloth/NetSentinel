@@ -29,7 +29,9 @@ it('筛选数量不含分页，回填 UTC 时间并约束结束时间', () => {
   const params = new URLSearchParams('offset=25&view=events&back=x&line=3&limit=25&from_us=1000000&rule_id=R-001')
   const html = renderToStaticMarkup(<FilterPanel params={params}><TimeRange prefix="alert" params={params} /></FilterPanel>)
   expect(html).toContain('已应用 2 项')
-  expect(html).toContain('min="1970-01-01T00:00:01"')
+  expect(html).toContain('aria-haspopup="dialog"')
+  expect(html).not.toContain('datetime-local')
+  expect(renderToStaticMarkup(<TimeRange prefix="alert" params={params} />)).toContain('min="1970-01-01T00:00:01"')
 })
 
 it('选择器将 URL 初值保留在表单字段，提交接口值而非中文标签', () => {
@@ -55,7 +57,7 @@ it('刷新按钮在表单内不提交，读取期间禁止重复触发', () => {
 })
 
 it('清除和应用筛选使用各自的表单动作，默认提交优先应用筛选', () => {
-  const html = renderToStaticMarkup(<FilterForm path="/alerts" label="筛选告警" params={new URLSearchParams()} go={vi.fn()}
+  const html = renderToStaticMarkup(<FilterForm inline path="/alerts" label="筛选告警" params={new URLSearchParams()} go={vi.fn()}
     extra={<button type="submit" value="mine">只看我负责的</button>}><input name="rule_id" /></FilterForm>)
   expect(html).toContain('type="reset"')
   const first = html.indexOf('type="submit"')

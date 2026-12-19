@@ -18,6 +18,7 @@ small, .timestamp { font-size: 13px; }
 a { color: var(--accent); font-weight: 400; text-decoration: none; text-underline-offset: 4px; }
 a:hover { color: var(--primary); }
 button, input, textarea, summary, a { -webkit-tap-highlight-color: transparent; }
+.ant-input-password input::-ms-reveal { display: none; }
 legend, fieldset > label { font-weight: 600; }
 .query-error { margin-block: 14px; flex-wrap: wrap; gap: 10px; }
 .query-error > * { min-width: 0; }
@@ -57,10 +58,16 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .section-heading > .refresh-button:last-child { margin-left: auto; }
 .section-heading .result-count { color: var(--muted); font-size: 13px; }
 .section-heading:has(+ search) { border: 0; padding: 0; margin-bottom: 12px; }
-.panel > search .filter-form { gap: 12px 16px; }
-.panel > search .filter-form .field { max-width: none; }
-.panel > search .filter-form > .field:first-of-type:nth-last-child(2) { max-width: 340px; }
-.panel > search .filter-form:has(> .field-time) .filter-actions { margin-left: auto; }
+.filter-dialog { padding-top: 12px; }
+.filter-dialog .filter-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+.filter-dialog .field { max-width: none; }
+.filter-dialog :is(.filter-actions, .advanced-filters, .filter-form > .filter-fields),
+.filter-dialog .filter-form > .field:first-child:nth-last-child(2) { grid-column: 1 / -1; }
+.filter-dialog .filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.filter-dialog .filter-actions { border-top: 1px solid var(--border); padding-top: 16px; }
+@media (max-width: 640px) {
+  .filter-dialog .filter-form, .filter-dialog .filter-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}
 .row-actions { column-gap: 16px; row-gap: 4px; }
 .data-table .ant-btn-link { padding-inline: 2px; height: auto; min-height: 32px; }
 .field-heading, .management-actions {
@@ -125,6 +132,8 @@ p.error-message:not(:empty) { background: var(--danger-soft); margin-block: 14px
 .state[data-tone="success"]::before { background: var(--success); }
 .state[data-tone="warning"]::before { background: var(--warning); }
 .table-scroll { overflow-x: auto; overscroll-behavior-inline: contain; border-radius: var(--control-radius); margin-top: 16px; }
+/* 外层负责横向滚动，表格阴影不应向下多占一条边框的高度。 */
+.table-scroll .ant-table-container::before, .table-scroll .ant-table-container::after { bottom: 0; }
 .data-table .muted { font-weight: 400; font-size: 13px; }
 .data-table button { white-space: normal; }
 .pagination { justify-content: flex-end; color: var(--muted); border-top: 1px solid var(--border); padding-top: 16px; margin-top: 8px; font-size: 13px; }
@@ -224,7 +233,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .section-heading .actions button { flex: 0 1 auto; }
   .data-table .ant-btn-link, .source-workspace .field-heading button { min-height: 44px; }
   .management-actions button { width: 100%; }
-  .panel > search .filter-form > .field:first-of-type:nth-last-child(2) { max-width: none; }
 }
 
 .business-form > :is(div, p)[role="status"]:not(:empty), .content > p[role="status"]:not(:empty) {
@@ -307,9 +315,13 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .data-table .row-actions { gap: 4px 12px; min-width: 100px; }
 .row-actions .ant-btn-link { font-weight: 400; padding-inline: 0; }
 .row-actions a, .row-actions .ant-btn-link { display: inline-flex; align-items: center; white-space: nowrap; }
-.business-form .role-options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
-.role-options .ant-radio-wrapper { align-items: baseline; margin: 0; }
-.role-options small { display: block; margin-top: 4px; }
+.user-editor { padding-top: 12px; }
+.editor-identity { display: flex; align-items: center; gap: 12px; padding: 14px; background: var(--subtle); border-radius: var(--radius); }
+.editor-identity div { flex: 1; min-width: 0; }
+.editor-identity small { display: block; margin-top: 3px; }
+.editor-identity .ant-avatar { flex: none; background: var(--primary); color: var(--surface); }
+.business-form .role-options { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.role-options .ant-radio-wrapper { margin: 0; padding-block: 6px; }
 @container (width < 820px) {
   .table-scroll .responsive-table td[data-label="操作"]:has(.row-actions) { padding-left: 4px; }
   .responsive-table td[data-label="操作"]:has(.row-actions)::before { display: none; }
@@ -325,9 +337,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .filter-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .filter-toolbar .filter-chip { background: var(--accent-soft); color: var(--accent); max-width: 100%; }
 .filter-chip span { max-width: 28ch; text-overflow: ellipsis; overflow: hidden; }
-.filter-toolbar + div:not([hidden]) {
-  margin-top: 12px; padding: 16px; background: var(--subtle); border-radius: var(--control-radius);
-}
 .filter-actions button[value="mine"] { order: -1; }
 .list-dialog { padding-top: 12px; }
 .list-dialog .business-form { max-width: none; }
@@ -366,8 +375,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 }
 @media (max-width: 760px) {
   .filter-toolbar .filter-toggle { width: 100%; justify-content: flex-start; }
-  .filter-toggle .chevron { margin-left: auto; }
-  .filter-toolbar + div:not([hidden]) { padding: 12px; }
   .filter-actions button[value="mine"] { order: 1; }
   .host-toggle { gap: 8px; font-size: 14px; min-height: 58px; padding: 8px 10px 8px 0; }
   .host-heading .ant-checkbox-wrapper { padding-inline: 10px; }
@@ -394,7 +401,7 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .advanced-filters { flex-basis: 100%; color: var(--muted); }
 .advanced-filters .filter-fields { margin-top: 10px; }
 .filter-fields .field:only-child { width: min(100%, 360px); }
-@media (max-width: 760px) {
+@media (min-width: 641px) and (max-width: 760px) {
   .filter-fields:has(.field:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-fields:has(.field:nth-child(5)) .field:has(input[name="q"]) { grid-column: 1 / -1; }
 }
@@ -410,7 +417,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
     to { transform: scaleX(1); }
   }
   .content, .auth-content, .task-report,
-  #metrics-range:not([hidden]), .filter-toolbar + div:not([hidden]),
   .host-heading + .table-scroll, details[open] > :not(summary), .query-error, .error-message:not(:empty) {
     animation: reveal .22s ease-out;
   }
@@ -432,23 +438,22 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .data-table .ant-table-thead th { font-size: 14px; }
 .data-table .ant-table-cell { vertical-align: middle; }
 .selection-bar .muted { color: var(--text); }
-.selection-bar:has(.ant-checkbox-checked, .ant-checkbox-indeterminate) { box-shadow: inset 3px 0 var(--primary); }
 .action-history li:not(:last-child)::after { content: ''; position: absolute; inset: 38px auto -22px 3px; width: 1px; background: var(--border); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
 
-/* 无筛选时把筛选入口放在刷新操作旁，展开和已应用条件独占一行。 */
+/* 无筛选时把筛选入口放在刷新操作旁，已应用条件独占一行。 */
 @media (min-width: 1100px) {
-  .panel:has(> .section-heading + search .filter-toggle[aria-expanded="false"]:only-child) {
+  .panel:has(> .section-heading + search .filter-toggle:only-child) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 12px;
   }
-  .panel:has(> .section-heading + search .filter-toggle[aria-expanded="false"]:only-child) > :not(.section-heading, search) {
+  .panel:has(> .section-heading + search .filter-toggle:only-child) > :not(.section-heading, search) {
     grid-column: 1 / -1;
     min-width: 0;
   }
-  .panel > .section-heading + search:has(.filter-toggle[aria-expanded="false"]:only-child) { margin: 0 0 16px; }
-  .panel > .section-heading + search:has(.filter-toggle[aria-expanded="false"]:only-child) + .selection-bar { margin-top: 0; }
+  .panel > .section-heading + search:has(.filter-toggle:only-child) { margin: 0 0 16px; }
+  .panel > .section-heading + search:has(.filter-toggle:only-child) + .selection-bar { margin-top: 0; }
 }

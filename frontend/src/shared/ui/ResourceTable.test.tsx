@@ -21,9 +21,10 @@ it('选择框和操作使用稳定标识，未结束或无权限的条目不提�
 
 it('声明的文本、选项和时间字段回填 URL，分页与视图参数不计数', () => {
   const params = new URLSearchParams('q=host&status=failed&from_us=2000000&offset=25&limit=25&view=events')
-  const html = renderToStaticMarkup(<FilterForm params={params} label="筛选" path="/tasks" go={vi.fn()} time
+  const render = (inline: boolean) => renderToStaticMarkup(<FilterForm inline={inline} params={params} label="筛选" path="/tasks" go={vi.fn()} time
     fields={[{ name: 'q', label: '名称' }, { name: 'status', label: '状态', options: { failed: '失败' } }]} />)
-  expect(html).toContain('已应用 3 项')
+  expect(render(false)).toContain('已应用 3 项')
+  const html = render(true)
   expect(html).toContain('value="host"')
   expect(html).toContain('value="failed"')
   expect(html).toContain('1970-01-01T00:00:02')
@@ -51,9 +52,10 @@ it('日期分隔不引入主机折叠操作', () => {
 })
 
 it('收起筛选时显示中文条件，已应用的编号在展开后可见', () => {
-  const html = renderToStaticMarkup(<FilterForm path="/alerts" label="告警" params={new URLSearchParams('status=open&rule_id=R-001')}
+  const render = (inline: boolean) => renderToStaticMarkup(<FilterForm inline={inline} path="/alerts" label="告警" params={new URLSearchParams('status=open&rule_id=R-001')}
     fields={[{ name: 'status', label: '状态', options: { open: '待处置' } }, { name: 'rule_id', label: '规则', advanced: true }]} go={vi.fn()} />)
+  const html = render(false)
   expect(html).toContain('aria-expanded="false"')
   expect(html).toContain('移除筛选 状态 待处置')
-  expect(html).toContain('class="advanced-filters" open=""')
+  expect(render(true)).toContain('class="advanced-filters" open=""')
 })

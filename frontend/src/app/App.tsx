@@ -47,9 +47,10 @@ interface AppProps {
   logoutPending: boolean
   logoutError: string
   onLogout: () => void
+  onSwitch: () => void
 }
 
-export function App({ session, logoutPending, logoutError, onLogout }: AppProps) {
+export function App({ session, logoutPending, logoutError, onLogout, onSwitch }: AppProps) {
   const { route, back, onNavigate: navigate, go, menuOpen, setMenuOpen, leave } = useNavigation()
   const { page, path, search, title, kind, id, version } = route
   const mobile = useMedia('(max-width: 960px)')
@@ -80,7 +81,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
       case settingsPath: return <NotificationsPanel {...props} />
       case '/settings/logs': return canPurge ? <LogDataPanel session={session} />
         : <Alert showIcon type="error" title="仅管理员可以管理平台日志数据。" />
-      case '/settings': return <UsersPanel {...props} />
+      case '/settings': return <UsersPanel {...props} onSwitch={onSwitch} />
       case '/audit': return can('audit.read') ? <AuditPanel search={search} go={go} />
         : <Alert showIcon type="error" title="当前账号没有查阅审计记录的权限。" />
       default: return <Result status="404" title="页面不存在" subTitle="此地址没有对应的页面，请检查链接。"
@@ -104,7 +105,9 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
           </div>, children: [
             { key: 'account', icon: <Icon name="user" size={16} />, label: '账号与权限',
               onClick: async () => { if (await leave()) go('/settings', true) } },
-            { key: 'logout', icon: <Icon name="logout" size={16} />, label: '退出登录',
+            { key: 'switch', icon: <Icon name="switch" size={16} />, label: '切换账号',
+              onClick: async () => { if (await leave()) onSwitch() } },
+            { key: 'logout', icon: <Icon name="logout" size={16} />, label: '退出当前账号',
               onClick: async () => { if (await leave()) onLogout() } },
           ] },
         ] }}>

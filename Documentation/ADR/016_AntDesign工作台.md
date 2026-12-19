@@ -15,3 +15,7 @@ React 运行时独立分包，工作台和补录页面按需加载。新增依�
 Nginx 在入口 HTML 中替换每次响应的样式 nonce，并同步写入 CSP。入口不缓存。脚本仍限同源，未开启 `unsafe-inline`。Ant Design 通过 `ConfigProvider.csp` 使用该 nonce。锁定的 `@rc-component/util` 1.14.1 和 `@rc-component/portal` 2.2.1 在滚动条测量和弹窗锁屏时直接调用 `updateCSS`，没有传入上下文。[Vite 构建配置](../../frontend/vite.config.ts) 仅在这两个调用处补传 nonce，保留依赖源文件。
 
 升级时检查两个调用是否已支持 CSP，支持后移除对应转换。对生产构建验证表格、选择器、弹窗与滚动恢复，并检查浏览器控制台。自行部署到其他静态服务器时也须处理入口占位符和响应头。
+
+## 工作台日期范围
+
+[#194](https://github.com/Double-Cloth/NetSentinel/issues/194) 使用 Ant Design 的 RangePicker。将其已锁定的传递依赖 `dayjs` 1.11.23（[MIT 许可证](../../frontend/public/licenses/Dayjs.txt)）声明为直接依赖，用于受控日历的日期值和中文月份显示。按所选年月日计算 UTC 微秒边界，沿用原表单支持精确到秒与单侧时间筛选。

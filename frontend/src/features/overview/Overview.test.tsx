@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as business from '../../shared/api/business'
 import { Shortcuts } from '../../app/Shortcuts'
-import { Overview, periodURL } from './Overview'
+import { Overview, periodURL, calendarURL } from './Overview'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -43,7 +43,7 @@ it('没有告警和计时样本时省略分布条并明确显示缺失的指标'
   expect(html).not.toContain('告警数量和占比')
   expect(html.match(/<dd>—<\/dd>/g)).toHaveLength(2)
   expect(html).toContain('只读访问')
-  expect(html).toMatch(/aria-label="统计操作".*全部时间.*刷新统计/)
+  expect(html).toMatch(/aria-label="统计操作".*本月.*本年.*刷新统计.*全部时间/)
 })
 
 it('严重性占比以全部告警为分母，缺失级别显示零', () => {
@@ -108,4 +108,12 @@ it('按命中数显示规则并提供全部时段的告警入口', () => {
   expect(html).toContain('规则命中排名')
   expect(html).toContain('href="/alerts?rule_id=R-001"')
   expect(html).toContain('告警数量和占比')
+})
+
+it('日历按 UTC 闭区间处理闰月、年末和单日，避免本地时差和微秒舍入', () => {
+  const leap = new Date('2028-02-29T23:59:59Z')
+  expect(periodURL(leap, 'month')).toBe(calendarURL('2028-02-01', '2028-02-29'))
+  expect(periodURL(leap, 'year')).toBe(calendarURL('2028-01-01', '2028-12-31'))
+  expect(calendarURL('1970-01-01', '1970-01-01')).toBe('/?from_us=0&to_us=86399999999')
+  expect(calendarURL('9999-12-31', '9999-12-31')).toContain('to_us=253402300799999999')
 })

@@ -13,6 +13,23 @@ export class ApiError extends Error {
 
 export const sessionExpired = 'netsentinel:session-expired'
 export const sessionCheck = 'netsentinel:session-check'
+export const accountHeader = 'X-NetSentinel-Account'
+let account = ''
+let requests = new AbortController()
+
+export function bindAccount(id: string) {
+  if (id !== account) {
+    requests.abort()
+    requests = new AbortController()
+  }
+  account = id
+  // 浏览器禁用存储时仍可在当前页面切换。会话凭证始终由 HttpOnly Cookie 管理。
+  try { sessionStorage.setItem(accountHeader, id) } catch { /* 仅在内存中保留 */ }
+}
+
+export function savedAccount() {
+  try { return sessionStorage.getItem(accountHeader) } catch { return account || null }
+}
 
 export type JSONDecoder = (source: string) => unknown
 export const exactJSON = JSON as JSON & { rawJSON?: (source: string) => object; isRawJSON?: (value: unknown) => boolean }
@@ -44,16 +61,20 @@ function waitMessage(deadline: number) {
 // 业务接口的 401 才触发重新登录，认证错误由入口表单呈现。
 export async function send<T>(path: string, options: RequestInit, kind: 'business' | 'auth' | 'health', decode?: JSONDecoder) {
   options.signal?.throwIfAborted()
-  const key = (options.method ?? 'GET') + ' ' + path.split('?')[0]
+  const key = (kind === 'business' ? account : '') + ' ' + (options.method ?? 'GET') + ' ' + path.split('?')[0]
   const until = cooldowns.get(key)
   if (until && until > Date.now()) throw new ApiError(waitMessage(until), 429, undefined, undefined, undefined, until)
   if (until) cooldowns.delete(key)
-  const headers = options.headers instanceof Headers || Array.isArray(options.headers)
+  const headers = kind === 'business' || options.headers instanceof Headers || Array.isArray(options.headers)
     ? new Headers(options.headers) : { ...options.headers, Accept: 'application/json' }
   if (headers instanceof Headers) headers.set('Accept', 'application/json')
+  if (kind === 'business' && headers instanceof Headers && account) headers.set(accountHeader, account)
   const deadline = AbortSignal.timeout(kind === 'health' ? 6000 : requestTimeoutMS)
   const retry = options.method && options.method !== 'GET' && kind === 'business' ? '请先核对操作结果，再决定是否重试。' : '请重试。'
-  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
+  const signals = [deadline]
+  if (options.signal) signals.push(options.signal)
+  if (kind === 'business') signals.push(requests.signal)
+  const signal = AbortSignal.any(signals)
   function throwIfAborted() {
     if (!signal.aborted) return
     if (deadline.aborted && signal.reason === deadline.reason) {

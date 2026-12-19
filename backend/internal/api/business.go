@@ -28,11 +28,7 @@ func businessSession(r *http.Request, deps Dependencies, result *response, permi
 	if deps.Auth == nil {
 		return auth.Session{}, businessError(result, 503, "AUTH_UNAVAILABLE", "认证服务暂不可用")
 	}
-	var token string
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		token = cookie.Value
-	}
-	session, err := deps.Auth.Current(r.Context(), token)
+	session, _, err := selectedSession(r, deps.Auth)
 	if errors.Is(err, auth.ErrSession) {
 		return session, businessError(result, 401, "AUTH_REQUIRED", "会话已失效，请重新登录")
 	}
