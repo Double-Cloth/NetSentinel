@@ -9,6 +9,8 @@ RUN cd backend && CGO_ENABLED=0 go build -trimpath -o /out/server ./cmd/server
 RUN cd backend && CGO_ENABLED=0 go build -trimpath -o /out/volume ./cmd/volume
 
 FROM debian:bookworm-slim
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN test -s /etc/ssl/certs/ca-certificates.crt
 RUN groupadd --gid 10001 netsentinel \
     && useradd --uid 10001 --gid netsentinel --no-create-home netsentinel \
     && mkdir /app /data \

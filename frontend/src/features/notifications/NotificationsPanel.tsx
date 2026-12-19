@@ -84,12 +84,17 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
   const [reset, setReset] = useState(0)
   const config = useAPI<Config>('/notifications/config', { enabled: manager })
   const [notice, setNotice] = useState('')
+  const [tracked, setTracked] = useState<Delivery>()
+  const [savedConfig, setSavedConfig] = useState<Config>()
+  const current = savedConfig && savedConfig.revision > (config.data?.revision ?? 0) ? savedConfig : config.data
   const params = new URLSearchParams(search)
   if (!params.has('limit')) params.set('limit', '10')
   const query = useAPI<Page<Delivery>>(`${deliveryPath}?${params}`, { pollWhen: page => page.items.some(isActive), refreshAfterPurge: true })
   const page = query.data
+  const result = tracked && page?.items.find(item => item.id === tracked.id && item.row_version >= tracked.row_version)
   function queued(item: Delivery) {
-    setNotice(`已受理投递 ${item.id}，提交时状态为“${statusNames[item.status]}”。请在全部记录中核对最终结果。`)
+    setNotice('')
+    setTracked(item)
     query.reload()
   }
   function refresh() {
@@ -99,11 +104,15 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
   return <>
     <p className="page-description">飞书通知失败不影响站内告警和处置。</p>
     {manager ? <QueryState {...config} /> : <p>当前为只读访问。请联系管理员核对配置或重投。</p>}
-    {manager && config.data && <ConfigPanel key={reset + ':' + (editing?.revision ?? config.data.revision)} config={editing ?? config.data}
-      changed={!!editing && editing.revision !== config.data.revision} onEdit={setEditing}
+    {manager && current && <ConfigPanel key={reset + ':' + (editing?.revision ?? current.revision)} config={editing ?? current}
+      changed={!!editing && editing.revision !== current.revision} onEdit={value => { setEditing(value); setNotice('') }}
       csrf={session.csrf_token} reload={() => { setEditing(undefined); setReset(value => value + 1); config.reload() }}
-      onSaved={saved => { setEditing(undefined); setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
-    {notice && <Alert showIcon type="info" title={notice} />}
+      onSaved={saved => { setEditing(undefined); setSavedConfig(saved); setTracked(undefined); setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
+    {notice && <Alert showIcon type="success" title={notice} />}
+    {tracked && <Alert showIcon type={result?.status === 'sent' ? 'success' : result?.status === 'dead' ? 'error' : 'info'}
+      title={<>{tracked.alert_id ? '告警投递' : '测试消息'} · 配置 v{tracked.config_revision} · {result
+        ? <DeliveryStatus item={result} /> : <>已受理 {tracked.id}，请在全部记录中核对最终结果。</>}</>}
+      action={!result && search ? <Button onClick={() => go(settingsPath)}>查看全部记录</Button> : undefined} />}
     <section className="panel notification-panel" aria-labelledby="deliveries-heading">
       <div className="section-heading">
         <h2 id="deliveries-heading">投递记录</h2>

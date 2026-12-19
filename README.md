@@ -47,6 +47,8 @@ unset admin_password
 
 Windows 可用 `.\start.cmd project` 代替第一步。已接入模拟主机或授权采集时，请先核对[启动模式](deploy/README.md#启动模式)，常规启动会替换采集挂载。
 
+首次启用[飞书通知](deploy/README.md#飞书通知)时，Windows 双击 `notification-key.cmd` 生成配置行。已有部署请保留原密钥。
+
 ## 浏览器人工测试
 
 在空白演练环境用管理员登录，保留默认规则，关闭外部通知。演练会写入测试数据和处置记录。

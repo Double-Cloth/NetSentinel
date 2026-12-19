@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -110,6 +111,10 @@ func (s feishuSender) send(ctx context.Context, config credentials, text string,
 }
 
 func transportFailure(err error) outcome {
+	var certificate *tls.CertificateVerificationError
+	if errors.As(err, &certificate) {
+		return outcome{code: "TLS_CERTIFICATE_ERROR", retryable: true}
+	}
 	var network net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &network) && network.Timeout()) {
 		return outcome{code: "TIMEOUT", retryable: true}
