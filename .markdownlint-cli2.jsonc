@@ -1,7 +1,7 @@
 {
   "globs": ["**/*.md"],
   "ignores": [
-    "Documentation/Requirement/**",
+    "Documentation/CourseMaterials/**",
     "**/node_modules/**",
     "**/dist/**",
     "**/coverage/**",

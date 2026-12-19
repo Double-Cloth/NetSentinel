@@ -6,7 +6,7 @@ NetSentinel 定时从已授权的 Linux 主机拉取 SSH 或 Nginx 日志，按�
 
 | 使用场景 | 从这里开始 |
 | --- | --- |
-| 在本机体验 | 启动常规工作台，补录[合成日志](Documentation/Testing/manual/README.md)，无需准备服务器 |
+| 在本机体验 | 启动常规工作台，补录[合成日志](Documentation/Testing/ManualBrowserTests/README.md)，无需准备服务器 |
 | 演练定时采集 | 按[模拟主机手册](deploy/lab/README.md)接入 `lab-ssh`，验证增量采集、四条 SSH 规则和重跑 |
 | 接入授权日志源 | 先配置[只读 SFTP 与目标范围](deploy/README.md#授权采集)，再[登记主机并测试](Documentation/工作台使用指南.md#接入授权日志源) |
 | 更新已有实例 | 先按[升级与回滚](deploy/README.md#升级与回滚)核对卷和备份，沿用原启动模式 |
@@ -51,11 +51,11 @@ Windows 可用 `.\start.cmd project` 代替第一步。已接入模拟主机或�
 
 在空白演练环境用管理员登录，保留默认规则，关闭外部通知。演练会写入测试数据和处置记录。
 
-1. 进入「数据集」→「补录授权日志」，选择 `SSH RFC3339`，来源主机填 `lab-gateway`，选中 [01-shift-ssh.log](Documentation/Testing/manual/01-shift-ssh.log)，点「补录文件」。
+1. 进入「数据集」→「补录授权日志」，选择 `SSH RFC3339`，来源主机填 `lab-gateway`，选中 [01-shift-ssh.log](Documentation/Testing/ManualBrowserTests/01-shift-ssh.log)，点「补录文件」。
 2. 确认有效 9 行、异常 0 行、忽略 1 行。自动分析完成后，在「工作台」应看到 1 条 R-001 中危告警和 1 条 R-003 高危告警。
 3. 在 R-001 告警点「查看证据」→「查看原始第 9 行」，核对日志里的账号 `ops`。返回详情，认领告警并追加备注。
 
-[完整人工测试手册和三份日志](Documentation/Testing/manual/README.md)还包括重跑去重、异常行定位、课程站点 404 排查、规则沙箱、手机宽度和断网恢复，每一步都有预期结果。
+[完整人工测试手册和三份日志](Documentation/Testing/ManualBrowserTests/README.md)还包括重跑去重、异常行定位、课程站点 404 排查、规则沙箱、手机宽度和断网恢复，每一步都有预期结果。
 
 ## 停止服务
 

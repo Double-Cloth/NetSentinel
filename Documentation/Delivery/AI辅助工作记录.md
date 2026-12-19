@@ -79,3 +79,7 @@ Codex 在本聊天中阅读项目规划、源码和工作区，辅助完成 #19 
 ## 2026-12-19 · 冗余清理与文档导航
 
 - [#212](https://github.com/Double-Cloth/NetSentinel/issues/212)。Codex 核对文件、符号和章节引用，合并条件写入校验、注册处理器、Web 查询状态用法与烟测请求构造，整理[部署手册](../../deploy/README.md)和[工作台指南](../工作台使用指南.md)。保留后端内嵌规则和独立引擎测试夹具的两份 JSON，避免构建依赖测试目录。新增章节链接、写入冲突、证据展示和补录格式回归。使用隔离临时库和合成日志执行自动验证，人工评审与批准以对应 PR 记录为准。
+
+## 2026-12-19 · 文档目录命名
+
+- [#214](https://github.com/Double-Cloth/NetSentinel/issues/214)。Codex 按资料用途重命名[课程资料](../CourseMaterials/)和[浏览器人工测试](../Testing/ManualBrowserTests/README.md)目录，同步更新文档引用、链接检查和 Markdown 配置。保留[项目需求](../Requirements/)路径。人工复核和批准以 PR 记录为准。

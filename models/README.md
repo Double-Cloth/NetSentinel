@@ -24,7 +24,7 @@
 
 第 13 周定稿作业见[需求分析规约与正式评审记录](../Documentation/Requirements/需求分析规约_v1.md)和[追溯矩阵 v1](../Documentation/Requirements/追溯矩阵_v1.md)。历史的第 12 周复核和验证记录保留在下方。
 
-第12周课程检查点要求类图、状态图、顺序图源文件入库，并建立需求 ID ↔ 用例 ↔ 模型元素追溯。本目录复用 #7 已交付的模型，[#66](https://github.com/Double-Cloth/NetSentinel/issues/66) 已补齐属性、操作和逐条追溯；复核补充由 [#68](https://github.com/Double-Cloth/NetSentinel/issues/68) 跟踪。需求依据为 [SRS rc.2](../Documentation/Requirements/SRS_v1.0.md) 与[课程原文](../Documentation/Requirement/第04课-项目分析建模讨论.md)。
+第12周课程检查点要求类图、状态图、顺序图源文件入库，并建立需求 ID ↔ 用例 ↔ 模型元素追溯。本目录复用 #7 已交付的模型，[#66](https://github.com/Double-Cloth/NetSentinel/issues/66) 已补齐属性、操作和逐条追溯；复核补充由 [#68](https://github.com/Double-Cloth/NetSentinel/issues/68) 跟踪。需求依据为 [SRS rc.2](../Documentation/Requirements/SRS_v1.0.md) 与[课程原文](../Documentation/CourseMaterials/第04课-项目分析建模讨论.md)。
 
 ## 模型导航
 
