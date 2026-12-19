@@ -33,7 +33,7 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
     <ListHeading title="分析任务" action="手动复核" icon="task">
       {session.permissions.includes('tasks.create') && (close => <CreateTask session={session} datasetID={params.get('dataset_id') ?? ''} go={go} close={close} />)}
     </ListHeading>
-    <p className="page-description">任务按创建日期（UTC）排列。新日志使用这台主机启用的规则，重跑沿用原任务的规则和数据。</p>
+    <p className="page-description">任务按创建日期（本地时间）排列。新日志使用这台主机启用的规则，重跑沿用原任务的规则和数据。</p>
     <section className="panel" aria-labelledby="tasks-heading">
       <div className="section-heading"><h2 id="tasks-heading" tabIndex={-1}>任务列表</h2><RefreshButton loading={query.loading} onClick={query.reload}>刷新任务</RefreshButton></div>
       <FilterForm path="/tasks" params={params} go={go} label="筛选任务" time fields={[
@@ -58,10 +58,10 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
                   const rules = taskRules(task)
                   const host = task.source_host || '主机未知'
                   return <>{task.display_name && <><strong>{task.display_name}</strong><br /></>}<a href={`/tasks/${task.id}`} onClick={event => onNavigate(event, `/tasks/${task.id}`)}
-                        aria-label={`${host}，${range} UTC，${taskOrigin(task)}，创建于${formatTime(task.created_at_us)}`}>{host}</a>
+                        aria-label={`${host}，${range} 本地时间，${taskOrigin(task)}，创建于${formatTime(task.created_at_us)}`}>{host}</a>
                       <br /><span className="muted">{taskOrigin(task)}{rules.length > 0 && ' · ' + rules.length + ' 条规则'}</span></>
                 } },
-              { ...column('日志时段（UTC）'),
+              { ...column('日志时段（本地时间）'),
                 render: (_, task) => eventRange(task) },
               { ...column('状态 / 阶段'),
                 render: (_, task) => <><span className="state" data-tone={task.status === 'succeeded' ? 'success' : task.status === 'failed' ? 'danger' : undefined}>{taskStatus[task.status]}</span>
@@ -71,7 +71,7 @@ export function TasksPanel({ session, search, onNavigate, go }: Navigation & { s
                 render: (_, task) => <>{task.processed_events} / {task.total_events}</> },
               { ...column('新增 / 复用告警'),
                 render: (_, task) => task.status === 'succeeded' ? <>{task.new_alerts} / {task.reused_alerts}</> : '未发布' },
-              { ...column('创建时间（UTC）'),
+              { ...column('创建时间（本地时间）'),
                 render: (_, task) => <time title={formatTime(task.created_at_us)}>{formatTime(task.created_at_us).slice(11, 19)}</time> },
             ]} />
       )}<PageControls page={query.data} onPage={offset => go(pageURL('/tasks', params, offset))} /></>}

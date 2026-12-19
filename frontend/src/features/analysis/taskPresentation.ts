@@ -5,7 +5,7 @@ export const taskOrigins = { automatic: '自动分析', manual: '手动复核', 
 export function taskOrigin(task: Task) { return taskOrigins[task.origin] }
 
 function eventTime(value: number) {
-  return formatTime(value).replace(/(?:\.000)? UTC$/, '')
+  return formatTime(value).replace(/(?:\.000)? 本地时间$/, '')
 }
 
 export function eventRange(task: Pick<Task, 'first_event_us' | 'last_event_us'>) {

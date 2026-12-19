@@ -5,7 +5,7 @@ import { AuditPanel } from './AuditPanel'
 
 afterEach(() => vi.restoreAllMocks())
 
-it('审计在 UTC 零点分隔，保留微秒、筛选、页内顺序和统一选择栏', () => {
+it('审计在 本地时间 零点分隔，保留微秒、筛选、页内顺序和统一选择栏', () => {
   const items = [1, 0, -1].map(us => ({
     id: String(us), created_at_us: us, actor_username: 'user' + us, action: 'dataset.purge',
     object_type: 'dataset', object_id: 'all', result: 'success', change: { batch_id: 'fixture-private' },
@@ -16,7 +16,7 @@ it('审计在 UTC 零点分隔，保留微秒、筛选、页内顺序和统一�
   const html = renderToStaticMarkup(<AuditPanel search="action=dataset.purge&limit=3&offset=3" go={vi.fn()} />)
   expect(query.mock.calls[0][0]).toBe('/audit-logs?action=dataset.purge&limit=3&offset=3')
   expect(html.match(/day-divider/g)).toHaveLength(2)
-  expect(html).toMatch(/1970-01-01 UTC.*00:00:00.000001.*user1.*user0.*1969-12-31 UTC.*23:59:59.999999.*user-1/)
+  expect(html).toMatch(/1970-01-01 本地时间.*00:00:00.000001.*user1.*user0.*1969-12-31 本地时间.*23:59:59.999999.*user-1/)
   expect(html.match(/全选本页/g)).toHaveLength(1)
   expect(html).toContain('下一页')
   expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(4)

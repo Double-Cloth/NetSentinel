@@ -3,6 +3,7 @@ import { ApiError } from './client'
 import { watchChanges, timeFilterValue, transientFailure, errorMessage, requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -58,7 +59,7 @@ describe('业务 API', () => {
     deadline.abort(new DOMException('timed out', 'TimeoutError'))
     await expect(request).rejects.toMatchObject({ status: 0, message: '请求超时，请重试。' })
   })
-  it('401 通知登录入口，时间筛选保留 UTC 口径', async () => {
+  it('401 通知登录入口，时间筛选回填本地时间', async () => {
     const dispatchEvent = vi.fn()
     vi.stubGlobal('window', { dispatchEvent })
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })))
@@ -89,9 +90,9 @@ describe('业务 API', () => {
     await expect(result).rejects.toBe('切换页面')
   })
   it('保留微秒，覆盖纪元之前与精确解码的时间边界', () => {
-    expect(formatTime(-1)).toBe('1969-12-31 23:59:59.999999 UTC')
-    expect(formatTime({ rawJSON: '-62135596799999999' })).toBe('0001-01-01 00:00:00.000001 UTC')
-    expect(formatTime({ rawJSON: '253402300799999999' })).toBe('9999-12-31 23:59:59.999999 UTC')
+    expect(formatTime(-1)).toBe('1969-12-31 23:59:59.999999 本地时间')
+    expect(formatTime({ rawJSON: '-62135596799999999' })).toBe('0001-01-01 00:00:00.000001 本地时间')
+    expect(formatTime({ rawJSON: '253402300799999999' })).toBe('9999-12-31 23:59:59.999999 本地时间')
   })
 })
 
@@ -120,7 +121,16 @@ it('创建和重跑复核任务共享 JSON 请求头，不为普通写入附加�
   expect(new Headers(jsonRequest('PATCH', {}).headers).has('Idempotency-Key')).toBe(false)
 })
 
-it('重提筛选保留原微秒边界，编辑时间后按 UTC 精确换算', () => {
+it('北京时间跨日显示，回填保留微秒，编辑后提交 UTC 微秒', () => {
+  vi.stubEnv('TZ', 'Asia/Shanghai')
+  expect(formatTime(-1)).toBe('1970-01-01 07:59:59.999999 本地时间')
+  expect(formatTime(57600000001)).toBe('1970-01-02 00:00:00.000001 本地时间')
+  expect(datetimeValue('57600000001')).toBe('1970-01-02T00:00:00')
+  expect(timeFilterValue('1970-01-02T00:00', '57600000001')).toBe('57600000001')
+  expect(timeFilterValue('1970-01-02T00:00:01', null)).toBe('57601000000')
+})
+
+it('重提筛选保留原微秒边界，编辑本地时间后精确换算', () => {
   expect(timeFilterValue('1970-01-01T00:00', '1')).toBe('1')
   expect(timeFilterValue('1969-12-31T23:59:59', '-1')).toBe('-1')
   expect(timeFilterValue('2026-11-30T10:00', '1796032800123456')).toBe('1796032800123456')

@@ -4,7 +4,7 @@ import * as business from '../../shared/api/business'
 import { Shortcuts } from '../../app/Shortcuts'
 import { Overview, periodURL, calendarURL } from './Overview'
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
 it.each([
   ['admin', ['sources.manage', 'users.manage'], '采集失败', '待审账号'],
@@ -64,7 +64,7 @@ it('创建时间范围只用于统计请求，来源和待处置列表保留独�
 })
 
 it('统计范围显示微秒精度，不能把同秒内的上下界显示为同一时间', () => {
-  expect(renderSummary(1, 'from_us=1&to_us=2')).toContain('1970-01-01 00:00:00.000001 至 1970-01-01 00:00:00.000002 UTC')
+  expect(renderSummary(1, 'from_us=1&to_us=2')).toContain('1970-01-01 00:00:00.000001 至 1970-01-01 00:00:00.000002 本地时间')
 })
 
 it('待处置与投递摘要按共用变更信号刷新，不额外定时读取未变化的列表', () => {
@@ -108,11 +108,26 @@ it('分析员看到本人处置范围、个人筛选和负责的告警', () => {
   expect(html).not.toContain('最近审计记录')
 })
 
-it('快捷日期以 UTC 午夜和周一为起点，跨年不会受本地时区影响', () => {
+it('快捷日期以本地午夜和周一为起点，覆盖跨年', () => {
   const now = new Date('2027-01-04T01:00:00+08:00')
   const end = Date.UTC(2027, 0, 4) * 1000 - 1
   expect(periodURL(now, 1)).toBe('/?from_us=' + Date.UTC(2027, 0, 3) * 1000 + '&to_us=' + end)
   expect(periodURL(now, 7)).toBe('/?from_us=' + Date.UTC(2026, 11, 28) * 1000 + '&to_us=' + end)
+})
+
+it('北京时间周一凌晨按本地日期计算今日和本周', () => {
+  vi.stubEnv('TZ', 'Asia/Shanghai')
+  const now = new Date('2027-01-04T01:00:00+08:00')
+  expect(periodURL(now, 1)).toBe('/?from_us=' + Date.UTC(2027, 0, 3, 16) * 1000 + '&to_us=' + (Date.UTC(2027, 0, 4, 16) * 1000 - 1))
+  expect(periodURL(now, 7)).toBe(calendarURL('2027-01-04', '2027-01-10'))
+})
+
+it.each([['2026-03-08', 23], ['2026-11-01', 25]] as const)('夏令时切换日 %s 覆盖完整自然日', (date, hours) => {
+  vi.stubEnv('TZ', 'America/New_York')
+  const url = calendarURL(date, date)
+  expect(periodURL(new Date(date + 'T12:00:00'), 1)).toBe(url)
+  const params = new URLSearchParams(url.slice(2))
+  expect(Number(params.get('to_us')) - Number(params.get('from_us')) + 1).toBe(hours * 3600_000_000)
 })
 
 it('按命中数显示规则并提供全部时段的告警入口', () => {
@@ -122,7 +137,7 @@ it('按命中数显示规则并提供全部时段的告警入口', () => {
   expect(html).toContain('告警数量和占比')
 })
 
-it('日历按 UTC 闭区间处理闰月、年末和单日，避免本地时差和微秒舍入', () => {
+it('日历按本地时间闭区间处理闰月、年末和单日，避免本地时差和微秒舍入', () => {
   const leap = new Date('2028-02-29T23:59:59Z')
   expect(periodURL(leap, 'month')).toBe(calendarURL('2028-02-01', '2028-02-29'))
   expect(periodURL(leap, 'year')).toBe(calendarURL('2028-01-01', '2028-12-31'))

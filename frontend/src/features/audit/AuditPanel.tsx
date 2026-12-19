@@ -12,7 +12,7 @@ export function AuditPanel({ search, go }: { search: string } & Pick<Navigation,
   const params = new URLSearchParams(search)
   const query = useAPI<Page<AuditEntry>>(`/audit-logs?${params.toString()}`)
   return <>
-    <p className="page-description">审计记录按创建日期（UTC）从新到旧排列。可按操作者、动作或对象筛选。</p>
+    <p className="page-description">审计记录按创建日期（本地时间）从新到旧排列。可按操作者、动作或对象筛选。</p>
     <section className="panel" aria-labelledby="audit-heading">
       <div className="section-heading"><h2 id="audit-heading">审计记录</h2>
         <RefreshButton loading={query.loading} onClick={query.reload}>刷新审计</RefreshButton>
@@ -26,10 +26,10 @@ export function AuditPanel({ search, go }: { search: string } & Pick<Navigation,
         {query.data.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的审计记录。" /> : <ResourceTable key={search} label="审计记录表" items={query.data.items} identify={entry => entry.id}
             groupBy={entry => formatTime(entry.created_at_us).slice(0, 10)} groupMode="date"
             columns={[
-              { ...column('时间（UTC）'), width: 160,
+              { ...column('时间（本地时间）'), width: 160,
                 render: (_, entry) => {
                   const time = formatTime(entry.created_at_us)
-                  return <time title={time}>{time === '—' ? time : time.slice(11, -4)}</time>
+                  return <time title={time}>{time === '—' ? time : time.slice(11).split(' ')[0]}</time>
                 } },
               { ...column('操作者 / 动作'), render: (_, entry) => <>
                 <strong>{entry.actor_username || '系统'}</strong><br />{actions[entry.action] ?? entry.action}

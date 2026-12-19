@@ -233,12 +233,16 @@ export function formatTime(us: number | { readonly rawJSON: string }) {
   const remainder = (micros % 1000n + 1000n) % 1000n
   const date = new Date(Number((micros - remainder) / 1000n))
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toISOString().replace('T', ' ').slice(0, -1) + (remainder ? String(remainder).padStart(3, '0') : '') + ' UTC'
+  const pad = (value: number, width = 2) => String(value).padStart(width, '0')
+  const day = [pad(date.getFullYear(), 4), pad(date.getMonth() + 1), pad(date.getDate())].join('-')
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(value => pad(value)).join(':')
+  const fraction = pad(date.getMilliseconds(), 3) + (remainder ? pad(Number(remainder), 3) : '')
+  return day + ' ' + time + '.' + fraction + ' 本地时间'
 }
 
 export function filterTime(us: string | null) {
   if (!us || !/^-?\d{1,19}$/.test(us)) return ''
-  return formatTime({ rawJSON: us }).replace(/(?:\.000)? UTC$/, '')
+  return formatTime({ rawJSON: us }).replace(/(?:\.000)? 本地时间$/, '')
 }
 
 export function datetimeValue(us: string | null) {
@@ -250,7 +254,7 @@ export function timeFilterValue(text: string, original: string | null) {
   // datetime-local 在秒为零时会省略秒。未改动的回填值沿用链接中的微秒边界。
   const value = text.length === 16 ? text + ':00' : text
   if (original && value === datetimeValue(original)) return original
-  return String(BigInt(Date.parse(text + 'Z')) * 1000n)
+  return String(BigInt(Date.parse(text)) * 1000n)
 }
 
 export function filterParams(form: HTMLFormElement, applied: URLSearchParams) {

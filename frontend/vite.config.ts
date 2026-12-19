@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// 固定已有纪元和边界夹具的时区，跨时区用例单独切换。
+if (process.env.VITEST) process.env.TZ = 'UTC'
+
 export default defineConfig({
   plugins: [
     react(),

@@ -74,7 +74,7 @@ function MyActivity({ id, onNavigate }: Pick<Navigation, 'onNavigate'> & { id: s
     <QueryState {...query} />
     {query.data && (query.data.items.length ? <ol className="account-history">
       {query.data.items.map(entry => <li key={entry.id}>
-        <div>{actions[entry.action] ?? entry.action}<small>{formatTime(entry.created_at_us).slice(0, 19)} UTC</small></div>
+        <div>{actions[entry.action] ?? entry.action}<small>{formatTime(entry.created_at_us).slice(0, 19)} 本地时间</small></div>
         <AuditResult result={entry.result} />
       </li>)}
     </ol> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无个人操作记录" />)}
@@ -252,7 +252,7 @@ function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty,
       method="post" action="/api/v1/users" aria-label={user ? '编辑账号' : '新建用户'} onSubmit={submit}>
       {user && <div className="editor-identity">
         <Avatar size={42}>{user.username[0].toUpperCase()}</Avatar>
-        <div><strong>{user.username}</strong><small>创建于 {formatTime(user.created_at_us).slice(0, 19)} UTC</small></div>
+        <div><strong>{user.username}</strong><small>创建于 {formatTime(user.created_at_us).slice(0, 19)} 本地时间</small></div>
         <Tag color={user.registration_pending ? 'gold' : user.enabled ? 'green' : 'default'}>
           {user.registration_pending ? '待审核' : user.enabled ? '已启用' : '已停用'}
         </Tag>
