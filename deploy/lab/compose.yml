@@ -24,7 +24,8 @@ services:
         condition: service_healthy
     volumes:
       - logs:/srv/fixture/export
-      - console:/run/lab
+    tmpfs:
+      - /run/lab:mode=0700
     restart: unless-stopped
 
   host:
@@ -54,7 +55,6 @@ networks:
         - subnet: 172.30.139.0/24
 
 volumes:
-  console:
   keys:
   logs:
   sources:

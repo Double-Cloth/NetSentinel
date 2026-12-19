@@ -37,6 +37,9 @@ it('同一主机的非相邻记录合并，仍只有一组本页批量操作', (
   expect(html.match(/全选本页/g)).toHaveLength(1)
   expect(html).toContain('本页 2 条')
   expect(html).toContain('收起全部主机')
+  expect(html).toContain('选择本页主机 edge 的全部记录')
+  expect(html.match(/aria-expanded="true"/g)).toHaveLength(2)
+  expect(html.match(/table-layout:fixed/g)).toHaveLength(2)
 })
 
 it('日期分隔不引入主机折叠操作', () => {

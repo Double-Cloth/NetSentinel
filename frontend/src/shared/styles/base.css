@@ -26,7 +26,15 @@ button, input, textarea, summary, a { -webkit-tap-highlight-color: transparent; 
 .data-table td, .data-table th { max-width: 350px; overflow-wrap: anywhere; }
 .data-table thead { white-space: nowrap; }
 .data-table .ant-table-tbody th[scope="row"] { background: transparent; }
-.data-table pre { max-width: 38ch; }
+.detail-body { max-height: 62dvh; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; padding: 4px 4px 4px 0; }
+.detail-body pre { margin-block: 4px; }
+.detail-body code { user-select: all; }
+.audit-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 20px; }
+.audit-fields dt { color: var(--muted); }
+.data-table .detail-trigger { display: block; padding-inline: 0; font-size: 13px; }
+.actions .detail-trigger { font-size: 14px; }
+.ant-btn.manage-trigger { color: var(--muted); gap: 4px; }
+.manage-trigger.ant-dropdown-open .chevron { transform: rotate(180deg); }
 button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 fieldset { margin: 0; border: 1px solid var(--border); border-radius: var(--control-radius); padding: 8px 16px; min-width: 0; }
 legend { padding-inline: 4px; }
@@ -145,11 +153,6 @@ details[open] > summary::before { transform: translateY(-65%) rotate(135deg); }
 .ant-select-open .chevron, [aria-expanded="true"] > .chevron { transform: rotate(180deg); }
 .host-toggle[aria-expanded] > .chevron { transform: rotate(-90deg); }
 .host-toggle[aria-expanded="true"] > .chevron { transform: none; }
-.data-table details { margin-top: 4px; }
-.data-table summary { font-size: 13px; }
-.row-actions details { margin-top: 0; }
-.row-actions summary { font-size: 14px; }
-
 summary:hover { text-decoration: underline; text-underline-offset: 4px; }
 pre, code, #rule-json { font-family: var(--mono); font-size: 13px; }
 pre, #rule-json { background: var(--subtle); border-radius: var(--control-radius); white-space: pre-wrap; padding: 16px; line-height: 1.7; }
@@ -196,7 +199,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .page-description { font-size: 14px; }
   .filter-form .field { flex-basis: 100%; max-width: none; }
   .filter-fields { grid-template-columns: 1fr; }
-  .narrow-evidence { display: block; }
   .table-scroll:focus-visible { outline-offset: 2px; }
   .table-scroll {
     /* 滚动时显示边缘阴影，提示还有可以横向查看的列。 */
@@ -207,7 +209,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
       linear-gradient(to left, rgb(18 28 38 / 10%), transparent) right / 12px 100% scroll;
     background-repeat: no-repeat;
   }
-  .responsive-table .wide-evidence { display: none; }
   .finding-info div { grid-template-columns: 1fr; }
   .filter-form, .actions { gap: 10px 8px; }
   .filter-form button, .actions button { flex: 1 1 auto; }
@@ -254,7 +255,14 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .settings-nav .short-label { display: inline; }
   .back-link, summary, .actions a { min-height: 44px; }
   summary { align-content: center; }
-  /* 小屏将同一行的数据按列名排列，仍用原来的表头和操作元素。 */
+  .table-scroll:has(.responsive-table) { background: none; }
+}
+
+/* 根据表格实际可用宽度切换布局，包含平板、侧栏和对话框。 */
+.table-scroll:has(.responsive-table) { container-type: inline-size; }
+@container (width < 820px) {
+  .narrow-evidence { display: block; }
+  .responsive-table .wide-evidence { display: none; }
   .table-scroll .data-table.responsive-table, .responsive-table table { display: block; min-width: 0; }
   .responsive-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .responsive-table tbody, .responsive-table tr { display: block; }
@@ -264,8 +272,7 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .responsive-table tr:first-child { padding-top: 0; }
   .responsive-table tr:last-child { padding-bottom: 0; }
   .table-scroll .responsive-table [data-label]:not(.wide-evidence) {
-    position: relative;
-    display: block;
+    display: flow-root;
     min-height: 30px;
     max-width: none;
     border: none;
@@ -274,17 +281,16 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .responsive-table [data-label]::before {
     content: attr(data-label);
     content: attr(data-label) / "";
-    position: absolute;
-    left: 2px; width: 35%;
+    /* 标签换行时一起撑高单元格，防止压住下一行。 */
+    float: left; width: 57%; margin-left: -61%;
     font-size: 13px;
     color: var(--muted);
     font-weight: 400;
   }
-  .responsive-table [data-label]:has(button)::before { top: 15px; }
+  .responsive-table [data-label]:has(> button:only-child, > .actions:only-child button, > .ant-checkbox-wrapper)::before { margin-top: 10px; }
   .responsive-table td:has(.actions) .actions { gap: 4px 12px; }
   .responsive-table a { max-width: 100%; }
   .responsive-table .actions { align-items: center; }
-  .table-scroll:has(.responsive-table) { background: none; }
 }
 
 .panel > form + p, .panel > [role="alert"]:not(:empty) { margin-top: 16px; }
@@ -311,12 +317,15 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .business-form .role-options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 .role-options .ant-radio-wrapper { align-items: baseline; margin: 0; }
 .role-options small { display: block; margin-top: 4px; }
-@media (max-width: 760px) {
+@container (width < 820px) {
   .table-scroll .responsive-table td[data-label="操作"]:has(.row-actions) { padding-left: 4px; }
   .responsive-table td[data-label="操作"]:has(.row-actions)::before { display: none; }
   .table-scroll .responsive-table td[data-label="操作"]:has(.row-actions > .wide-evidence:only-child) { display: none; }
-  .row-actions a, .row-actions .ant-btn-link, .selection-bar .ant-checkbox-wrapper,
+  .responsive-table .row-actions a, .responsive-table .ant-btn-link,
   .responsive-table .ant-checkbox-wrapper { min-height: 44px; align-items: center; }
+}
+@media (max-width: 760px) {
+  .selection-bar .ant-checkbox-wrapper { min-height: 44px; align-items: center; }
   .selection-bar .muted { margin-right: auto; }
 }
 
@@ -331,16 +340,34 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .list-dialog .business-form { max-width: none; }
 .table-group { margin-top: 12px; }
 .table-group .table-scroll { margin-top: 4px; }
-.table-group .host-toggle {
-  display: flex; justify-content: flex-start; width: 100%; gap: 10px; min-height: 44px;
-  height: auto; padding: 10px 14px; color: var(--accent); background: var(--accent-soft); white-space: normal;
+.host-group { border: 1px solid var(--border); border-radius: 12px; }
+.host-heading { display: flex; align-items: center; background: var(--subtle); border-radius: inherit; }
+.host-heading:has([aria-expanded="true"]) { border-radius: 11px 11px 0 0; }
+.host-heading:has(.ant-checkbox-checked, .ant-checkbox-indeterminate) { background: var(--accent-soft); }
+.host-heading .ant-checkbox-wrapper { padding: 14px; align-items: center; }
+.host-toggle {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left;
+  font: inherit; font-size: 16px; border: 0; background: transparent; color: var(--text); cursor: pointer;
+  padding: 11px 16px 11px 0; border-radius: var(--control-radius);
 }
-.host-toggle strong { min-width: 0; text-align: left; overflow-wrap: anywhere; }
-.host-toggle span.muted { margin-left: auto; font-weight: 400; font-size: 13px; flex: none; }
+.host-toggle:focus-visible { outline-offset: -3px; }
+.host-toggle:hover, .host-count span, .host-icon { color: var(--accent); }
+.host-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; background: var(--accent-soft); }
+.host-toggle strong { min-width: 0; overflow-wrap: anywhere; }
+.host-count { margin-left: auto; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.host-count span { font-weight: 600; margin-right: 14px; }
+.host-group .table-scroll { margin: 0; border-radius: 0 0 11px 11px; }
+.host-group .ant-table-thead > tr > th.ant-table-cell {
+  background: transparent; font-size: 13px; color: var(--muted); padding-block: 9px;
+}
+.host-group .ant-table-tbody > tr:last-child > .ant-table-cell { border-bottom: 0; }
 .selection-bar .toggle-groups { margin-left: auto; order: 1; }
 .day-divider { display: flex; gap: 10px; align-items: center; color: var(--accent); margin: 22px 0 10px; font-size: 14px; }
 .day-divider::after { content: ""; height: 1px; flex: 1; background: var(--control); }
-.table-group .data-table table { table-layout: fixed; }
+.table-group .data-table thead { white-space: normal; }
+@container (820px <= width < 1080px) {
+  .table-group .data-table .ant-table-cell { padding-inline: 8px; }
+}
 @media (min-width: 761px) {
   .table-group .data-table:has(.row-actions) th:last-child { width: 22%; }
 }
@@ -349,8 +376,13 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .filter-toggle .chevron { margin-left: auto; }
   .filter-toolbar + div:not([hidden]) { padding: 12px; }
   .filter-actions button[value="mine"] { order: 1; }
-  .table-group .host-toggle { gap: 6px; padding-inline: 8px; }
-  .host-toggle span.muted { max-width: 95px; text-align: right; }
+  .host-toggle { gap: 8px; font-size: 14px; min-height: 58px; padding: 8px 10px 8px 0; }
+  .host-heading .ant-checkbox-wrapper { padding-inline: 10px; }
+  .host-count { font-size: 12px; text-align: right; }
+  .host-count span { display: block; margin: 0; }
+  .host-icon { width: 24px; height: 24px; }
+  .host-group .table-scroll { padding: 8px 10px; }
+  .host-group .row-actions { column-gap: 10px; }
   .selection-bar .toggle-groups { flex: none; padding-inline: 0; }
 }
 
@@ -386,7 +418,7 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   }
   .content, .auth-content, .task-report, .role-banner, .metric-values,
   #navigation.is-open, #metrics-range:not([hidden]), .filter-toolbar + div:not([hidden]),
-  .host-toggle + .table-scroll, details[open] > :not(summary), .query-error, .error-message:not(:empty) {
+  .host-heading + .table-scroll, details[open] > :not(summary), .query-error, .error-message:not(:empty) {
     animation: reveal .18s ease-out;
   }
   .nav-link[aria-current]::after, .severity-bar { transform-origin: left; animation: draw .24s ease-out; }

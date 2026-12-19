@@ -3,17 +3,17 @@ import { settingsPath } from '../features/notifications/delivery'
 export const modules = [
   { path: '/', label: '工作台', icon: 'home' },
   { path: '/alerts', label: '告警', icon: 'bell' },
-  { path: '/sources', label: '日志源主机', icon: 'server', groupStart: true },
-  { path: '/datasets', label: '数据集', icon: 'database' },
   { path: '/rules', label: '规则库', icon: 'layers' },
+  { path: '/sources', label: '源主机', icon: 'server', groupStart: true },
+  { path: '/datasets', label: '数据集', icon: 'database' },
   { path: '/tasks', label: '分析任务', icon: 'task' },
-  { path: '/audit', label: '审计', icon: 'audit', groupStart: true },
-  { path: '/settings', label: '系统设置', icon: 'settings' },
+  { path: '/settings', label: '系统设置', icon: 'settings', groupStart: true },
 ] as const
 
 export const settingsLinks = [
   { path: '/settings', label: '账号与权限', icon: 'users', short: '账号权限' },
   { path: settingsPath, label: '飞书通知与投递记录', icon: 'bell', short: '飞书通知' },
+  { path: '/audit', label: '审计记录', icon: 'audit', short: '审计记录' },
   { path: '/settings/logs', label: '日志数据管理', icon: 'database', short: '日志数据' },
 ] as const
 

@@ -1,3 +1,4 @@
+import { DetailDialog } from '../../shared/ui/DetailDialog'
 import { describeRule } from './explainFinding'
 import { decodeExactJSON } from '../../shared/api/client'
 import { HostRules } from './HostRules'
@@ -71,7 +72,7 @@ export function RulesPanel({ session, search, onNavigate, go }: { session: Sessi
           }}
           columns={[
             { ...column('规则'), rowScope: 'row',
-              render: (_, rule) => <>{rule.name} <small>{rule.rule_id}</small><details><summary>触发条件</summary>{describeRule(rule.snapshot.spec)}</details></> },
+              render: (_, rule) => <>{rule.name} <small>{rule.rule_id}</small><DetailDialog label="触发条件" title={rule.rule_id + ' · 触发条件'}>{describeRule(rule.snapshot.spec)}</DetailDialog></> },
             { ...column('类型 / 来源'),
               render: (_, rule) => <>{ruleKinds[rule.type]} / {rule.source.toUpperCase()}</> },
             { ...column('最新版本'), render: (_, rule) => 'v' + rule.snapshot.version },

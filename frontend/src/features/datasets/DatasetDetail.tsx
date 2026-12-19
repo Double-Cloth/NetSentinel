@@ -1,3 +1,4 @@
+import { DetailDialog } from '../../shared/ui/DetailDialog'
 import { displayValue } from '../analysis/explainFinding'
 import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable } from '../../shared/ui/ResourceTable'
@@ -100,7 +101,7 @@ export function DatasetDetail({ id, session, search, onNavigate, go }: Navigatio
           <ResourceTable key={queryParams.toString() + view} label="有序事件" responsive={false} identify={item => String(item.event_id)} items={query.data.items as LogEvent[]}
             columns={[
               { title: '序号 / 时间（UTC）', key: '序号 / 时间（UTC）',
-                render: (_, event) => <>#{event.event_index}<br />{formatTime(event.event_time_us)}<details><summary>UTC 微秒</summary><code>{JSON.stringify(event.event_time_us)}</code></details></> },
+                render: (_, event) => <>#{event.event_index}<br />{formatTime(event.event_time_us)}<DetailDialog title="UTC 微秒"><code>{JSON.stringify(event.event_time_us)}</code></DetailDialog></> },
               { title: '类型 / 来源 IP', key: '类型 / 来源 IP',
                 render: (_, event) => <>{displayValue('kind', event.kind)}<br />{event.src_ip}</> },
               { title: '用户 / HTTP', key: '用户 / HTTP',

@@ -1,3 +1,4 @@
+import { DetailDialog } from '../../shared/ui/DetailDialog'
 import { displayValue } from './explainFinding'
 import { column } from '../../shared/ui/column'
 import { Table } from 'antd'
@@ -21,7 +22,7 @@ export function EvidenceTimeline({ items, onNavigate }: { items: TimelineItem[] 
         { ...column('来源 / 原始位置'),
           render: (_, item) => {
             const target = `/datasets/${item.dataset_id}?view=lines&line=${item.raw_ref.line_no}`
-            return <>{item.src_ip && <>{item.src_ip} · {item.username ?? ''}<br /></>}<a href={target} onClick={event => onNavigate(event, target)}>查看原始第 {item.raw_ref.line_no} 行</a><details><summary>数据集编号</summary><code>{item.dataset_id}</code></details></>
+            return <>{item.src_ip && <>{item.src_ip} · {item.username ?? ''}<br /></>}<a href={target} onClick={event => onNavigate(event, target)}>查看原始第 {item.raw_ref.line_no} 行</a><DetailDialog title="数据集编号"><code>{item.dataset_id}</code></DetailDialog></>
           } },
       ]} />
   </div>

@@ -45,6 +45,12 @@ class WorkbenchTests(unittest.TestCase):
             result.remembered = (root / ".lab-access-fixture").exists()
             return result
 
+    def test_explicit_lab_launch_recreates_only_stream(self):
+        for target in ("test", "lab", "all"):
+            result = self.run_script("start", "", target)
+            self.assertIn("up --build -d --wait host", result.stdout)
+            self.assertIn("up --build -d --wait --no-deps --force-recreate stream", result.stdout)
+
     def test_existing_lab_access(self):
         for action, operation in [("start", "up"), ("stop", "stop")]:
             result = self.run_script(action, "netsentinel-lab_sources")
@@ -81,20 +87,22 @@ class LabTests(unittest.TestCase):
     def setUp(self):
         self.stream = Stream()
 
-    def test_console_password_reused(self):
+    def test_console_password_rotates_on_start(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder, "password")
             password = console_password(path)
             self.assertRegex(password, r"^[A-Za-z0-9_-]{22}$")
-            self.assertEqual(console_password(path), password)
             self.assertEqual(path.read_text().strip(), password)
-            if sys.platform != "win32":
-                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            for invalid in ("", "broken", password + "\nextra"):
-                path.write_text(invalid)
-                with self.assertRaises(ValueError):
-                    console_password(path)
-                self.assertEqual(path.read_text(), invalid)
+            for previous in (password, "", "broken"):
+                path.write_text(previous)
+                if sys.platform != "win32":
+                    path.chmod(0o644)
+                current = console_password(path)
+                self.assertNotEqual(current, password)
+                self.assertRegex(current, r"^[A-Za-z0-9_-]{22}$")
+                self.assertEqual(path.read_text().strip(), current)
+                if sys.platform != "win32":
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_idle_until_explicit_start(self):
         with patch.object(self.stream, "emit") as emit, patch("time.monotonic") as clock:

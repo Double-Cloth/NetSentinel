@@ -1,5 +1,5 @@
 import { Icon } from './Icon'
-import { Alert, App, Button, Checkbox, Input, Modal, Table, type TableColumnsType } from 'antd'
+import { Alert, App, Button, Checkbox, Dropdown, Input, Modal, Table, type TableColumnsType } from 'antd'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import { errorMessage, jsonRequest, requestAPI } from '../api/business'
@@ -43,6 +43,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
     if (rows) rows.push(item)
     else groups.set(key, [item])
   }
+  const anyCollapsed = Array.from(groups.keys()).some(name => collapsed.has(name))
   const [selection, setSelection] = useState<string[]>([])
   const [pending, setPending] = useState('')
   const [failures, setFailures] = useState<string[]>([])
@@ -102,12 +103,16 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
       const eligible = rows.filter(item => !command.available || command.available(item))
       if (!eligible.length) return null
       const text = batch ? '批量' + command.label + '（' + eligible.length + '）' : command.label
-      const button = <Button key={command.label} type={batch ? 'default' : 'link'} danger={command.danger}
+      if (command.group) return <Dropdown key={command.label} trigger={['click']} disabled={busy} autoFocus
+        menu={{ items: [{ key: command.label, label: text, danger: command.danger }], onClick: () => void execute(command, eligible) }}>
+        <Button type="link" className="manage-trigger" disabled={busy} aria-haspopup="menu"
+          aria-label={batch ? command.group : command.group + ' ' + describe(rows[0])}>
+          {command.group}<Icon name="down" />
+        </Button>
+      </Dropdown>
+      return <Button key={command.label} type={batch ? 'default' : 'link'} danger={command.danger}
         aria-label={batch ? text : text + ' ' + describe(rows[0])} disabled={busy}
         onClick={() => void execute(command, eligible)}>{text}</Button>
-      return command.group ? <details className="dataset-management" key={command.label}>
-        <summary>{command.group}</summary>{button}
-      </details> : button
     })
   }
 
@@ -134,7 +139,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
   }
   function table(rows: T[], name: string) {
     return <div className="table-scroll" role="region" aria-label={name} tabIndex={0}>
-      <Table<T> className={'data-table' + (responsive ? ' responsive-table' : '')} pagination={false}
+      <Table<T> tableLayout={groupBy ? 'fixed' : 'auto'} className={'data-table' + (responsive ? ' responsive-table' : '')} pagination={false}
         rowKey={identify} dataSource={rows} rowClassName={item => ids.has(identify(item)) ? 'ant-table-row-selected' : ''}
         columns={[selectionColumn, ...columns, ...((actions || commands.length) ? [actionColumn] : [])]} />
     </div>
@@ -145,8 +150,8 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
         onChange={() => setSelection(all ? [] : items.map(identify))}>全选本页</Checkbox>
       <span className="muted" role="status">{pending ? '正在' + pending + '…' : '已选 ' + selected.length + ' 项'}</span>
       {groupBy && groupMode === 'host' && groups.size > 1 && <Button className="toggle-groups" type="text"
-        onClick={() => setCollapsed(collapsed.size ? new Set() : new Set(groups.keys()))}>
-        {collapsed.size ? '展开全部主机' : '收起全部主机'}
+        onClick={() => setCollapsed(anyCollapsed ? new Set() : new Set(groups.keys()))}>
+        {anyCollapsed ? '展开全部主机' : '收起全部主机'}
       </Button>}
       {!!selected.length && <>
         <Button type="text" disabled={!!pending} onClick={() => setSelection([])}>取消选择</Button>
@@ -160,18 +165,31 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
       const date = groupMode === 'date'
       const open = date || !collapsed.has(name)
       const checked = rows.filter(row => ids.has(identify(row))).length
-      return <div key={name} className="table-group">
+      return <div key={name} className={date ? 'table-group' : 'table-group host-group'}>
         {date ? <h3 className="day-divider"><Icon name="calendar" size={16} />{name} UTC</h3> :
-          <Button type="text" className="host-toggle" aria-expanded={open} onClick={() => {
-            const next = new Set(collapsed)
-            if (open) next.add(name)
-            else next.delete(name)
-            setCollapsed(next)
-          }}>
-            <Icon name="down" /><Icon name="server" />
-            <strong>{name}</strong>
-            <span className="muted">本页 {rows.length} 条{checked > 0 && ' · 已选 ' + checked + ' 条'}</span>
-          </Button>}
+          <div className="host-heading">
+            <Checkbox aria-label={'选择本页主机 ' + name + ' 的全部记录'} disabled={!!pending}
+              checked={checked === rows.length} indeterminate={checked > 0 && checked < rows.length}
+              onChange={event => {
+                const next = new Set(selected.map(identify))
+                for (const row of rows) {
+                  if (event.target.checked) next.add(identify(row))
+                  else next.delete(identify(row))
+                }
+                setSelection([...next])
+              }} />
+            <button type="button" className="host-toggle" aria-expanded={open} onClick={() => {
+              const next = new Set(collapsed)
+              if (open) next.add(name)
+              else next.delete(name)
+              setCollapsed(next)
+            }}>
+              <span className="host-icon"><Icon name="server" size={20} /></span>
+              <strong>{name}</strong>
+              <span className="host-count">{checked > 0 && <span>已选 {checked} 条</span>}本页 {rows.length} 条</span>
+              <Icon name="down" />
+            </button>
+          </div>}
         {open && table(rows, name + ' · ' + label)}
       </div>
     })}

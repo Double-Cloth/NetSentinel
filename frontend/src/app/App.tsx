@@ -79,7 +79,8 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
       case '/settings/logs': return canPurge ? <LogDataPanel session={session} />
         : <Alert showIcon type="error" title="仅管理员可以管理平台日志数据。" />
       case '/settings': return <UsersPanel {...props} />
-      case '/audit': return <AuditPanel search={search} go={go} />
+      case '/audit': return can('audit.read') ? <AuditPanel search={search} go={go} />
+        : <Alert showIcon type="error" title="当前账号没有查阅审计记录的权限。" />
       default: return <section className="panel"><p>此地址没有对应的页面，请检查链接。</p>
         <a href="/" onClick={event => navigate(event, '/')}>返回工作台</a></section>
     }
@@ -132,7 +133,7 @@ export function App({ session, logoutPending, logoutError, onLogout }: AppProps)
             </CreateButton>}
           </div>}
           {page?.path === '/settings' && <nav className="view-links settings-nav" aria-label="设置分类">
-            {settingsLinks.filter(item => item.path !== '/settings/logs' || canPurge).map(item => <a key={item.path} href={item.path} aria-label={item.label}
+            {settingsLinks.filter(item => (item.path !== '/settings/logs' || canPurge) && (item.path !== '/audit' || can('audit.read'))).map(item => <a key={item.path} href={item.path} aria-label={item.label}
               aria-current={route.tab?.path === item.path ? 'page' : undefined}
               onClick={event => navigate(event, item.path)}><Icon name={item.icon} size={17} /><span className="wide-label">{item.label}</span><span className="short-label">{item.short}</span></a>)}
           </nav>}
