@@ -76,18 +76,23 @@
 
 | 方法与路径 | 权限 | 请求与成功结果 |
 | --- | --- | --- |
-| `GET /api/v1/log-sources/options` | 管理 | 返回未绑定的授权条目数组，每项仅含 `source_ref,label`，地址、路径及连接凭据由部署者管理 |
-| `POST /api/v1/log-sources` | 管理，需键 | 来源配置加可选 `source_ref`，缺省或空值仅允许 `enabled=false`，此时登记待授权主机，201 返回来源。同一授权条目重复绑定返回 409 `SOURCE_ALREADY_BOUND` |
+| `GET /api/v1/log-sources/options` | 管理 | 返回未绑定的部署条目数组，每项仅含 `source_ref,label` |
+| `GET /api/v1/log-sources/connection-options` | 管理 | 返回授权范围 `targets`、主机公钥文件名 `host_keys`、客户端密钥文件名 `client_keys`，均为数组，未开放时为空 |
+| `POST /api/v1/log-sources` | 管理，需键 | 来源配置可附 `connection` 或 `source_ref`，两者都不提供时仅允许 `enabled=false`，此时登记待授权主机，201 返回来源。同一授权条目重复绑定返回 409 `SOURCE_ALREADY_BOUND` |
 | `GET /api/v1/log-sources` | 全部 | 来源分页，支持 `q`（主机名或 ID）、`format,health`，默认按名称、ID 排序。`order=attention` 在分页前优先显示失败、积压、未采集、正常、已停用的来源，同组沿用默认排序 |
-| `GET /api/v1/log-sources/{id}` | 全部 | 返回单个来源及其断点，已删除的主机仅供查阅历史 |
+| `GET /api/v1/log-sources/{id}` | 全部 | 返回单个来源及其断点。仅管理员在开放手动配置时可见可解析的 `connection`。已删除的主机仅供查阅历史，不返回连接 |
 | `DELETE /api/v1/log-sources/{id}` | 管理 | JSON 提交 `row_version`。停止调度并释放授权，保留历史。成功返回 200 和 `{deleted:true}`，重复删除不重复审计。未知来源返回 404，版本冲突或存在排队、运行中的尝试返回 409 `VERSION_CONFLICT` 或 `SOURCE_BUSY` |
-| `PATCH /api/v1/log-sources/{id}` | 管理 | 提交 `row_version` 及完整来源配置，返回新版本的来源，待授权主机可用 `source_ref` 一次性绑定未占用的授权条目，已绑定主机不得更换绑定。过期版本返回 409 `VERSION_CONFLICT` |
+| `PATCH /api/v1/log-sources/{id}` | 管理 | 提交 `row_version` 及完整来源配置，返回新版本的来源，待授权主机可用 `source_ref` 一次性绑定未占用的授权条目，也可提交完整 `connection` 修改连接。省略连接字段沿用原配置。过期版本返回 409 `VERSION_CONFLICT` |
 | `POST /api/v1/log-sources/{id}/test` | 管理，需键 | `row_version`，202 返回 `attempt_id`，停用时也可测试。最多检查 256 KiB、100 行，不推进断点 |
 | `POST /api/v1/log-sources/{id}/retry` | 管理，需键 | `row_version`，202 返回 `attempt_id`。停用返回 409 `SOURCE_DISABLED`，已有活动尝试返回 409 `SOURCE_BUSY` |
 | `GET /api/v1/log-sources/{id}/attempts` | 全部 | 采集尝试分页，按创建时间倒序，支持 `kind,status,from_us,to_us` |
 | `GET /api/v1/log-sources/{id}/attempts/{attempt_id}` | 全部 | 读取该来源下的尝试。仅管理员可在测试完成后 10 分钟内读取可选 `preview[]`，每项含 `line_no,status` 和可选 `code` |
 
-来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`last_success_age_us` 是服务端查询时刻距上次采集成功的微秒数，无成功记录或时钟倒退时为 `null`。`health` 取 `pending,disabled,failed,backlogged,uncollected,healthy`。已删除来源仅在详情中返回 `deleted` 状态，从列表中排除，更新和发起新测试、重试均返回 404。再次添加使用新 ID 和独立断点。待授权主机（`pending`）不能启用，测试和重试返回 409 `SOURCE_PENDING`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。部署清单可逐源开启[受控交接](../ADR/013_受控日志轮转与跨代次回放.md)。交接声明无效或未获启用时返回 `SOURCE_GENERATION_INVALID`，前代、长度、锚点或历史代次冲突返回 `SOURCE_HANDOFF_MISMATCH`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
+`connection` 包含 `address`（字面 IP 和端口，IPv6 用方括号）、`user`（至多 64 字节）、`log_path,generation_path`（不同的规范绝对文件路径，分别至多 1024 字节）、`host_key_file,private_key_file`（从选项选择文件名）和可选的 `allow_generation_handoff`（默认关闭）。仅使用[部署授权范围](../Implementation/v0.1.0_定时采集与发布验收.md#管理员表单)。不接受密钥内容。校验失败返回 422 和字段路径。列表、写入响应和审计不包含连接参数。
+
+相同目标、账号和路径组合不允许重复绑定。排队或运行中不能改连接（409 `SOURCE_BUSY`）。已有代次时改变地址、账号或任一路径返回 409 `SOURCE_REPLACE_REQUIRED`。用户确认后按原版本再次 PATCH，附 `replace_source=true,enabled=false`。同一事务归档原来源并创建独立来源，200 返回新 ID、版本 1 和空断点。原来源保留历史。仅修改密钥引用或轮转开关可沿用断点。
+
+来源在配置之外返回 `id,row_version,health,last_success_at_us,next_collection_at_us,last_error,next_offset,next_line` 及可选 `generation`。`last_success_age_us` 是服务端查询时刻距上次采集成功的微秒数，无成功记录或时钟倒退时为 `null`。`health` 取 `pending,disabled,failed,backlogged,uncollected,healthy`。已删除来源仅在详情中返回 `deleted` 状态，从列表中排除，更新和发起新测试、重试均返回 404。再次添加使用新 ID 和独立断点。待授权主机（`pending`）不能启用，测试和重试返回 409 `SOURCE_PENDING`。尝试有 `id,source_id,source_row_version,kind,status,created_at_us,finished_at_us,batch_id,consumed_bytes,valid_lines,ignored_lines,error_lines,error`。`kind` 取 `scheduled,retry,test`，`status` 取 `queued,running,succeeded,failed`。`batch_id` 可为 `null`，例如测试或暂无完整新行。非空的 `last_error` 或 `error` 含 `code,phase,message`。管理员表单或部署清单可逐源开启[受控交接](../ADR/013_受控日志轮转与跨代次回放.md)。交接声明无效或未获启用时返回 `SOURCE_GENERATION_INVALID`，前代、长度、锚点或历史代次冲突返回 `SOURCE_HANDOFF_MISMATCH`。遇到代次变化或断点不匹配时，先按[采集与恢复说明](../Implementation/v0.1.0_定时采集与发布验收.md)核对来源。
 
 ## 数据集与原始证据
 

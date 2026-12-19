@@ -119,6 +119,8 @@ docker compose up --build -d --wait
 
 打开[工作台](http://127.0.0.1:8088)，继续使用原账号。服务已运行时直接访问即可。无需重复初始化管理员。
 
+升级到含 [0017](backend/migrations/0017_source_connection.sql) 的版本时，旧主机继续使用原授权条目和断点。表单配置保存在 SQLite，备份需同时保管卷外密钥目录和授权范围。
+
 升级到含 [0016](backend/migrations/0016_active_alerts.sql) 的版本时，迁移会为待处置告警建立索引。大库需预留建索引的时间与磁盘空间。旧版 API 会拒绝已升级的库，回滚时用对应版本的迁移前备份。
 
 更新源码前先[停机](#停止服务)并[备份数据卷](Documentation/Implementation/WP-18_离线数据卷备份恢复.md)，再按首次启动命令重新构建。另见[版本回滚](Documentation/Implementation/WP-18_版本回滚演练.md)。
@@ -244,9 +246,13 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 
 ## 接入授权日志源
 
-默认部署可以直接补录文件。要定时拉取，请按[只读 SFTP 部署说明](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#部署配置)准备授权清单和密钥，将 `NETSENTINEL_SOURCES_HOST_DIR` 指向仓库外的受控目录。按[授权采集](#授权采集)启动。
+默认部署可以直接补录文件。要定时拉取，请按[只读 SFTP 部署说明](Documentation/Implementation/v0.1.0_定时采集与发布验收.md#部署配置)准备专用只读密钥目录，将 `NETSENTINEL_SOURCES_HOST_DIR` 指向该目录。用 `NETSENTINEL_SOURCE_TARGETS` 一次性限定表单可连接的 IP 或网段和端口，例如 `192.0.2.0/24:22`。按[授权采集](#授权采集)启动，无需创建 `sources.json`。
 
-管理员从侧栏进入「源主机」，点击「添加主机」，填写来源主机名、日志格式和采集间隔。没有可用授权条目时可先保存，主机显示为「待授权」。部署者更新外部 `sources.json` 并重启 API 后，在主机详情刷新授权条目，选择并保存绑定。已有授权条目也可在添加时直接绑定。绑定后不能更换目标，建议先测试连接，再启用定时采集。
+1. 管理员进入「源主机」→「添加主机」，填写主机名、解析格式和间隔。已有主机点「查看与编辑」。
+2. 选择「手动配置 SFTP」，填写 IP、端口、只读账号、日志和代次文件路径，选择已核验的主机公钥及客户端私钥文件名。只有导出端支持交接声明时才开启受控轮转。
+3. 保存后点「测试连接与预览」，核对结果再启用定时采集。修改表单无需重启。尚未准备好连接时选「稍后配置」。原有清单仍可用，编辑其中的连接参数并保存后，该主机改用数据库配置。
+
+已有断点时，更换地址、端口、账号或任一文件路径会提示确认。确认后原主机移出列表并保留历史，新目标保持停用，启用后从头读取，可能重复告警。只更换密钥引用、轮转选项或采集计划会保留断点。
 
 管理员可在主机列表点「删除主机」并确认。采集或连接测试排队中、执行中时，请等待结束后重试。删除会停止调度并释放绑定，保留已有批次、告警和采集记录。重新添加会从头读取，可能再次触发告警。若只想暂停并保留断点，请在详情里取消勾选「启用定时采集」并保存。
 
@@ -300,6 +306,7 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 | `NETSENTINEL_ADDR`、`NETSENTINEL_DATA_DIR` | Go 进程默认 `127.0.0.1:8080`、`./data`。Compose 容器内固定为 `0.0.0.0:8080`、`/data` |
 | `NETSENTINEL_PUBLIC_ORIGIN` | 精确到协议、主机和非默认端口，不带路径。未配置时仅接受回环主机的写入来源 |
 | `NETSENTINEL_SOURCES_HOST_DIR`、`NETSENTINEL_SOURCES_DIR` | 前者由[采集覆盖配置](deploy/compose.sources.yml)只读挂载，后者由 Go 进程读取。不启用时可继续补录 |
+| `NETSENTINEL_SOURCE_TARGETS` | 逗号分隔的 SFTP 目标范围，如 `192.0.2.10:22,[2001:db8::/64]:2222`。未设置时仅支持旧清单和待授权登记 |
 | `NETSENTINEL_NOTIFICATION_KEY` | 飞书配置加密密钥，按[密钥说明](Documentation/Implementation/WP-15_飞书通知与事务Outbox.md)注入，独立于卷备份保存 |
 
 根目录 `.env` 供 Compose 读取。直接启动 Go 时通过进程环境传入配置。出现故障时先看 `docker compose ps -a` 和 `docker compose logs --tail=60 migrate api web`。登录后可在工作台区分存储、目录、日志源和投递状态。API 错误携带的请求标识对应服务端 `request_id`。排障时只分享脱敏信息。

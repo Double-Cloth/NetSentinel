@@ -78,8 +78,46 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .purge-scope { padding: var(--inset); border-radius: var(--radius); background: var(--subtle); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: var(--gap); }
 .purge-scope dt { color: var(--muted); }
 .purge-scope dd { font-size: 24px; }
-.source-workspace .form-actions { justify-content: flex-start; }
-.source-workspace .field-heading button { height: auto; min-height: 30px; padding: 0 4px; }
+.source-identity, .source-links, .source-identity h2, .source-links a, .source-fields h3 {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.source-identity, .source-links { flex-wrap: wrap; gap: 8px 20px; }
+.source-identity svg, .source-fields h3 svg { color: var(--primary); }
+.source-summary { display: grid; grid-template-columns: 1fr .8fr 1.7fr 1.7fr .9fr .9fr; gap: 16px; }
+.source-summary dt { color: var(--muted); font-size: 13px; margin-bottom: 5px; }
+.source-links { margin-top: 16px; }
+.source-links a { gap: 3px; }
+.source-form.business-form { max-width: none; container-type: inline-size; }
+.source-fields { display: grid; gap: var(--inset); }
+.source-fields h3 { margin: 0; }
+.source-fields .connection-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.source-form + search { border-top: 1px solid var(--border); padding-top: var(--inset); }
+.source-plan, .source-connection, .source-endpoint {
+  display: grid; align-content: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
+}
+.source-endpoint { grid-template-columns: minmax(0, 1fr) 90px; gap: 10px; }
+.source-plan > :not(.field), .source-fields .full { grid-column: 1 / -1; }
+.source-connection { border-top: 1px solid var(--border); padding-top: var(--inset); }
+.source-form .field-heading button { height: auto; min-height: 26px; padding: 0 4px; }
+.source-form .form-actions small { margin-right: auto; }
+@container (min-width: 810px) {
+  .source-fields:has(.source-connection) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .source-connection { border: 0; border-left: 1px solid var(--border); padding: 0 0 0 var(--inset); }
+  .source-plan:only-child { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .source-plan:only-child .field.full { grid-column: span 2; }
+}
+@container (max-width: 540px) {
+  .source-connection { grid-template-columns: minmax(0, 1fr); }
+  .source-form .form-actions small { flex-basis: 100%; }
+}
+@media (max-width: 1330px) {
+  .source-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .source-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .source-links a, .source-form .ant-checkbox-wrapper { min-height: 44px; align-items: center; }
+  .source-workspace .section-heading .actions { width: 100%; justify-content: start; }
+}
 .filter-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px 12px; }
 .filter-form .field { flex: 1 1 150px; max-width: 340px; }
 .filter-form .field-time { flex: 1 1 250px; }
@@ -185,15 +223,6 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
 .finding-info dt, .finding-info dd { padding: 10px 14px; }
 .finding-info dt { background: var(--subtle); color: var(--muted); }
 
-@media (min-width: 1161px) {
-  .source-workspace:has([aria-labelledby="edit-source-heading"]) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--gap);
-  }
-  .source-workspace .section-heading { min-height: 48px; }
-  .source-workspace .field:has(#source-ref) { grid-column: 1 / -1; }
-}
 @media (min-width: 1200px) {
   .alert-detail { display: grid; align-items: start; grid-template-columns: minmax(0, 1.85fr) minmax(340px, 1fr); gap: var(--gap); }
   .alert-detail .section-heading .disposition-link { display: none; }
@@ -231,7 +260,7 @@ details + .overview-row { border-top: 1px solid var(--border); margin: 18px 0 8p
   .section-heading .result-count { order: 1; flex-basis: 100%; }
   .section-heading .actions { flex: 1 1 auto; justify-content: flex-end; }
   .section-heading .actions button { flex: 0 1 auto; }
-  .data-table .ant-btn-link, .source-workspace .field-heading button { min-height: 44px; }
+  .data-table .ant-btn-link, .source-form .field-heading button { min-height: 44px; }
   .management-actions button { width: 100%; }
 }
 

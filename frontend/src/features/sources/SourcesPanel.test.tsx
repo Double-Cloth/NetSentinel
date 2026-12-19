@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as business from '../../shared/api/business'
 import { RecentSources } from '../overview/RecentSources'
+import { asConnection, connectionDraft } from './ConnectionFields'
 import { SourceDetail, SourcesPanel } from './SourcesPanel'
 import { watchSuccessAge } from './SuccessAge'
 
@@ -76,4 +77,33 @@ it('已删除主机的历史链接不再提供管理操作', () => {
   expect(html).toContain('主机已删除')
   expect(html).toContain('查看此来源的采集批次')
   expect(html).not.toMatch(/编辑采集设置|测试连接与预览|重试采集/)
+})
+
+it('地址与端口独立编辑，正确处理网段、单个目标和 IPv6', () => {
+  expect(connectionDraft(undefined, ['192.0.2.0/24:2222'])).toMatchObject({ ip: '', port: '2222' })
+  const draft = connectionDraft(undefined, ['[2001:db8::1]:22'])
+  expect(draft).toMatchObject({ ip: '2001:db8::1', port: '22' })
+  expect(asConnection({ ...draft, port: '2222' }).address).toBe('[2001:db8::1]:2222')
+  expect(asConnection({ ...draft, ip: '192.0.2.5' }).address).toBe('192.0.2.5:22')
+})
+
+it('管理员可编辑连接与轮转，审计者不请求密钥选项', () => {
+  const connection = { address: '192.0.2.5:22', user: 'reader', log_path: '/export/ssh.log', generation_path: '/export/generation',
+    host_key_file: 'host.pub', private_key_file: 'client', allow_generation_handoff: true }
+  const mock = vi.spyOn(business, 'useAPI').mockImplementation(path => ({
+    data: path === '/log-sources/S1' ? { ...source, health: 'disabled', connection }
+      : path === '/log-sources/connection-options' ? { targets: ['192.0.2.0/24:22'], host_keys: ['host.pub'], client_keys: ['client'] }
+      : { ...page, items: [] },
+    loading: false, error: undefined, reload: vi.fn(),
+  }))
+  const html = renderToStaticMarkup(<SourceDetail {...props} id="S1" />)
+  for (const text of ['主机 IP', 'SFTP 端口', '只读账号', '固定主机公钥', '客户端私钥', '允许受控日志轮转', '192.0.2.5', '/export/ssh.log']) {
+    expect(html).toContain(text)
+  }
+  expect(html).not.toContain('<textarea')
+  mock.mockClear()
+  const reader = renderToStaticMarkup(<SourceDetail {...props} id="S1" session={{ ...props.session,
+    user: { ...props.session.user, role: 'auditor' }, permissions: [] }} />)
+  expect(reader).not.toMatch(/客户端私钥|192[.]0[.]2[.]5|host[.]pub/)
+  expect(mock.mock.calls.some(([path]) => path.endsWith('/connection-options'))).toBe(false)
 })

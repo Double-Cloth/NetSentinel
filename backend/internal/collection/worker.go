@@ -290,6 +290,15 @@ func (s *Service) execute(ctx context.Context, j job, logger *slog.Logger) {
 
 func (s *Service) process(ctx context.Context, j job) error {
 	config, ok := s.entries[j.Source.ref]
+	if j.Source.connection.Valid {
+		c := s.connection(j.Source)
+		if c == nil {
+			return problem("SOURCE_CONFIG_INVALID")
+		}
+		var err error
+		config, err = s.access.resolve(*c)
+		ok = err == nil
+	}
 	if j.Source.Version != j.Attempt.Version || (!j.Source.Enabled && j.Attempt.Kind != "test") {
 		return problem("SOURCE_CONFIG_CHANGED")
 	}

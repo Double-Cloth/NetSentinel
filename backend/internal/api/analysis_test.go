@@ -74,7 +74,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	go func() { defer close(done); service.Run(workerCtx, logger) }()
 	defer func() { cancel(); <-done }()
 	const origin = "https://netsentinel.example"
-	collector, err := collection.NewService(store.DB, datasets, "")
+	collector, err := collection.NewService(store.DB, datasets, t.TempDir(), "192.0.2.0/24:22")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,6 +219,10 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	read("auditor", "/log-sources/options", 403)
 	read("analyst", "/log-sources/options", 403)
 	read("admin", "/log-sources/options", 200)
+	read("", "/log-sources/connection-options", 401)
+	read("auditor", "/log-sources/connection-options", 403)
+	read("analyst", "/log-sources/connection-options", 403)
+	read("admin", "/log-sources/connection-options", 200)
 	write("auditor", "/log-sources", `{}`, "source-denied", 403)
 	request("admin", "POST", "/log-sources", []byte(`{}`), "application/json", "source-denied", false, 403)
 	write("admin", "/log-sources", `{"source_ref":"unknown","address":"192.0.2.1"}`, "source-invalid", 422)
@@ -230,6 +234,29 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		t.Fatal(created.Body.String())
 	}
 	host := "/log-sources/" + added.Data.ID
+	t.Run("连接字段仅向管理员提供，拒绝未授权的连接变更", func(t *testing.T) {
+		payload := []byte(`{"name":"host","format":"ssh_rfc3339","interval_seconds":60,"row_version":1,"connection":{"address":"192.0.3.1:22","user":"reader","log_path":"/export/log","generation_path":"/export/marker","host_key_file":"host.pub","private_key_file":"reader"}}`)
+		requestFor(t, "admin", "PATCH", host, payload, "application/json", "", false, 403)
+		requestFor(t, "analyst", "PATCH", host, payload, "application/json", "", true, 403)
+		invalid := requestFor(t, "admin", "PATCH", host, payload, "application/json", "", true, 422)
+		if !strings.Contains(invalid.Body.String(), "/connection/address") {
+			t.Fatal(invalid.Body.String())
+		}
+		if _, err := store.DB.Exec(`UPDATE log_sources SET source_ref='direct:'||id,connection_json=json_extract(?, '$.connection') WHERE id=?`, string(payload), added.Data.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			role, path string
+			visible    bool
+		}{
+			{"admin", host, true}, {"admin", "/log-sources", false}, {"auditor", host, false}, {"analyst", host, false},
+		} {
+			body := requestFor(t, tc.role, "GET", tc.path, nil, "", "", false, 200).Body.String()
+			if strings.Contains(body, "/export/log") != tc.visible {
+				t.Fatal(tc.role, tc.path, body)
+			}
+		}
+	})
 	request("admin", "DELETE", host, []byte(`{}`), "application/json", "", true, 422)
 	request("admin", "DELETE", host, []byte(`{"row_version":2}`), "application/json", "", true, 409)
 	deleted := request("admin", "DELETE", host, []byte(`{"row_version":1}`), "application/json", "", true, 200)

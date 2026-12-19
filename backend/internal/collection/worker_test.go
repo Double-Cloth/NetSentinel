@@ -50,7 +50,7 @@ func setupSFTPCollection(t *testing.T, dir, logfile, generation string) (*Servic
 	writeTestFile(t, logfile, nil)
 	writeTestFile(t, generation, []byte("synthetic-1\n"))
 	config := syntheticSFTP(t, dir, logfile, generation)
-	service, err := NewService(store.DB, datasets, dir)
+	service, err := NewService(store.DB, datasets, dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +610,7 @@ func syntheticSFTP(t *testing.T, dir, logfile, generation string) entry {
 		}
 		return s
 	}
-	e := entry{Ref: "test-source", Label: "合成日志", Address: listener.Addr().String(), User: "fixture", LogPath: remotePath(logfile), GenerationPath: remotePath(generation), HostKeyFile: "host.pub", PrivateKeyFile: "private"}
+	e := entry{Ref: "test-source", Label: "合成日志", Connection: Connection{Address: listener.Addr().String(), User: "fixture", LogPath: remotePath(logfile), GenerationPath: remotePath(generation), HostKeyFile: "host.pub", PrivateKeyFile: "private"}}
 	raw, err := json.Marshal([]entry{e})
 	if err != nil {
 		t.Fatal(err)

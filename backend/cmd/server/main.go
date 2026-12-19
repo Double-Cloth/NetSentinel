@@ -114,7 +114,7 @@ func serve(ctx, startup context.Context, cfg config.Config, store *repository.St
 	if err := datasets.RecoverRaw(startup); err != nil {
 		return err
 	}
-	collector, err := collection.NewService(store.DB, datasets, cfg.SourcesDir)
+	collector, err := collection.NewService(store.DB, datasets, cfg.SourcesDir, cfg.SourceTargets)
 	if err != nil {
 		return err
 	}

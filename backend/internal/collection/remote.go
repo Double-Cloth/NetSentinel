@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -26,9 +25,7 @@ const maxConfigBytes = 64 * 1024
 var referenceSyntax = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
 var generationSyntax = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}\\n?$")
 
-type entry struct {
-	Ref            string `json:"ref"`
-	Label          string `json:"label"`
+type Connection struct {
 	Address        string `json:"address"`
 	User           string `json:"user"`
 	LogPath        string `json:"log_path"`
@@ -36,14 +33,23 @@ type entry struct {
 	AllowHandoff   bool   `json:"allow_generation_handoff,omitempty"`
 	HostKeyFile    string `json:"host_key_file"`
 	PrivateKeyFile string `json:"private_key_file"`
-	binding        string
-	hostKey        ssh.PublicKey
-	signer         ssh.Signer
+}
+
+type entry struct {
+	Ref   string `json:"ref"`
+	Label string `json:"label"`
+	Connection
+	binding string
+	hostKey ssh.PublicKey
+	signer  ssh.Signer
 }
 
 func loadEntries(directory string) (map[string]entry, error) {
 	result := make(map[string]entry)
 	if directory == "" {
+		return result, nil
+	}
+	if _, err := os.Lstat(filepath.Join(directory, "sources.json")); errors.Is(err, os.ErrNotExist) {
 		return result, nil
 	}
 	raw, err := readConfigFile(directory, "sources.json")
@@ -57,15 +63,10 @@ func loadEntries(directory string) (map[string]entry, error) {
 		return nil, errors.New("授权来源清单格式无效")
 	}
 	for _, config := range configs {
-		addr, addrErr := netip.ParseAddrPort(config.Address)
 		_, duplicate := result[config.Ref]
-		if duplicate || !referenceSyntax.MatchString(config.Ref) || !validName(config.Label) ||
-			config.User == "" || len(config.User) > 64 || strings.ContainsAny(config.User, "\x00\r\n") ||
-			addrErr != nil || addr.Port() == 0 || addr.Addr().Zone() != "" || addr.Addr().IsUnspecified() || addr.Addr().IsMulticast() ||
-			!validRemotePath(config.LogPath) || !validRemotePath(config.GenerationPath) || config.LogPath == config.GenerationPath {
+		if duplicate || !referenceSyntax.MatchString(config.Ref) || !validName(config.Label) || config.normalize() != nil {
 			return nil, errors.New("授权条目重复或目标参数无效")
 		}
-		config.Address = addr.String()
 		public, err := readConfigFile(directory, config.HostKeyFile)
 		if err != nil {
 			return nil, errors.New("无法读取授权来源的固定主机公钥")
@@ -84,8 +85,6 @@ func loadEntries(directory string) (map[string]entry, error) {
 			return nil, errors.New("授权来源的客户端密钥无效")
 		}
 		config.hostKey, config.signer = hostKey, signer
-		identity, _ := json.Marshal([]string{config.Address, config.User, config.LogPath, config.GenerationPath})
-		config.binding = digest(identity)
 		result[config.Ref] = config
 	}
 	return result, nil

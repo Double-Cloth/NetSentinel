@@ -50,6 +50,40 @@ func TestMigrationHistoryMustBeContinuous(t *testing.T) {
 	}
 }
 
+func TestUpgradeSourceConnectionPreservesCursor(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "upgrade.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	all := store.migrations
+	for i, m := range all {
+		if m.name == "0017_source_connection.sql" {
+			store.migrations = all[:i]
+			break
+		}
+	}
+	if len(store.migrations) == len(all) {
+		t.Fatal("缺少连接迁移")
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO log_sources(id,source_ref,binding_hash,name,enabled,interval_seconds,format,year,timezone,row_version,file_generation,next_offset,next_line)
+        VALUES('fixture','lab',?,'lab',1,60,'ssh_rfc3339',0,'',3,'g1',128,5)`, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	store.migrations = all
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := store.DB.QueryRow(`SELECT connection_json IS NULL AND source_ref='lab' AND enabled=1 AND row_version=3 AND file_generation='g1' AND next_offset=128 AND next_line=5 FROM log_sources WHERE id='fixture'`).Scan(&ok); err != nil || !ok {
+		t.Fatal("原绑定或断点发生变化", err)
+	}
+}
+
 func TestUpgradeIdentityDatabasePreservesUserAndSession(t *testing.T) {
 	ctx := context.Background()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "upgrade.db"))
