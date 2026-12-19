@@ -21,9 +21,6 @@ jobs:
     name: 仓库与文档检查
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      go-modules: ${{ steps.modules.outputs.go-modules }}
-      frontend: ${{ steps.modules.outputs.frontend }}
     steps:
       - name: 检出代码
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,24 +28,6 @@ jobs:
           persist-credentials: false
       - name: 检查提交中的空白错误
         run: git show --format= --check HEAD
-      - name: 检测已接入模块
-        id: modules
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          modules = [name for name in ("engine", "backend") if Path(name, "go.mod").is_file()]
-          frontend = Path("frontend/package.json").is_file()
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              print(f"go-modules={json.dumps(modules)}", file=output)
-              print(f"frontend={str(frontend).lower()}", file=output)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              print("## 模块检测", file=summary)
-              print(f"\nGo 模块 {'、'.join(modules) or '尚未接入'}", file=summary)
-              print(f"\nWeb 模块 {'已接入' if frontend else '尚未接入'}", file=summary)
-          PY
       - name: 检查文档相对路径
         run: python3 Documentation/check_links.py
       - name: 检查分析模型与需求追溯
@@ -67,13 +46,12 @@ jobs:
   go:
     name: Go / ${{ matrix.module }}
     needs: repository
-    if: needs.repository.outputs.go-modules != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        module: ${{ fromJSON(needs.repository.outputs.go-modules) }}
+        module: [engine, backend]
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -102,6 +80,11 @@ jobs:
         run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
       - name: 构建
         run: go build ./...
+      - name: 验证独立进程补录、八规则金标准与重跑
+        if: matrix.module == 'backend'
+        run: |
+          go build -o "$RUNNER_TEMP/server" ./cmd/server
+          python3 ../deploy/benchmark_pipeline.py "$RUNNER_TEMP/server" --check-only
       - name: 检查依赖文件一致性
         run: git diff --exit-code -- go.mod go.sum
       - name: 保存覆盖率报告
@@ -116,7 +99,6 @@ jobs:
   frontend:
     name: Web 检查与构建
     needs: repository
-    if: needs.repository.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -211,9 +193,6 @@ jobs:
       - name: 汇总检查结果
         run: |
           test "$REPOSITORY_RESULT" = success
-          for result in "$GO_RESULT" "$FRONTEND_RESULT" "$COMPOSE_RESULT"; do
-            case "$result" in
-              success|skipped) ;;
-              *) exit 1 ;;
-            esac
-          done
+          test "$GO_RESULT" = success
+          test "$FRONTEND_RESULT" = success
+          test "$COMPOSE_RESULT" = success

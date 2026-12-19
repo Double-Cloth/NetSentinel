@@ -11,15 +11,17 @@ NetSentinel 是面向实验室、小型服务器和教学环境的日志分析�
 ```mermaid
 flowchart TB
     browser["浏览器 · React 工作台"]
-    source["已授权日志源"]
+    source["已授权日志源<br/>Linux SSH / Nginx"]
     bot["飞书机器人（可选）"]
     subgraph host["单机 Docker Compose"]
         web["Nginx · 静态资源与同源代理"]
+        migrate["一次性迁移 · 历史摘要校验"]
         subgraph api["Go API 进程"]
             http["HTTP API · 会话 / 权限 / 审计"]
             pull["定时采集 · 断点与轮转"]
             batch["解析、排序与批次发布"]
-            run["分析 Worker · 规则快照"]
+            run["分析 Worker · 正式任务与固定快照"]
+            sandbox["沙箱 · 单批次试跑"]
             engine["独立 Go 引擎<br/>Count / Distinct / Sequence"]
             publish["暂存与事务发布"]
             notify["通知 Worker · 有限重试"]
@@ -29,6 +31,7 @@ flowchart TB
             files[("原始日志文件")]
         end
     end
+    migrate -->|"启动前升级"| db
     browser <-->|"同源 HTTP"| web
     web <-->|"/api/v1"| http
     source -->|"只读 SFTP 拉取"| pull
@@ -37,8 +40,13 @@ flowchart TB
     batch -->|"同步原文"| files
     batch -->|"批次、断点与排队"| db
     db -->|"领取任务"| run
+    http -->|"提交试跑"| sandbox
+    db -->|"单批次事件"| sandbox
+    sandbox -->|"候选规则"| engine
+    engine -->|"试跑结果"| sandbox
+    sandbox -->|"仅写沙箱记录"| db
     run -->|"有序事件"| engine
-    engine -->|"Finding"| publish
+    engine -->|"正式 Finding"| publish
     publish -->|"告警、证据与投递意图"| db
     http <-->|"查询与处置"| db
     files -->|"校验后读取"| http
@@ -46,6 +54,8 @@ flowchart TB
     notify -->|"记录结果"| db
     notify -->|"HTTPS"| bot
     classDef core fill:#e1f5f0,stroke:#006962,color:#121c26
+    classDef external fill:#eaf3ff,stroke:#1677ff,color:#121c26
+    class browser,source,bot external
     class engine,publish,db core
 ```
 
@@ -65,9 +75,7 @@ Windows 启动 Docker Desktop 后，在项目根目录运行 [start.cmd](start.c
 | 工作台接入 `lab-ssh` | `.\start.cmd all` | `.\stop.cmd all` |
 | 授权采集工作台 | `.\start.cmd sources` | `.\stop.cmd sources` |
 
-每次启动都从当前目录的源码构建，保留数据卷。脚本不会自动拉取远端代码，更新仓库后再次运行即可。构建失败时脚本报错退出，原来运行的服务可能仍在提供旧版本。工作台默认访问 [127.0.0.1:8088](http://127.0.0.1:8088)。`test` 和 `lab` 等效，只操作独立日志主机，显示[本机模拟台](http://127.0.0.1:8090)、模拟台密码和 Docker 内网 SFTP 地址。分别启动常规工作台和测试主机不会接通采集，请使用 `.\start.cmd all`。
-
-[首次启动](#首次启动) · [更新与重启](#以后每次启动) · [授权采集](#授权采集) · [独立演练](#独立演练) · [本地开发](#本地启动) · [停止服务](#停止服务)
+脚本使用本机源码并保留数据卷。更新前请先阅读[升级与回滚步骤](#以后每次启动)。工作台默认访问 [127.0.0.1:8088](http://127.0.0.1:8088)。`test` 和 `lab` 等效，只操作独立日志主机，显示[本机模拟台](http://127.0.0.1:8090)、模拟台密码和 Docker 内网 SFTP 地址。分别启动常规工作台和测试主机不会接通采集，请使用 `.\start.cmd all`。
 
 推荐使用 Docker Desktop 或 Docker Engine 和支持 `--wait` 的 Docker Compose 插件。启动 Docker，下载并解压[项目源码](https://github.com/Double-Cloth/NetSentinel)或克隆仓库。以下操作都在含 `compose.yml` 的项目根目录执行。使用容器时无需另装 Go、Node.js 或 SQLite。
 
@@ -110,6 +118,8 @@ docker compose up --build -d --wait
 ```
 
 打开[工作台](http://127.0.0.1:8088)，继续使用原账号。服务已运行时直接访问即可。无需重复初始化管理员。
+
+升级到含 [0016](backend/migrations/0016_active_alerts.sql) 的版本时，迁移会为待处置告警建立索引。大库需预留建索引的时间与磁盘空间。旧版 API 会拒绝已升级的库，回滚时用对应版本的迁移前备份。
 
 更新源码前先[停机](#停止服务)并[备份数据卷](Documentation/Implementation/WP-18_离线数据卷备份恢复.md)，再按首次启动命令重新构建。另见[版本回滚](Documentation/Implementation/WP-18_版本回滚演练.md)。
 
@@ -248,7 +258,7 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 
 ## 角色与常用操作
 
-桌面端可用侧栏顶部的箭头收起或展开导航，手机端点左上角菜单。顶栏提供角色常用入口，点头像查看权限说明、进入账号页、切换账号或退出当前账号。工作台按 UTC 统计，支持今日、本周（从周一开始）、本月、本年。点击日历选择起止日期，点击时钟精确到秒，清空日历恢复全部时间。时间条件只影响指标、告警分布、任务执行和规则排名。待处置告警与来源状态保持独立刷新。点击排名中的规则编号可查全部时段的对应告警。
+桌面端可用侧栏顶部的箭头收起或展开导航，手机端点左上角菜单。顶栏提供角色常用入口，点头像查看权限说明、进入账号页、切换账号或退出当前账号。工作台按 UTC 统计，支持今日、本周（从周一开始）、本月、本年。点击日历选择起止日期，点击时钟精确到秒，清空日历恢复全部时间。时间条件只影响指标、告警分布、任务执行和规则排名。待处置告警与来源状态保持独立刷新。工作台的“秒前成功”在可见时逐秒更新，由来源响应校准。刷新失败时请以错误提示和最近成功时间判断数据是否过期。点击排名中的规则编号可查全部时段的对应告警。
 
 | 角色 | 顶栏快捷入口 | 可用操作 |
 | --- | --- | --- |
@@ -294,7 +304,9 @@ docker compose -p netsentinel-lab -f deploy/lab/compose.yml stop
 
 根目录 `.env` 供 Compose 读取。直接启动 Go 时通过进程环境传入配置。出现故障时先看 `docker compose ps -a` 和 `docker compose logs --tail=60 migrate api web`。登录后可在工作台区分存储、目录、日志源和投递状态。API 错误携带的请求标识对应服务端 `request_id`。排障时只分享脱敏信息。
 
-若提示迁移摘要变化，请核对源码版本和卷名，保留原卷，切勿手工修改迁移记录。服务兼容第 0012 号迁移已核实的 Windows 换行版本。
+若提示迁移缺项或摘要变化，请核对源码版本和卷名，保留原卷，切勿手工修改迁移记录。服务兼容第 0012 号迁移已核实的 Windows 换行版本。
+
+若服务日志提示“采集失败记录未提交”，按尝试 ID 核对存储空间、权限与 SQLite 状态。修复存储后重启单个 API 实例，核对中断记录和最后断点，再按需重试。
 
 按[对应环境的说明](#停止服务)停止服务，保留数据卷供恢复。停机备份需同时保留数据库、原文及卷外部署配置，优先在独立空卷[验证恢复](Documentation/Implementation/WP-18_离线数据卷备份恢复.md)。
 

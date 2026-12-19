@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -38,6 +39,56 @@ func setup(t testing.TB) (*Service, *repository.Store) {
 		t.Fatal(err)
 	}
 	return s, store
+}
+
+func BenchmarkImport1000(b *testing.B) {
+	s, _ := setup(b)
+	for i := 0; b.Loop(); i++ {
+		host := "lab-" + strconv.Itoa(i)
+		raw := bytes.Repeat(bytes.Replace([]byte(sshLine+"\n"), []byte("lab"), []byte(host), 1), 1000)
+		result, err := s.Import(b.Context(), Input{Format: "ssh_rfc3339", SourceHost: host}, raw, "admin", "bench")
+		if err != nil || result.Reused || result.Dataset.ValidLines != 1000 {
+			b.Fatal(result, err)
+		}
+	}
+}
+
+func TestInsertBatchesRollbackTogether(t *testing.T) {
+	s, store := setup(t)
+	ctx := t.Context()
+	raw := bytes.Repeat([]byte(sshLine+"\n"), insertBatchSize+1)
+	input := Input{Format: "ssh_rfc3339", SourceHost: "lab"}
+	if _, err := store.DB.Exec(`CREATE TRIGGER reject_tail BEFORE INSERT ON events WHEN NEW.event_index>` + strconv.Itoa(insertBatchSize) + ` BEGIN SELECT RAISE(ABORT,'拒绝末块'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Import(ctx, input, raw, "admin", "reject"); err == nil {
+		t.Fatal("未触发末块故障")
+	}
+	for _, table := range []string{"datasets", "source_files", "raw_lines", "events", "audit_logs"} {
+		var n int
+		if err := store.DB.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != 0 {
+			t.Fatal(table, n, err)
+		}
+	}
+	if entries, err := os.ReadDir(s.directory); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+	if _, err := store.DB.Exec("DROP TRIGGER reject_tail"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.Import(ctx, input, raw, "admin", "retry")
+	if err != nil || result.Reused {
+		t.Fatal(result, err)
+	}
+	page, err := s.Events(ctx, result.Dataset.ID, Filter{Limit: 2, Offset: insertBatchSize - 1})
+	if err != nil || len(page.Items) != 2 || page.HasMore {
+		t.Fatal(page, err)
+	}
+	for i, e := range page.Items {
+		if e.Index != int64(insertBatchSize+i) || e.RawRef.LineNo != e.Index {
+			t.Fatal(e)
+		}
+	}
 }
 
 func TestPublishReplayOrderingAndEvidence(t *testing.T) {

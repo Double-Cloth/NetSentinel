@@ -57,6 +57,14 @@ it('标签页只保存账号 ID，切换期间上一账号的迟到响应不会�
   expect([...storage.values()]).toEqual(['second'])
 })
 
+it('标签页存储不可写时仍区分已退出与从未选择，旧存储不能覆盖当前账号', () => {
+  vi.stubGlobal('sessionStorage', { getItem: () => 'old', setItem: () => { throw new Error('只读') } })
+  bindAccount('reader')
+  expect(savedAccount()).toBe('reader')
+  bindAccount('')
+  expect(savedAccount()).toBe('')
+})
+
 it('没有有效账号时允许登录，账号清单不完整和切换身份不符时拒绝进入', async () => {
   const signal = new AbortController().signal
   const user = { id: 'reader', username: 'reader', role: 'auditor' }

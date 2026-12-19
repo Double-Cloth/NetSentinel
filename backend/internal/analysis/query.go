@@ -230,11 +230,31 @@ func (s *Service) Evidence(ctx context.Context, id string, f Filter) (pagination
 	if !f.valid() {
 		return page, ErrInput
 	}
-	alert, err := s.Alert(ctx, id)
+	// 同一快照读取发布时的引用和事件，防止清除日志时把缺失的证据当成空页。
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return page, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT ordinal,stage_id,event_json FROM alert_evidence ae JOIN events e ON e.id=ae.event_id WHERE ae.alert_id=? ORDER BY ordinal LIMIT ? OFFSET ?`, id, f.Limit+1, f.Offset)
+	defer tx.Rollback()
+	var payload []byte
+	err = tx.QueryRowContext(ctx, "SELECT payload_json FROM alerts WHERE id=?", id).Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return page, ErrNotFound
+	}
+	if err != nil {
+		return page, err
+	}
+	var snapshot struct {
+		Evidence []finding.Evidence `json:"evidence"`
+	}
+	if err := json.Unmarshal(payload, &snapshot); err != nil {
+		return page, err
+	}
+	refs := snapshot.Evidence
+	if len(refs) == 0 {
+		return page, errInconsistent
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT ordinal,stage_id,event_json FROM alert_evidence ae JOIN events e ON e.id=ae.event_id WHERE ae.alert_id=? AND ordinal>? ORDER BY ordinal LIMIT ?`, id, f.Offset, f.Limit+1)
 	if err != nil {
 		return page, err
 	}
@@ -248,16 +268,23 @@ func (s *Service) Evidence(ctx context.Context, id string, f Filter) (pagination
 		if err := json.Unmarshal([]byte(raw), &evidence.Event); err != nil {
 			return page, err
 		}
-		if evidence.Ordinal < 1 || evidence.Ordinal > len(alert.Finding.Evidence) {
+		if evidence.Ordinal != f.Offset+len(page.Items)+1 || evidence.Ordinal > len(refs) {
 			return page, errInconsistent
 		}
-		ref := alert.Finding.Evidence[evidence.Ordinal-1]
-		if ref.EventID != evidence.Event.ID {
+		ref := refs[evidence.Ordinal-1]
+		if ref.EventID != evidence.Event.ID || ref.TimeUS != evidence.Event.TimeUS || ref.StageID != evidence.StageID || ref.RawRef != evidence.Event.RawRef {
 			return page, errInconsistent
 		}
 		// 告警使用运行快照中的事件编号，原文仍通过事件所属批次定位。
 		evidence.Event.Index = ref.EventIndex
 		page.Items = append(page.Items, evidence)
 	}
-	return page, rows.Err()
+	if err := rows.Err(); err != nil {
+		return page, err
+	}
+	remaining := max(0, len(refs)-f.Offset)
+	if len(page.Items) != min(remaining, f.Limit) || page.HasMore != (remaining > f.Limit) {
+		return page, errInconsistent
+	}
+	return page, nil
 }

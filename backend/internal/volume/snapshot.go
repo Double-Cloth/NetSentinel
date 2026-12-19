@@ -101,14 +101,30 @@ func Backup(dataDir, archive string) (err error) {
 	if err != nil {
 		return err
 	}
-	if err = os.Rename(output.Name(), archive); err != nil {
+	// 并发备份可能同时通过前置检查。先独占同名侧车，待摘要落盘后再发布归档。
+	sidecar := archive + ".sha256"
+	checksum, err := os.OpenFile(sidecar, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(archive+".sha256", []byte(hex.EncodeToString(hash.Sum(nil))+"\n"), 0600); err != nil {
-		os.Remove(archive)
+	defer func() {
+		if err != nil {
+			os.Remove(sidecar)
+		}
+	}()
+	if _, err = checksum.WriteString(hex.EncodeToString(hash.Sum(nil)) + "\n"); err == nil {
+		err = checksum.Sync()
+	}
+	if closeErr := checksum.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return err
 	}
-	return nil
+	if err = absent(archive); err != nil {
+		return err
+	}
+	return os.Rename(output.Name(), archive)
 }
 
 func Restore(archive, dataDir string) error {
@@ -179,10 +195,19 @@ func checkedPaths(dataDir, archive string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
+	dataDir, err = filepath.EvalSymlinks(dataDir)
+	if err != nil {
+		return "", "", err
+	}
 	archive, err = filepath.Abs(archive)
 	if err != nil {
 		return "", "", err
 	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(archive))
+	if err != nil {
+		return "", "", err
+	}
+	archive = filepath.Join(parent, filepath.Base(archive))
 	rel, err := filepath.Rel(dataDir, archive)
 	if err != nil {
 		return "", "", err

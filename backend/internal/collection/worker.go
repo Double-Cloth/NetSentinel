@@ -266,18 +266,24 @@ func (s *Service) execute(ctx context.Context, j job, logger *slog.Logger) {
 	if errors.As(err, &p) {
 		code = string(p)
 	}
-	for {
-		recordCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// 故障写回不能永久占用采集槽。未提交的尝试仍为 running，由启动恢复处理。
+	const maxAttempts = 3
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		recordErr := s.markFailed(recordCtx, j.Attempt, code)
 		cancel()
-		if recordErr == nil || ctx.Err() != nil {
+		if recordErr == nil {
 			return
 		}
-		logger.Error("保存采集失败记录失败", "attempt_id", j.Attempt.ID, "error", recordErr)
+		if attempt == maxAttempts || ctx.Err() != nil {
+			logger.Error("采集失败记录未提交，请修复存储后重启恢复", "attempt_id", j.Attempt.ID, "code", code, "tries", attempt, "error", recordErr)
+			return
+		}
+		logger.Warn("保存采集失败记录失败，将重试", "attempt_id", j.Attempt.ID, "tries", attempt, "error", recordErr)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Second):
+		case <-time.After(time.Duration(attempt) * time.Second):
 		}
 	}
 }

@@ -14,7 +14,8 @@ export class ApiError extends Error {
 export const sessionExpired = 'netsentinel:session-expired'
 export const sessionCheck = 'netsentinel:session-check'
 export const accountHeader = 'X-NetSentinel-Account'
-let account = ''
+// null 表示本页尚未选过账号，空串表示已退出，不能自动切到另一个身份。
+let account: string | null = null
 let requests = new AbortController()
 
 export function bindAccount(id: string) {
@@ -28,7 +29,8 @@ export function bindAccount(id: string) {
 }
 
 export function savedAccount() {
-  try { return sessionStorage.getItem(accountHeader) } catch { return account || null }
+  if (account !== null) return account
+  try { return sessionStorage.getItem(accountHeader) } catch { return null }
 }
 
 export type JSONDecoder = (source: string) => unknown
@@ -61,7 +63,7 @@ function waitMessage(deadline: number) {
 // 业务接口的 401 才触发重新登录，认证错误由入口表单呈现。
 export async function send<T>(path: string, options: RequestInit, kind: 'business' | 'auth' | 'health', decode?: JSONDecoder) {
   options.signal?.throwIfAborted()
-  const key = (kind === 'business' ? account : '') + ' ' + (options.method ?? 'GET') + ' ' + path.split('?')[0]
+  const key = (kind === 'business' ? account ?? '' : '') + ' ' + (options.method ?? 'GET') + ' ' + path.split('?')[0]
   const until = cooldowns.get(key)
   if (until && until > Date.now()) throw new ApiError(waitMessage(until), 429, undefined, undefined, undefined, until)
   if (until) cooldowns.delete(key)
@@ -98,6 +100,10 @@ export async function send<T>(path: string, options: RequestInit, kind: 'busines
   const body = await payload.catch((failure: unknown) => {
     throwIfAborted()
     if (failure instanceof ApiError) throw failure
+    // 收到成功响应头后连接仍可能中断。保留同一查询的上次快照，写操作提示先核实结果。
+    if (response.ok && failure instanceof TypeError) {
+      throw new ApiError('响应传输中断，' + retry, 0, response.headers.get('X-Request-ID') ?? undefined)
+    }
     return null
   }) as { data?: T; error?: { code?: string; message?: string; details?: { path: string; message: string }[] }; request_id?: string } | null
   throwIfAborted()

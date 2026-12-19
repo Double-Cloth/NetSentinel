@@ -162,11 +162,13 @@
 
 任务对象的 `source_host` 为输入数据集的来源主机，`first_event_us` 和 `last_event_us` 为本批次有效事件的最早和最晚 UTC 微秒时间，不包含历史回放前缀。两者可相同。任务创建时间仍为 `created_at_us`。
 
+创建及重跑任务仅使用 JSON 正文和幂等请求头，额外查询参数返回 422。任务告警路径必须包含任务 ID，空路径段不能用来查询所有告警。
+
 自动分析和省略 `rules` 的复核都按来源主机名和日志类型读取设置。未配置时对象版本为 0，沿用默认启用规则。单独保存后只按选中的规则编号取最新兼容发布版本，上限 100 条，空数组表示全部停用。删除规则对全部主机生效，恢复后仍按各自保存的编号匹配。重跑保持原任务快照。
 
 显式选择时传 1–100 条来源兼容的发布记录，规则 ID 不重复，版本为正整数，允许已停用规则的历史版本。默认选择无匹配时手动创建返回 422 `NO_MATCHING_RULES`。运行中重跑或幂等键冲突返回 409 `ANALYSIS_CONFLICT`，语义版本不匹配返回 409 `ENGINE_VERSION_UNAVAILABLE`，活动任务达 256 个时返回 429 `ANALYSIS_QUEUE_FULL`。
 
-告警详情和列表均含顶层 `source_host,rule_name`，分别取自告警对应的数据集和触发时的规则版本。两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。分步部署时先执行 0015 迁移，再更新 API 和 Web。
+告警详情和列表均含顶层 `source_host,rule_name`，分别取自告警对应的数据集和触发时的规则版本。两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。证据分页与处置历史各自在一次只读事务中校验告警并读取当前页。证据序号、时间、阶段、事件或原文引用与快照不一致时返回 500，告警已清除时返回 404。分步部署时先执行 0016 迁移，再更新 API 和 Web。
 
 [任务](../../backend/internal/analysis/service.go)包括 `id,dataset_id,created_by,origin,created_at_us,snapshot,snapshot_hash,total_events,processed_events,status,phase,new_alerts,reused_alerts,stats` 及适用的 `started_at_us,finished_at_us,error_code`。`origin` 取 `automatic,manual,rerun`，`status` 取 `queued,running,committing,succeeded,failed`。轮询至成功或失败后停止。失败时检查 `phase` 和 `error_code`，暂存结果不可作为正式告警读取。
 

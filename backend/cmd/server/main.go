@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -79,6 +80,16 @@ func run(logger *slog.Logger) error {
 		logger.Info("首个管理员已初始化")
 		return nil
 	}
+	return serve(ctx, startup, cfg, store, logger)
+}
+
+func serve(ctx, startup context.Context, cfg config.Config, store *repository.Store, logger *slog.Logger) error {
+	// 先确认本实例能监听，再恢复中断任务。重复启动失败不能改写仍在工作的实例。
+	listener, err := net.Listen("tcp", cfg.Address)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
 	if err := repository.WritableDirectory(cfg.DataDir); err != nil {
 		return err
 	}
@@ -120,16 +131,12 @@ func run(logger *slog.Logger) error {
 		Notifications: notifications,
 	})
 	workerCtx, cancelWorker := context.WithCancel(ctx)
-	analysisDone, collectionDone, notificationDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	go func() { defer close(analysisDone); analyses.Run(workerCtx, logger) }()
-	go func() { defer close(collectionDone); collector.Run(workerCtx, logger) }()
-	go func() { defer close(notificationDone); notifications.Run(workerCtx, logger) }()
-	defer func() { cancelWorker(); <-notificationDone; <-collectionDone; <-analysisDone }()
+	var workers sync.WaitGroup
+	workers.Go(func() { analyses.Run(workerCtx, logger) })
+	workers.Go(func() { collector.Run(workerCtx, logger) })
+	workers.Go(func() { notifications.Run(workerCtx, logger) })
+	defer func() { cancelWorker(); workers.Wait() }()
 	server := &http.Server{Addr: cfg.Address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
-	listener, err := net.Listen("tcp", cfg.Address)
-	if err != nil {
-		return err
-	}
 	serveErrors := make(chan error, 1)
 	go func() { serveErrors <- server.Serve(listener) }()
 	logger.Info("服务已启动", "address", cfg.Address)

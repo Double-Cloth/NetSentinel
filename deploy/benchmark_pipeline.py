@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from smoke_release import get, post, require
+from smoke_release import ensure_fixture_rule, get, post, require
 
 
 RULES = Path(__file__).resolve().parents[1] / "engine/testdata/rules"
@@ -183,11 +183,10 @@ def check_output(fmt, dataset, lines, alerts):
 
 def measure(binary, inputs):
     with server(binary) as (process, browser, origin, csrf):
-        for n in range(2, 9):
-            rule = f"R-{n:03d}"
-            spec = json.loads((RULES / (rule + ".json")).read_text(encoding="utf-8"))
-            post(browser, origin, csrf, "/rules", spec, 201)
-            post(browser, origin, csrf, "/rules/" + rule + "/publish", {"draft_revision": 1, "row_version": 0}, 201)
+        installed = {r["rule_id"]: r["snapshot"] for r in get(browser, origin, "/rules?enabled=true")}
+        require("R-001" in installed, "缺少内置 R-001")
+        for n in range(1, 9):
+            ensure_fixture_rule(browser, origin, csrf, installed, RULES, f"R-{n:03d}")
         cases = []
         begin = time.perf_counter()
         for fmt, raw in inputs.items():
@@ -235,9 +234,8 @@ def measure(binary, inputs):
 def query_benchmark(binary):
     """按单任务两千条告警上限分五批导入十万行，其中一万个独立分组各命中一次 R-006。"""
     with server(binary) as (_, browser, origin, csrf):
-        rule = json.loads((RULES / "R-006.json").read_text(encoding="utf-8"))
-        post(browser, origin, csrf, "/rules", rule, 201)
-        post(browser, origin, csrf, "/rules/R-006/publish", {"draft_revision": 1, "row_version": 0}, 201)
+        installed = {r["rule_id"]: r["snapshot"] for r in get(browser, origin, "/rules?enabled=true")}
+        ensure_fixture_rule(browser, origin, csrf, installed, RULES, "R-006")
         for batch in range(5):
             lines = []
             for n in range(batch * 20000, (batch + 1) * 20000):
