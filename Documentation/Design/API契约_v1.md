@@ -1,8 +1,8 @@
 # NetSentinel HTTP API 契约 v1
 
-第 14 周 · WP-04 / D04 · [任务 #111](https://github.com/Double-Cloth/NetSentinel/issues/111) · [概要设计](概要设计规约_v1.md) · 评审稿 · 2026-12-15
+第 14 周 · WP-04 / D04 · [任务 #111](https://github.com/Double-Cloth/NetSentinel/issues/111) · [概要设计](概要设计规约_v1.md) · [评审记录](第14周设计评审.md)
 
-本契约按 `c63a54b` 和 [#129](https://github.com/Double-Cloth/NetSentinel/issues/129) 核对[路由分派](../../backend/internal/api/server.go)、服务类型及测试。表内列出可调用的方法与路径，响应栏描述 `data` 内部。产品发布版本、接口前缀和引擎语义版本分别维护。[规划稿第 6 节](../Planning/04_前后端与数据实现设计.md)中的补录预览、导入重试和独立错误列表尚未提供。读取补录诊断使用行列表的 `classification=error`。
+2026-12-15 评审稿按 `c63a54b` 和 [#129](https://github.com/Double-Cloth/NetSentinel/issues/129) 核对[路由分派](../../backend/internal/api/server.go)、服务类型及测试。第 16 周按主线 `0bad3d6` 复核[飞书范围](https://github.com/Double-Cloth/NetSentinel/pull/217)和[时间筛选](https://github.com/Double-Cloth/NetSentinel/pull/219)。表内列出可调用的方法与路径，响应栏描述 `data` 内部。产品发布版本、接口前缀和引擎语义版本分别维护。[规划稿第 6 节](../Planning/04_前后端与数据实现设计.md)中的补录预览、导入重试和独立错误列表尚未提供。读取补录诊断使用行列表的 `classification=error`。
 
 ## 调用约定
 
@@ -61,13 +61,13 @@
 
 | 适用角色 | 权限 |
 | --- | --- |
-| 全部 | `metrics.read`、`datasets.read`、`sources.read`、`rules.read`、`tasks.read`、`alerts.read`、`audit.read`、`notifications.read` |
+| 全部 | `auth.me`、`auth.logout`、`metrics.read`、`datasets.read`、`sources.read`、`rules.read`、`tasks.read`、`alerts.read`、`audit.read`、`notifications.read` |
 | 分析 | `tasks.create`、`tasks.rerun`、`rules.validate`、`rules.sandbox`、`alerts.claim`、`alerts.act` |
 | 管理 | `users.manage`、`datasets.import`、`datasets.edit`、`datasets.delete`、`datasets.purge`、`tasks.edit`、`tasks.delete`、`alerts.assign` |
 | 管理 | `sources.manage`、`sources.test`、`sources.retry`、`sources.delete`、`notifications.manage`、`notifications.retry` |
 | 管理 | `rules.draft`、`rules.draft.delete`、`rules.publish`、`rules.hosts`、`rules.enable`、`rules.delete` |
 
-管理员会话保留 `tasks.manage` 兼容旧客户端。审计按创建时间倒序，同一微秒按 ID 升序。前端在当前页内按 UTC 日期分隔。
+管理员会话保留 `tasks.manage` 兼容旧客户端。审计按创建时间倒序，同一微秒按 ID 升序。前端在当前页内按浏览器本地创建日期分隔[审计记录](../../frontend/src/features/audit/AuditPanel.tsx)和[分析任务](../../frontend/src/features/analysis/TasksPanel.tsx)，同一天的记录可能跨页。
 
 ## 授权日志源与采集
 
@@ -166,6 +166,8 @@
 | `POST /api/v1/tasks/{id}/rerun` | 分析，需键 | 正文为 `{}`，仅对 `succeeded` 或 `failed` 的任务按原快照重跑，202 返回新任务 |
 | `GET /api/v1/tasks/{id}/alerts` | 全部 | 关联告警分页，可选 `view=summary`，`total` 返回当前筛选的总条数，支持 `status,dataset_id,severity,rule_id,src_ip,from_us,to_us`。新建和复用数取自任务，告警项无 `is_new` 字段 |
 
+[工作台](../../frontend/src/features/overview/Overview.tsx)按浏览器本地时区计算日期范围，周一为一周起点。起始日零点和结束日次日零点前一微秒分别转换为 `from_us` 和 `to_us`。URL 与 API 保留 UTC 微秒，[重新提交未改动的筛选值](../../frontend/src/shared/api/business.ts)会保留原微秒边界。摘要按创建时间统计，告警列表按触发时间筛选，两处同时段的数量可能不同。
+
 任务对象的 `source_host` 为输入数据集的来源主机，`first_event_us` 和 `last_event_us` 为本批次有效事件的最早和最晚 UTC 微秒时间，不包含历史回放前缀。两者可相同。任务创建时间仍为 `created_at_us`。
 
 创建及重跑任务仅使用 JSON 正文和幂等请求头，额外查询参数返回 422。任务告警路径必须包含任务 ID，空路径段不能用来查询所有告警。
@@ -176,7 +178,7 @@
 
 显式选择时传 1–100 条来源兼容的发布记录，规则 ID 不重复，版本为正整数，允许已停用规则的历史版本。默认选择无匹配时手动创建返回 422 `NO_MATCHING_RULES`。运行中重跑或幂等键冲突返回 409 `ANALYSIS_CONFLICT`，语义版本不匹配返回 409 `ENGINE_VERSION_UNAVAILABLE`，活动任务达 256 个时返回 429 `ANALYSIS_QUEUE_FULL`。
 
-告警详情和列表均含顶层 `source_host,rule_name`，分别取自告警对应的数据集和触发时的规则版本。两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。证据分页与处置历史各自在一次只读事务中校验告警并读取当前页。证据序号、时间、阶段、事件或原文引用与快照不一致时返回 500，告警已清除时返回 404。分步部署时先执行 0016 迁移，再更新 API 和 Web。
+告警详情和列表均含顶层 `source_host,rule_name`，分别取自告警对应的数据集和触发时的规则版本。两个告警列表 `GET /api/v1/alerts` 和 `GET /api/v1/tasks/{id}/alerts` 默认返回完整告警。指定 `view=summary` 时，`finding` 仅含 `rule_id,rule_version,severity,trigger_time_us,group_values`。筛选、排序、分页、总数与其他字段不变。其他 `view` 值返回 422。按 ID 取详情仍返回完整命中。证据分页与处置历史各自在一次只读事务中校验告警并读取当前页。证据序号、时间、阶段、事件或原文引用与快照不一致时返回 500，告警已清除时返回 404。分步部署时先完成[目标版本的全部迁移](数据库设计_v1.md#6-迁移恢复与复核)，再更新 API 和 Web。
 
 [任务](../../backend/internal/analysis/service.go)包括 `id,dataset_id,created_by,origin,created_at_us,snapshot,snapshot_hash,total_events,processed_events,status,phase,new_alerts,reused_alerts,stats` 及适用的 `started_at_us,finished_at_us,error_code`。`origin` 取 `automatic,manual,rerun`，`status` 取 `queued,running,committing,succeeded,failed`。轮询至成功或失败后停止。失败时检查 `phase` 和 `error_code`，暂存结果不可作为正式告警读取。
 
@@ -214,7 +216,7 @@
 | `GET /api/v1/notifications/deliveries/{id}/attempts` | 全部 | 尝试分页，按序号倒序，返回 `attempt_no,started_at_us,finished_at_us` 和可选 `error_code` |
 | `POST /api/v1/notifications/deliveries/{id}/retry` | 管理，需键 | `row_version,reason`，仅可重投 `dead`。理由为 `remote_recovered`、`configuration_verified` 或 `operator_recheck`。202 返回同一投递，重置本轮次数，保留历史和原配置修订 |
 
-自动投递仅匹配新告警。级别 `severities` 支持 `critical,high,medium,low`，检测类型 `detection_types` 支持 `count,distinct,sequence`。两项均为非空、无重复的字符串数组，组内任选，组间同时满足。省略时保留原选择，首次默认严重、高危及全部检测类型。修改不影响已入队消息。
+自动投递仅匹配新告警。级别 `severities` 支持 `critical,high,medium,low`，检测类型 `detection_types` 支持 `count,distinct,sequence`。两项均为非空、无重复的字符串数组，组内任选，组间同时满足。空数组、重复值或未知值返回 422 `NOTIFICATION_INPUT_INVALID`。省略时保留原选择，首次默认严重、高危及全部检测类型。修改不影响已入队消息。
 
 启用需有符合[服务端校验](../../backend/internal/notify/feishu.go)的飞书机器人地址。省略或留空 `webhook,secret` 会沿用原值。`secret` 最多 256 字节，清除时传 `clear_secret=true` 且不传新密钥。通知停用时提交新测试或重投返回 409 `NOTIFICATION_DISABLED`，版本、状态或幂等冲突返回 409 `VERSION_CONFLICT`，缺少部署密钥或无法解密返回 503 `NOTIFICATION_UNAVAILABLE`。
 

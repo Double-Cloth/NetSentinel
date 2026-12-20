@@ -45,4 +45,5 @@
 
 - **第 14 周**　[概要设计](Design/概要设计规约_v1.md) · [架构图](../models/architecture-v1.svg) · [评审单](Design/第14周设计评审.md) · [汇报稿 PDF](Design/NetSentinel-第06课概要设计汇报稿.pdf)
 - **第 15 周**　[详细设计](Design/详细设计规约_v1.md) · [部署图](../models/deployment-v1.svg) · [迭代计划](Iterations/第15周迭代计划.md) · [测试计划](Testing/第15周测试计划.md) · [评审单](Design/第15周设计评审.md) · [汇报稿 PDF](Design/NetSentinel-第07课详细设计汇报稿.pdf)
-- **答辩**　[交付清单与缺口](Delivery/README.md) · [演示脚本](Delivery/答辩演示脚本.md) · [个人反思](Reflections/README.md) · [贡献核验](Delivery/贡献核验与真人待办.md) · [AI 辅助记录](Delivery/AI辅助工作记录.md)
+- **第 16 周**　[课程检查点与增量复验](Delivery/第16周课程验收.md) · [24 个用例与覆盖率](Testing/第16周测试用例库与回归.md) · [性能样本](Testing/wp17-week16.json) · [发布附件自动部署](../deploy/README.md#发布附件自动部署)
+- **答辩**　[交付清单与缺口](Delivery/README.md) · [演示与问答](Delivery/答辩演示脚本.md) · [个人反思](Reflections/README.md) · [贡献互评表](Delivery/贡献核验与真人待办.md) · [AI 使用报告](Delivery/AI使用报告.md) · [两页 PDF](Delivery/NetSentinel-AI使用报告.pdf) · [AI 辅助记录](Delivery/AI辅助工作记录.md)

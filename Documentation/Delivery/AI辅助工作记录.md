@@ -83,3 +83,9 @@ Codex 在本聊天中阅读项目规划、源码和工作区，辅助完成 #19 
 ## 2026-12-19 · 文档目录命名
 
 - [#214](https://github.com/Double-Cloth/NetSentinel/issues/214)。Codex 按资料用途重命名[课程资料](../CourseMaterials/)和[浏览器人工测试](../Testing/ManualBrowserTests/README.md)目录，同步更新文档引用、链接检查和 Markdown 配置。保留[项目需求](../Requirements/)路径。人工复核和批准以 PR 记录为准。
+
+## 2026-12-20 · 第 16 周与课程交付
+
+- 关联 [#28](https://github.com/Double-Cloth/NetSentinel/issues/28)。Codex 核对八次课、SRS 发布包、合并 PR、评审、标签及 Actions，整理[课程核对表](第16周课程验收.md)、[贡献记录](贡献核验与真人待办.md)、[两页报告与统计口径](AI使用报告.md)、演示脚本和规约差异。按合并记录区分 #90 的原实现与 #94 的权限修正，按代码区分沙箱回读精度与引擎计算。
+- Codex 编写发布附件部署工作流，复用既有核验工具在 GitHub 托管临时服务器[复验三个正式版本](https://github.com/Double-Cloth/NetSentinel/actions/runs/50581251840)。另在主线运行[24 项回归、覆盖率与性能核验](../Testing/第16周测试用例库与回归.md)，用内存副本验证编号缺失、重复、错配均被拒绝。外部通知使用超时替身，未向真实群发送消息。
+- 本轮文档、脚本及测试整理有 AI 参与。报告比例按 PR 声明估算，课堂活动、真实成员的修改意见、验收决定与签字由实际参与者核实。未变更业务实现或产品标签。

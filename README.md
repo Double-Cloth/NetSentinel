@@ -113,6 +113,12 @@ npm run dev
 
 停止时先在 Vite 终端按 Ctrl+C，再停止 Go 服务。保留 `backend/data/`。
 
+## 项目章程与课程验收
+
+按[项目章程](Documentation/Planning/项目章程.md)，实验室值班员要能解释一次告警从哪里来、谁在处理、重跑后为什么仍能查到处置记录。日志格式和时间窗口最容易影响判断，因此团队采用需求基线约束下的增量迭代。先用五行 SSH 日志打通采集到原文，再验证跨批次关联与重跑，最后加入分权处置、审计和通知。每轮都有独立可运行版本、验收用例和回顾。
+
+[第 16 周与全课程核对](Documentation/Delivery/第16周课程验收.md) · [24 个测试用例](Documentation/Testing/第16周测试用例库与回归.md) · [主线 CI](https://github.com/Double-Cloth/NetSentinel/actions/workflows/ci.yml?query=branch%3Amain) · [里程碑](https://github.com/Double-Cloth/NetSentinel/milestones?state=all) · [贡献图](https://github.com/Double-Cloth/NetSentinel/graphs/contributors)
+
 ## 文档导航
 
 - [工作台手册](Documentation/工作台使用指南.md)覆盖权限、主机、规则、告警处置和日志清除。[部署手册](deploy/README.md)汇总启动模式、配置、排障和恢复。
