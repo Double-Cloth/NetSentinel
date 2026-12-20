@@ -2,6 +2,14 @@
 
 [首次启动与管理员初始化](../README.md#首次启动) · [模拟主机](lab/README.md) · [工作台手册](../Documentation/工作台使用指南.md) · [文档目录](../Documentation/README.md)
 
+## 发布附件自动部署
+
+[部署验收工作流](../.github/workflows/release-deploy.yml)在正式产品 Release 发布后，把该版本部署到 GitHub 托管的临时 Ubuntu 服务器。先将锁定清单合入默认分支，再由负责人发布对应的产品标签和三个附件。清单与标签的源码提交、附件摘要、镜像摘要和平台必须一致。工作流禁止重新构建或拉取替代镜像，缺少清单或校验失败时停止。
+
+每个任务只用本次运行的空卷和合成账号。v0.1 检查迁移、就绪、R-001 和原文，v0.2 增加三类规则和重跑，v0.3 再检查并发处置、审计与权限。退出时撤销本次部署，成功时保留 `deployment.json` 和 `smoke.json` 14 天。长期运行的工作台仍由部署者决定升级和回滚。
+
+在 [Actions](https://github.com/Double-Cloth/NetSentinel/actions/workflows/release-deploy.yml) 选择默认分支和已发布版本可单独复验。推送工作流或两个发布核验脚本的改动时自动复验三个课程版本。手工复现见[附件与空卷验证](../Documentation/Implementation/WP-18_发布资产与干净环境验证.md)。
+
 ## 启动模式
 
 从仓库根目录运行命令。Windows 启动 Docker Desktop 后可使用 [start.cmd](../start.cmd) 和 [stop.cmd](../stop.cmd)。脚本按当前源码构建。执行前用 `docker compose ls` 核对项目名，保持工作目录、配置与原部署一致。

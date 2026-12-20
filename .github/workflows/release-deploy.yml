@@ -1,0 +1,85 @@
+name: 发布附件部署验收
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已发布且有锁定清单的产品版本
+        required: true
+        default: v0.3.0
+        type: string
+  push:
+    paths:
+      - .github/workflows/release-deploy.yml
+      - deploy/verify_release.py
+      - deploy/smoke_release.py
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ${{ github.event_name == 'push' && fromJSON('["v0.1.0","v0.2.0","v0.3.0"]') || fromJSON(format('[{0}]', toJSON(github.event.release.tag_name || inputs.tag))) }}
+    name: 部署与复验 ${{ matrix.tag }}
+    env:
+      TAG: ${{ matrix.tag }}
+      COMPOSE_PROJECT_NAME: netsentinel-release-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_DISABLE_ENV_FILE: '1'
+      NETSENTINEL_WEB_PORT: '18091'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: 检出核验工具和发布清单
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 产品标签可以早于包含镜像摘要的验收提交。
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 核对产品标签并取得正式发布附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          jq -e --arg tag "$TAG" '.release == $tag' "deploy/release-manifests/$TAG.json"
+          git worktree add --detach "$RUNNER_TEMP/source" "refs/tags/$TAG"
+          gh release view "$TAG" --json isDraft,isPrerelease | jq -e '(.isDraft or .isPrerelease) | not'
+          gh release download "$TAG" --dir "$RUNNER_TEMP/assets" \
+            --pattern compose.release.yml --pattern SHA256SUMS --pattern "netsentinel-$TAG-linux-amd64.tar.gz"
+      - name: 在本次运行的独立空卷部署并验证
+        run: |
+          source_dir="$RUNNER_TEMP/source"
+          assets="$RUNNER_TEMP/assets"
+          base="$source_dir/compose.yml"
+          overlay="$assets/compose.release.yml"
+          verify=(python3 deploy/verify_release.py --manifest "deploy/release-manifests/$TAG.json"
+                  --source "$source_dir" --assets "$assets" --project "$COMPOSE_PROJECT_NAME")
+          "${verify[@]}" --load
+          compose=(docker compose -f "$base" -f "$overlay")
+          trap '"${compose[@]}" down --volumes' EXIT
+          "${compose[@]}" up -d --wait --no-build --pull never
+          "${verify[@]}" --running --output deployment.json
+          options=()
+          if [[ "$TAG" != v0.1.0 ]]; then options+=(--rules-dir "$source_dir/engine/testdata/rules"); fi
+          if [[ "$TAG" != v0.1.0 && "$TAG" != v0.2.0 ]]; then options+=(--roles); fi
+          python3 deploy/smoke_release.py --project "$COMPOSE_PROJECT_NAME" \
+            --compose-file "$base" --compose-file "$overlay" --origin "http://127.0.0.1:$NETSENTINEL_WEB_PORT" \
+            --fixture "$source_dir/backend/testdata/logs/ssh_r001_hit.log" "${options[@]}" --output smoke.json
+      - name: 保存镜像与合成用例结果
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.tag }}
+          path: |
+            deployment.json
+            smoke.json
+          if-no-files-found: error
+          retention-days: 14
