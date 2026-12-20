@@ -1,6 +1,6 @@
 {
-  "checked_on": "2026-12-19",
-  "source_commit": "aebf7f054fca5dab23be645c63b464ef93736f77",
+  "checked_on": "2026-12-20",
+  "source_commit": "0bad3d6c69fc59ba6b2cc58e053df0a93061cc4c",
   "items": [
     {
       "id": "D01",
@@ -8,11 +8,12 @@
       "owner": "A",
       "status": "available",
       "evidence": [
+        "Documentation/Delivery/第16周课程验收.md",
         "README.md",
         "Documentation/Planning/项目章程.md"
       ],
       "gaps": [
-        "最终课堂版本与选题批准由成员核对"
+        "核对组队报备和成员与章程角色的实际对应关系"
       ]
     },
     {
@@ -21,6 +22,7 @@
       "owner": "A",
       "status": "available",
       "evidence": [
+        "Documentation/Requirements/追溯矩阵_v0.md",
         "Documentation/Planning/需求调研报告.md",
         "Documentation/Requirements/SRS_v1.0.md",
         "Documentation/Requirements/变更管理.md",
@@ -28,7 +30,7 @@
         "Documentation/Requirements/评审与发布记录.md"
       ],
       "gaps": [
-        "按最终范围核对需求基线与后续变更"
+        "最终演示按变更记录核对正式标签与主线范围"
       ]
     },
     {
@@ -43,7 +45,7 @@
         "Documentation/Requirements/需求分析规约_v1.md"
       ],
       "gaps": [
-        "结构检查不替代模型语义及课堂评审"
+        "补组间互查和课堂记录，核对历史多图共用 PR 的偏差"
       ]
     },
     {
@@ -71,15 +73,17 @@
         "Documentation/ADR/013_受控日志轮转与跨代次回放.md"
       ],
       "gaps": [
-        "第 14 周概要设计与第 15 周详细设计的人工评审和课堂签字按实际记录补齐"
+        "仓库已批准 #112 与 #201，课堂评语、签字和排期确认由参与者补充"
       ]
     },
     {
       "id": "D05",
       "title": "源码、CI 与评审",
       "owner": "C",
-      "status": "partial",
+      "status": "available",
       "evidence": [
+        "Documentation/Delivery/第16周课程验收.md",
+        ".github/workflows/release-deploy.yml",
         "CONTRIBUTING.md",
         ".github/workflows/ci.yml",
         "engine/go.mod",
@@ -88,7 +92,7 @@
         "deploy/release-manifests/v0.3.0.json"
       ],
       "gaps": [
-        "对照验收 PR 的最终 Review、CI 和正式发布标签"
+        "本次交付 PR 的独立人工评审与合并尚待完成"
       ]
     },
     {
@@ -97,6 +101,9 @@
       "owner": "D",
       "status": "partial",
       "evidence": [
+        "Documentation/Testing/第16周测试用例库与回归.md",
+        "Documentation/Testing/wp17-week16.json",
+        "Documentation/Testing/ManualBrowserTests/README.md",
         "Documentation/Testing/第15周测试计划.md",
         "Documentation/Testing/WP-17_v0.2重跑与故障验收.md",
         "Documentation/Testing/WP-16_告警与任务前端验收.md",
@@ -107,8 +114,8 @@
         "backend/internal/collection/scheduled_alert_test.go"
       ],
       "gaps": [
-        "复验约定 Linux 目标环境与授权测试群实际收件",
-        "跟踪 Windows 直连时的一次连接重置"
+        "客户视角成员核实验收用例，目标 Linux 机与真实测试群待复验",
+        "保留历史 Windows 连接重置的跟踪记录"
       ]
     },
     {
@@ -117,6 +124,7 @@
       "owner": "A",
       "status": "partial",
       "evidence": [
+        "Documentation/Delivery/第16周课程验收.md",
         "Documentation/Planning/01_详细项目计划书.md",
         "Documentation/Iterations/第15周迭代计划.md",
         "Documentation/Implementation/v0.1.0_交付索引.md",
@@ -125,7 +133,7 @@
         "Documentation/Iterations/v0.3_权限处置通知抽样与回顾.md"
       ],
       "gaps": [
-        "核实三轮增量的课堂回顾与两次正式抽样的真实参与者和评审轮换"
+        "核实后两轮成员回顾、两次正式抽样的参加者和评审轮换"
       ]
     },
     {
@@ -134,6 +142,9 @@
       "owner": "C/D",
       "status": "partial",
       "evidence": [
+        "deploy/README.md",
+        "deploy/release-manifests/v0.1.0.json",
+        "deploy/verify_release.py",
         "Documentation/Implementation/WP-18_发布资产与干净环境验证.md",
         "Documentation/Implementation/WP-18_离线数据卷备份恢复.md",
         "Documentation/Implementation/WP-18_版本回滚演练.md",
@@ -143,7 +154,7 @@
         "deploy/release-manifests/v0.3.0.json"
       ],
       "gaps": [
-        "按公开附件复核排练环境并填写真实排练版本卡"
+        "三个正式附件已在独立环境复验，现场排练与版本卡待填"
       ]
     },
     {
@@ -152,14 +163,15 @@
       "owner": "D",
       "status": "partial",
       "evidence": [
+        "Documentation/Delivery/AI使用报告.md",
+        "Documentation/Delivery/NetSentinel-AI使用报告.pdf",
         "Documentation/Delivery/AI辅助工作记录.md",
         "Documentation/Implementation/WP-12_规则沙箱与证据时间线.md",
         "Documentation/Implementation/WP-14_告警认领与处置.md",
         "Documentation/Iterations/v0.3_权限处置通知抽样与回顾.md"
       ],
       "gaps": [
-        "各成员补充实际使用及人工核验记录",
-        "导出后核对 2—3 页课程格式"
+        "成员核对工具、参与比例、核心实现分工与团队反思并作真实性声明"
       ]
     },
     {
@@ -172,8 +184,8 @@
         "Documentation/Delivery/答辩演示脚本.md"
       ],
       "gaps": [
-        "真人填写主讲、有效 PR、分工和互评",
-        "实际排练及最终批准待完成"
+        "截至 #219 两个账号的合并 PR 数分别至少差 5、7 个",
+        "核实实际分工、主讲、互评、逐人问答与最终签字"
       ]
     }
   ]

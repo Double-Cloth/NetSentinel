@@ -163,10 +163,14 @@ def check_models():
         },
         "FR-19": {"activity-disposition", "state-alert"},
     }
-    srs = (matrix.parent / "SRS_v1.0.md").read_text(encoding="utf-8")
-    srs_pairs = re.findall(r"^\| ((?:FR|NFR)-\d{2}) / (UC-\d{2}) \|", srs, re.M)
-    if Counter(srs_pairs) != Counter(expected_requirements.items()):
-        errors.append("SRS 须定义与追溯矩阵一致的24组需求与用例")
+    for document in (
+        matrix.parent / "SRS_v1.0.md",
+        ROOT / "Documentation/Testing/第16周测试用例库与回归.md",
+    ):
+        content = document.read_text(encoding="utf-8")
+        pairs = re.findall(r"^\| ((?:FR|NFR)-\d{2}) / (UC-\d{2}) \|", content, re.M)
+        if Counter(pairs) != Counter(expected_requirements.items()):
+            errors.append(f"{document.name} 须与追溯矩阵的 24 组需求与用例一一对应")
 
     seen = []
     forward_index = defaultdict(Counter)
