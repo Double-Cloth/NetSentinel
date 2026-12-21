@@ -1,13 +1,14 @@
 import { Button, Input, Select } from 'antd'
 import { useRef, useState } from 'react'
 import { useConfirm } from '../../shared/ui/useConfirm'
-import type { Access } from './ConnectionFields'
+import { normalizeAccess, type Access } from './ConnectionFields'
 import { maxManifestBytes, type ManifestEntry } from './sourceManifest'
 
 export function SourceJSON({ raw, entries, selected, error, invalid, access, onChange, onSelect }: {
   raw: string; entries: ManifestEntry[]; selected?: ManifestEntry; error: string; invalid: string; access?: Access
   onChange: (raw: string, replace?: boolean) => void; onSelect: (ref: string) => void
 }) {
+  access = normalizeAccess(access)
   const fileInput = useRef<HTMLInputElement>(null)
   const [fileError, setFileError] = useState('')
   const [touched, setTouched] = useState(false)

@@ -1,4 +1,4 @@
-import { asConnection, ConnectionFields, connectionDraft, type Access } from './ConnectionFields'
+import { asConnection, ConnectionFields, connectionDraft, normalizeAccess, type Access } from './ConnectionFields'
 import { connectionChanged, entryConnection, manifestTemplate, readManifest } from './sourceManifest'
 import { SourceJSON } from './SourceJSON'
 import { diagnostic } from '../../shared/api/diagnostics'
@@ -250,6 +250,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const canBind = !source || source.health === 'pending'
   const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind })
   const access = useAPI<Access>('/log-sources/connection-options')
+  const authorized = normalizeAccess(access.data)
   const [method, setMethod] = useState<'direct' | 'json' | 'manifest' | 'later'>()
   const [ref, setRef] = useState('')
   const [raw, setRaw] = useState<string>()
@@ -259,11 +260,11 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const [draft, setDraft] = useState<ReturnType<typeof connectionDraft>>()
   const [saved, setSaved] = useState(source?.connection)
   const original = saved ?? source?.connection
-  const available = !!access.data?.targets?.length
+  const available = authorized.targets.length > 0
   const mode = method ?? (original || (available && canBind) ? 'direct' : 'manifest')
   const direct = mode === 'direct'
   const json = mode === 'json'
-  const connection = draft ?? connectionDraft(original, access.data?.targets)
+  const connection = draft ?? connectionDraft(original, authorized.targets)
   const selectedRef = canBind && mode === 'manifest' && options.data?.some(item => item.source_ref === ref) ? ref : ''
   const incomplete = canBind && mode === 'manifest' && (!selectedRef || options.loading || !!options.error)
   const edited = json && selected ? entryConnection(selected) : asConnection(connection)
@@ -282,7 +283,8 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const request = useRef<{ signature: string; key: string }>(null)
   const title = source ? 'edit-source-heading' : 'create-source-heading'
   const changed = dirty && source && version !== source.row_version
-  const disabled = pending || stale || changed || conflict || incomplete || (sendConnection && !available) ||
+  const missingKeys = sendConnection && (!authorized.host_keys.length || !authorized.client_keys.length)
+  const disabled = pending || stale || changed || conflict || incomplete || missingKeys || (sendConnection && !available) ||
     (json && (!selected || !!manifest.error))
 
   async function switchMethod(next: typeof mode) {
