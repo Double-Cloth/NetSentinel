@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './client'
-import { watchChanges, timeFilterValue, transientFailure, errorMessage, requestAPI, jsonRequest, datetimeValue, formatTime } from './business'
+import { watchChanges, timeFilterValue, transientFailure, errorMessage, requestAPI, jsonRequest, datetimeValue, formatTime, localTimeCandidates, timeOffsetLabel, validateTimeRange } from './business'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -211,4 +211,40 @@ it('变更接口异常时通知页面补读，断网暂停，恢复后同一标�
   expect(fetch.mock.calls[4][0]).toBe('/api/v1/changes?since=one')
   stop()
   expect(fetch.mock.calls[4][1].signal.aborted).toBe(true)
+})
+
+it('纽约夏令时跳过的本地时间拒绝转换并保留相邻有效时间', () => {
+  vi.stubEnv('TZ', 'America/New_York')
+  expect(localTimeCandidates('2026-03-08T02:30')).toEqual([])
+  expect(() => timeFilterValue('2026-03-08T02:30', null)).toThrow('不存在')
+  expect(timeFilterValue('2026-03-08T01:59:59', null)).toBe('1772953199000000')
+  expect(timeFilterValue('2026-03-08T03:00:00', null)).toBe('1772953200000000')
+})
+
+it('回拨重复时间明确选择偏移，并保留原有微秒边界', () => {
+  vi.stubEnv('TZ', 'America/New_York')
+  const [early, late] = localTimeCandidates('2026-11-01T01:30')
+  expect([early, late]).toEqual(['1793511000000000', '1793514600000000'])
+  expect([timeOffsetLabel(early), timeOffsetLabel(late)]).toEqual(['UTC-04:00', 'UTC-05:00'])
+  expect(() => timeFilterValue('2026-11-01T01:30', null)).toThrow('UTC 偏移')
+  expect(timeFilterValue('2026-11-01T01:30', null, late)).toBe(late)
+  expect(timeFilterValue('2026-11-01T01:30', '1793514600000001', late)).toBe('1793514600000001')
+  expect(timeFilterValue('2026-11-01T01:30', '1793514600000001', early)).toBe(early)
+  expect(() => timeFilterValue('2026-11-01T01:30', null, '0')).toThrow('UTC 偏移')
+})
+
+it('UTC 微秒比较允许回拨时有效范围，拒绝真正倒序和同秒微秒倒序', () => {
+  expect(() => validateTimeRange(new URLSearchParams('from_us=1793511900000000&to_us=1793513700000000'))).not.toThrow()
+  expect(() => validateTimeRange(new URLSearchParams('from_us=1793513700000000&to_us=1793511900000000'))).toThrow('结束时间')
+  expect(() => validateTimeRange(new URLSearchParams('from_us=2&to_us=1'))).toThrow('结束时间')
+  expect(() => validateTimeRange(new URLSearchParams('from_us=1&to_us=1'))).not.toThrow()
+  expect(() => validateTimeRange(new URLSearchParams('to_us=1'))).not.toThrow()
+})
+
+it('半小时回拨同样提供两个不同时刻', () => {
+  vi.stubEnv('TZ', 'Australia/Lord_Howe')
+  const candidates = localTimeCandidates('2026-04-05T01:45')
+  expect(candidates).toHaveLength(2)
+  expect(BigInt(candidates[1]) - BigInt(candidates[0])).toBe(1_800_000_000n)
+  expect(candidates.map(timeOffsetLabel)).toEqual(['UTC+11:00', 'UTC+10:30'])
 })
