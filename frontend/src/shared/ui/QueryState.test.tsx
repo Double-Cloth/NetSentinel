@@ -24,14 +24,15 @@ it('折叠的快照不执行序列化', () => {
   expect(toJSON).not.toHaveBeenCalled()
 })
 
-it('筛选数量不含分页，回填本地时间并约束结束时间', () => {
+it('筛选数量不含分页，回填本地时间，由 UTC 微秒校验顺序', () => {
   const params = new URLSearchParams('offset=25&view=events&back=x&line=3&limit=25&from_us=1000000&rule_id=R-001')
   const render = (inline: boolean) => renderToStaticMarkup(<FilterForm inline={inline} time path="/alerts" label="筛选告警" params={params} go={vi.fn()} />)
   const html = render(false)
   expect(html).toContain('已应用 2 项')
   expect(html).toContain('aria-haspopup="dialog"')
   expect(html).not.toContain('datetime-local')
-  expect(render(true)).toContain('min="1970-01-01T00:00:01"')
+  expect(render(true)).toContain('value="1970-01-01T00:00:01"')
+  expect(render(true)).not.toContain('min="1970-01-01T00:00:01"')
 })
 
 it('选择器将 URL 初值保留在表单字段，提交接口值而非中文标签', () => {
@@ -65,4 +66,19 @@ it('清除和应用筛选使用各自的表单动作，默认提交优先应用�
   const apply = html.indexOf('筛选告警', first)
   expect(apply).toBeGreaterThan(first)
   expect(apply).toBeLessThan(html.indexOf('value="mine"'))
+})
+
+it('回拨时间筛选展示两项 UTC 偏移并回填原时刻', () => {
+  vi.stubEnv('TZ', 'America/New_York')
+  try {
+    const params = new URLSearchParams('from_us=1793511900000000&to_us=1793513700000000')
+    const render = (inline: boolean) => renderToStaticMarkup(<FilterForm inline={inline} path="/alerts" label="筛选告警" time params={params} go={vi.fn()} />)
+    const html = render(true)
+    expect(html).toContain('UTC-04:00')
+    expect(html).toContain('UTC-05:00')
+    expect(html).toContain('name="from_us_occurrence" value="1793511900000000"')
+    expect(html).toContain('name="to_us_occurrence" value="1793513700000000"')
+    expect(html).not.toContain('min="2026-11-01T01:45:00"')
+    expect(render(false)).toContain('01:15:00 本地时间 UTC-05:00')
+  } finally { vi.unstubAllEnvs() }
 })
