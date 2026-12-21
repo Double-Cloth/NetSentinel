@@ -1,6 +1,7 @@
 import { asConnection, ConnectionFields, connectionDraft, type Access } from './ConnectionFields'
 import { connectionChanged, entryConnection, manifestTemplate, readManifest } from './sourceManifest'
 import { SourceJSON } from './SourceJSON'
+import { SourceOnboarding } from './SourceOnboarding'
 import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
@@ -164,6 +165,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
           </div>
         </div>
         {query.data.health === 'pending' && managed && <p className="stage-note">请先配置 SFTP 连接或绑定授权条目，再测试连接。</p>}
+        {managed && <SourceOnboarding source={query.data} />}
         {query.data.last_error && <p className="error-message">{query.data.last_error.message}</p>}
         <dl className="source-summary">
           <div><dt>日志格式</dt><dd>{formats[query.data.format]}</dd></div>
