@@ -2,7 +2,7 @@ import type { Connection } from './ConnectionFields'
 
 // 仅在管理员已获服务端授权的来源详情内使用，不请求或读取密钥内容。
 export function ConnectionSummary({ connection }: { connection?: Connection }) {
-  if (!connection) return <p>尚无可展示的连接配置。请展开编辑区配置 SFTP 或绑定授权条目。</p>
+  if (!connection) return <p>服务端未提供连接摘要；来源是否已授权，请以当前状态和采集记录为准。</p>
   return <div aria-label="连接配置摘要">
     <dl className="source-summary">
       <div><dt>SFTP 地址</dt><dd><code>{connection.address}</code></dd></div>
