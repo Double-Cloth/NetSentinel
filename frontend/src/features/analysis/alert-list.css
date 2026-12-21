@@ -1,0 +1,9 @@
+.alert-group-compact, .alert-time-compact { display: none; }
+@media (max-width: 820px) {
+  .alert-group-full, .alert-time-full { display: none; }
+  .alert-group-compact, .alert-time-compact { display: block; }
+  .alert-group-compact { max-width: 100%; overflow-wrap: anywhere; }
+  .alert-group-compact summary { cursor: pointer; color: var(--link); }
+  .alert-group-compact p { margin-block: 6px 0; }
+  .alert-time-compact small { display: block; color: var(--muted); }
+}
