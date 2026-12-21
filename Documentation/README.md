@@ -24,9 +24,11 @@
 | 采集与解析 | [采集契约](ADR/009_v0.1_采集与分析契约.md) · [受控轮转](ADR/013_受控日志轮转与跨代次回放.md) · [模拟台](ADR/015_独立模拟台运行环境.md) | [解析](Implementation/WP-06_日志解析交付记录.md) · [持久化](Implementation/WP-06_补录持久化与查询.md) · [补录和查询](Implementation/WP-06_Web补录与证据查询.md) · [解析夹具](../backend/testdata/logs/README.md) |
 | 检测与规则 | [排序与窗口](ADR/003_事件排序与闭合窗口.md) · [两阶段序列](ADR/004_结构化规则与两阶段序列.md) · [沙箱预算](ADR/011_规则沙箱隔离与预算.md) | [三类检测与夹具](Implementation/WP-09_三类检测与规则夹具.md) · [规则生命周期](Implementation/WP-10_规则生命周期.md) · [沙箱与证据](Implementation/WP-12_规则沙箱与证据时间线.md) |
 | 任务与告警 | [跨批次回放](ADR/010_跨批次来源前缀回放.md) · [指纹与 Outbox](ADR/005_告警指纹与事务Outbox.md) · [处置幂等](ADR/012_告警处置事务与幂等.md) | [固定规则分析](Implementation/WP-08_固定规则分析与告警.md) · [认领与处置](Implementation/WP-14_告警认领与处置.md) |
-| Web 工作台 | [界面规范](../DESIGN.md) · [请求管理](ADR/007_前端状态与请求管理.md) · [字体](ADR/014_Web中英文字体.md) · [Ant Design](ADR/016_AntDesign工作台.md) | [指标与来源状态](Implementation/WP-16_工作台指标与来源状态.md) · [前端验收](Testing/WP-16_告警与任务前端验收.md) · [全站交互与恢复](Testing/WP-17_全站交互与恢复验收.md) |
+| Web 工作台 | [界面规范](../DESIGN.md) · [请求管理](ADR/007_前端状态与请求管理.md) · [字体](ADR/014_Web中英文字体.md) · [Ant Design](ADR/016_AntDesign工作台.md) · [浏览器回归决策](ADR/017_隔离浏览器回归.md) | [指标与来源状态](Implementation/WP-16_工作台指标与来源状态.md) · [前端验收](Testing/WP-16_告警与任务前端验收.md) · [全站交互与恢复](Testing/WP-17_全站交互与恢复验收.md) |
 
 ## 测试与版本
+
+[隔离浏览器回归](Testing/WP-17_隔离浏览器回归.md)提供临时后端、随机回环端口与真实 Chromium 的复现入口。
 
 - **v0.1**　[交付索引](Implementation/v0.1.0_交付索引.md) · [分析与契约评审](Implementation/v0.1_分析规约与契约评审.md) · [定时采集验收](Implementation/v0.1.0_定时采集与发布验收.md)
 - **v0.2**　[重跑与故障验收](Testing/WP-17_v0.2重跑与故障验收.md) · [引擎与幂等抽样](Iterations/v0.2_引擎与幂等抽样复核.md) · [发布准备与回顾](Iterations/v0.2_发布准备与回顾.md)
