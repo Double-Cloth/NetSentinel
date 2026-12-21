@@ -165,7 +165,6 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
           </div>
         </div>
         {query.data.health === 'pending' && managed && <p className="stage-note">请先配置 SFTP 连接或绑定授权条目，再测试连接。</p>}
-        {managed && <SourceOnboarding source={query.data} />}
         {query.data.last_error && <p className="error-message">{query.data.last_error.message}</p>}
         <dl className="source-summary">
           <div><dt>日志格式</dt><dd>{formats[query.data.format]}</dd></div>
@@ -175,6 +174,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
           <div><dt>已读取</dt><dd>{query.data.next_offset.toLocaleString()} 字节</dd></div>
           {!deleted && <div><dt>下次读取</dt><dd>第 {query.data.next_line.toLocaleString()} 行</dd></div>}
         </dl>
+        {managed && <SourceOnboarding source={query.data} />}
         <div className="source-links">
           <a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次<Icon name="right" size={14} /></a>
           {query.data.generation && <details><summary>采集文件标识</summary><code>{query.data.generation}</code></details>}
