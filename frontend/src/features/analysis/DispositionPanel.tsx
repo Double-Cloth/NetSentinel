@@ -1,5 +1,6 @@
 import { Alert, Button, Input, Select } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
+import { DispositionConfirmation } from './DispositionConfirmation'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
@@ -72,7 +73,7 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
     event.preventDefault()
     if (!canSubmit) return
     if (terminal &&
-        !await confirm('确定' + actionNames[action] + '？提交后无法重新打开此告警。', actionNames[action])) return
+        !await confirm(<DispositionConfirmation alert={alert} action={action as 'close' | 'false_positive'} reason={reason} />, actionNames[action])) return
     if (action === 'assign' && !await confirm('转派后当前负责人可能失去处置权限。新负责人为 ' + target?.username + '。', '转派负责人')) return
     void send(action)
   }
