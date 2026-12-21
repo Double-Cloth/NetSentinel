@@ -1,7 +1,6 @@
 import { asConnection, ConnectionFields, connectionDraft, type Access } from './ConnectionFields'
 import { connectionChanged, entryConnection, manifestTemplate, readManifest } from './sourceManifest'
 import { SourceJSON } from './SourceJSON'
-import { ConnectionSummary } from './ConnectionSummary'
 import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
@@ -18,6 +17,7 @@ import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QuerySt
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { classifications, formats } from '../datasets/types'
 import { SourceHealth, refreshSources, sourceHealth, sourcePath, utcTime, type Source, type SourceInput } from './source'
+import { ConnectionSummary } from './ConnectionSummary'
 
 interface Attempt {
   id: string
