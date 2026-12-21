@@ -258,8 +258,14 @@ export function localTimeCandidates(text: string): string[] {
   if (!Number.isFinite(wall)) return []
   // 从转换点两侧收集时区偏移，覆盖普通日期、夏令时回拨和半小时偏移。
   const day = 86_400_000
-  const offsets = new Set([-2, -1, 0, 1, 2].map(days => new Date(wall + days * day).getTimezoneOffset()))
-  return [...offsets].map(offset => wall + offset * 60_000).sort((a, b) => a - b)
+  const candidates = new Set([Date.parse(value)])
+  for (const days of [-2, -1, 0, 1, 2]) {
+    const sample = wall + days * day
+    const local = datetimeValue(String(BigInt(sample) * 1000n))
+    const offset = sample - Date.parse(local + 'Z')
+    if (Number.isFinite(offset)) candidates.add(wall + offset)
+  }
+  return [...candidates].filter(Number.isFinite).sort((a, b) => a - b)
     .map(ms => String(BigInt(ms) * 1000n)).filter(us => datetimeValue(us) === value)
 }
 

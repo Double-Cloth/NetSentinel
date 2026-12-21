@@ -248,3 +248,10 @@ it('半小时回拨同样提供两个不同时刻', () => {
   expect(BigInt(candidates[1]) - BigInt(candidates[0])).toBe(1_800_000_000n)
   expect(candidates.map(timeOffsetLabel)).toEqual(['UTC+11:00', 'UTC+10:30'])
 })
+
+it('历史时区的秒级偏移仍能按本地时间准确转换', () => {
+  vi.stubEnv('TZ', 'Asia/Shanghai')
+  const value = '1900-01-01T00:00:00'
+  expect(timeFilterValue(value, null)).toBe(String(BigInt(Date.parse(value)) * 1000n))
+  expect(datetimeValue(timeFilterValue(value, null))).toBe(value)
+})
