@@ -8,7 +8,7 @@ export function AlertGroup({ values }: { values: unknown[] }) {
   return <>
     <span className="alert-group-full">{full}</span>
     <details className="alert-group-compact">
-      <summary>{full.slice(0, 36)}… · 展开完整分组</summary>
+      <summary aria-label="完整分组"><span className="alert-group-preview">{full}</span><span>详情</span></summary>
       <p>{full}</p>
     </details>
   </>
@@ -20,8 +20,12 @@ export function AlertTriggerTime({ value }: { value: Parameters<typeof formatTim
   const micros = BigInt(typeof value === 'number' ? value : value.rawJSON)
   const remainder = (micros % 1000n + 1000n) % 1000n
   const instant = new Date(Number((micros - remainder) / 1000n)).toISOString()
-  return <time dateTime={instant} title={full}>
-    <span className="alert-time-full">{full}</span>
-    <span className="alert-time-compact">{full.slice(0, 19)}<small> 本地时间</small></span>
-  </time>
+  const seconds = full.replace(/\.\d+ 本地时间$/, '')
+  return <>
+    <time className="alert-time-full" dateTime={instant}>{full}</time>
+    <details className="alert-time-compact">
+      <summary aria-label="查看完整触发时间"><span>{seconds}<small>本地时间</small></span></summary>
+      <p><time dateTime={instant}>{full}</time></p>
+    </details>
+  </>
 }
