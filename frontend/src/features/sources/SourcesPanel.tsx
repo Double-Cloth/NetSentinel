@@ -10,6 +10,7 @@ import { Alert, Button, Checkbox, Empty, Input, Radio, Select } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
+import { AuthorizationReadiness } from './AuthorizationReadiness'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { ListHeading } from '../../shared/ui/ListHeading'
@@ -434,6 +435,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
         }} />}
     </div>
     <p id={title + '-error'} ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
+    <AuthorizationReadiness access={authorized} loading={access.loading} onRefresh={access.reload} />
     {changed && <Alert type="warning" showIcon title="采集设置已更新，请核对最新版本。当前输入已保留。" />}
     {(conflict || changed) && source && <Button disabled={pending} onClick={async () => {
       setPending(true)
