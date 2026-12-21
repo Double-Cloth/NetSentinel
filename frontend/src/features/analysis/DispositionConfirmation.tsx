@@ -11,7 +11,7 @@ export function DispositionConfirmation({ alert, action, reason }: {
       <div><dt>命中规则</dt><dd>{alert.finding.rule_id} v{alert.finding.rule_version} · {alert.rule_name}</dd></div>
       <div><dt>分组</dt><dd>{formatGroup(alert.finding.group_values)}</dd></div>
       <div><dt>当前负责人</dt><dd>{alert.assignee_username || '未认领'}</dd></div>
-      <div><dt>处置理由</dt><dd>{reason}</dd></div>
+      <div><dt>处置理由</dt><dd className="action-reason">{reason}</dd></div>
     </dl>
   </>
 }
