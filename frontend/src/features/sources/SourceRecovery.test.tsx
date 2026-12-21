@@ -13,6 +13,7 @@ it.each([
   expect(html).toContain(code)
   expect(html).toContain('合成失败原文')
   expect(html).toContain(advice)
+  if (['SOURCE_AUTH_FAILED', 'SOURCE_HOST_KEY_MISMATCH'].includes(code)) expect(html).toContain('重启 API')
 })
 it('没有失败时不显示恢复提示', () => {
   expect(renderToStaticMarkup(<SourceRecovery failure={null} />)).toBe('')
