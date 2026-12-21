@@ -5,6 +5,7 @@ import { ApiError } from '../api/client'
 import { errorMessage, jsonRequest, requestAPI } from '../api/business'
 import { column } from './column'
 import { useConfirm } from './useConfirm'
+import { retainPageSelection } from './pageSelection'
 
 export interface RowCommand<T> {
   label: string
@@ -55,7 +56,10 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const ids = new Set(selection)
+  const currentSelection = retainPageSelection(selection, items.map(identify))
+  // 渲染时同步清除离页标识，避免后续刷新重新选中历史记录。
+  if (currentSelection !== selection) setSelection(currentSelection)
+  const ids = new Set(currentSelection)
   const selected = items.filter(item => ids.has(identify(item)))
   const all = selected.length === items.length && items.length > 0
   const busy = !!pending || disabled
@@ -139,7 +143,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
     render: (_: unknown, item: T) => {
       const id = identify(item)
       return <Checkbox aria-label={'选择 ' + describe(item)} checked={ids.has(id)} disabled={!!pending}
-        onChange={event => setSelection(event.target.checked ? [...selected.map(identify), id] : selection.filter(value => value !== id))} />
+        onChange={event => setSelection(event.target.checked ? [...selected.map(identify), id] : currentSelection.filter(value => value !== id))} />
     },
   }
   const actionColumn = {
