@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Dataset } from '../datasets/types'
-import { buildTaskRequest, type RuleSelection } from './taskRequest'
+import { buildTaskRequest, ruleCatalogPath, ruleCatalogOptions, type RuleSelection } from './taskRequest'
 
 const dataset = { id: 'input-a', format: 'ssh_rfc3339', status: 'ready', valid_lines: 5 } as Dataset
 const selected = (rule_id: string, version = 1, source = 'ssh'): RuleSelection => ({ rule_id, version, source, name: rule_id })
@@ -40,4 +40,29 @@ describe('手动任务的规则选择', () => {
       expect(() => buildTaskRequest(invalid, 'default', [])).toThrow('就绪数据集')
     }
   })
+})
+
+it('规则范围独立查询，当前停用和已删除规则均明确标识', () => {
+  expect(ruleCatalogPath('current')).toBe('/rules')
+  expect(ruleCatalogPath('deleted')).toBe('/rules?deleted=true')
+  const rules = [
+    { rule_id: 'A', name: '正常规则', enabled: true },
+    { rule_id: 'B', name: '停用规则', enabled: false },
+  ]
+  expect(ruleCatalogOptions(rules, 'current')).toEqual([
+    { value: 'A', label: 'A · 正常规则' }, { value: 'B', label: 'B · 停用规则 · 已停用' },
+  ])
+  expect(ruleCatalogOptions([{ rule_id: 'C', name: '历史规则', enabled: false }], 'deleted'))
+    .toEqual([{ value: 'C', label: 'C · 历史规则 · 已删除' }])
+  expect(ruleCatalogOptions(undefined, 'deleted')).toEqual([])
+})
+
+it('混合当前与已删除规则的固定版本，范围信息不进入 API 正文', () => {
+  const active = { ...selected('R-001', 2), catalog: 'current' as const }
+  const deleted = { ...selected('R-OLD', 1), catalog: 'deleted' as const }
+  expect(buildTaskRequest(dataset, 'explicit', [deleted, active])).toEqual({
+    dataset_id: dataset.id, rules: [{ rule_id: 'R-001', version: 2 }, { rule_id: 'R-OLD', version: 1 }],
+  })
+  expect(buildTaskRequest(dataset, 'default', [active, deleted])).toEqual({ dataset_id: dataset.id })
+  expect(() => buildTaskRequest(dataset, 'explicit', [deleted, { ...deleted, catalog: 'current', version: 2 }])).toThrow('一个版本')
 })
