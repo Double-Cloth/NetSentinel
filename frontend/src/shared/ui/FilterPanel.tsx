@@ -1,7 +1,7 @@
 import { withSearch, type Navigation } from './navigation'
 import { Button, Input, Modal, Select, type SelectProps } from 'antd'
 import { useId, useState, type ReactNode } from 'react'
-import { datetimeValue, filterParams, filterTime } from '../api/business'
+import { datetimeValue, filterParams, filterTime, localTimeCandidates, originalTimeCandidate, timeOffsetLabel } from '../api/business'
 import { Icon } from './Icon'
 
 const viewKeys = new Set(['limit', 'offset', 'view', 'line', 'back', 'draft_offset', 'attempt', 'compare'])
@@ -48,6 +48,7 @@ type FilterFormProps = Pick<Navigation, 'go'> & {
 
 export function FilterForm({ path, params, label, fields = [], time, inline, view, button, extra, adjust, go }: FilterFormProps) {
   const [reset, setReset] = useState(0)
+  const [validation, setValidation] = useState('')
   function apply(next: URLSearchParams) {
     if (view) next.set('view', view)
     go(withSearch(path, next))
@@ -67,14 +68,24 @@ export function FilterForm({ path, params, label, fields = [], time, inline, vie
   const advanced = fields.filter(item => item.advanced)
   const form = (
     <form key={params.toString() + ':' + reset} className="filter-form" method="get" action={path} aria-label={label}
+      onChange={() => setValidation('')}
       onReset={event => {
         event.preventDefault()
+        setValidation('')
         setReset(value => value + 1)
         apply(new URLSearchParams())
       }}
       onSubmit={event => {
         event.preventDefault()
-        const next = filterParams(event.currentTarget, params)
+        let next: URLSearchParams
+        try {
+          next = filterParams(event.currentTarget, params)
+          setValidation('')
+        } catch (error) {
+          event.stopPropagation()
+          setValidation(error instanceof Error ? error.message : '请核对筛选时间。')
+          return
+        }
         const limit = params.get('limit')
         if (limit) next.set('limit', limit)
         const trigger = (event.nativeEvent as SubmitEvent).submitter
@@ -87,6 +98,7 @@ export function FilterForm({ path, params, label, fields = [], time, inline, vie
         <div className="filter-fields">{advanced.map(field)}</div>
       </details>}
       {time && <TimeRange prefix={prefix} params={params} />}
+      {validation && <p role="alert" className="error-message filter-validation">{validation}</p>}
       <div className="filter-actions">
         <Button htmlType="reset" type="text">清除筛选</Button>
         <Button htmlType="submit" color="primary" variant="outlined" icon={<Icon name="search" size={16} />}>{button ?? label}</Button>
@@ -99,7 +111,9 @@ export function FilterForm({ path, params, label, fields = [], time, inline, vie
   const summary = conditions.map(({ name, label, options }: Field) => {
     const value = params.get(name)
     if (!value) return null
-    const text = name.endsWith('_us') ? filterTime(value) + ' 本地时间'
+    const timeText = name.endsWith('_us') ? datetimeValue(value) : ''
+    const repeated = timeText && localTimeCandidates(timeText).length > 1
+    const text = name.endsWith('_us') ? filterTime(value) + ' 本地时间' + (repeated ? ' ' + timeOffsetLabel(value) : '')
       : options && Object.hasOwn(options, value) ? options[value] : value
     const caption = label + ' ' + text
     return <Button key={name} type="text" className="filter-chip" title={caption} aria-label={'移除筛选 ' + caption}
@@ -115,25 +129,35 @@ export function FilterForm({ path, params, label, fields = [], time, inline, vie
   return <FilterPanel params={params} summary={summary}>{form}</FilterPanel>
 }
 
+function TimeField({ id, name, label, original }: { id: string; name: string; label: string; original: string | null }) {
+  const [value, setValue] = useState(() => datetimeValue(original))
+  const candidates = localTimeCandidates(value)
+  const [occurrence, setOccurrence] = useState(() => originalTimeCandidate(candidates, original))
+  const invalid = !!value && candidates.length === 0
+  const ambiguous = candidates.length > 1
+  return <div className="field field-time">
+    <label htmlFor={id}>{label}（本地时间）</label>
+    <Input id={id} name={name} type="datetime-local" step="1" value={value}
+      aria-invalid={invalid} aria-describedby={invalid ? id + '-invalid' : undefined}
+      onChange={event => {
+        const next = event.target.value
+        setValue(next)
+        setOccurrence(originalTimeCandidate(localTimeCandidates(next), original))
+      }} />
+    {invalid && <small role="alert" id={id + '-invalid'} className="error-message">该本地时间不存在或无效，请重新选择。</small>}
+    {ambiguous && <>
+      <label htmlFor={id + '-occurrence'}>{label}的 UTC 偏移（本地时间出现两次）</label>
+      <Select id={id + '-occurrence'} value={occurrence} placeholder="请选择 UTC 偏移"
+        options={candidates.map((candidate, index) => ({ value: candidate, label: timeOffsetLabel(candidate) + '（第 ' + (index + 1) + ' 次）' }))}
+        onChange={setOccurrence} />
+      <input type="hidden" name={name + '_occurrence'} value={occurrence ?? ''} />
+    </>}
+  </div>
+}
+
 function TimeRange({ prefix, params }: { prefix: string; params: URLSearchParams }) {
-  const from = datetimeValue(params.get('from_us'))
-  const to = datetimeValue(params.get('to_us'))
-  function checkOrder(input: HTMLInputElement) {
-    const form = input.form
-    const start = form?.elements.namedItem('from_us')
-    const end = form?.elements.namedItem('to_us')
-    if (start instanceof HTMLInputElement && end instanceof HTMLInputElement) end.min = start.value
-  }
   return <>
-    <div className="field field-time">
-      <label htmlFor={prefix + '-from'}>起始时间（本地时间）</label>
-      <Input id={prefix + '-from'} name="from_us" type="datetime-local" step="1" defaultValue={from}
-        onInput={event => checkOrder(event.currentTarget)} />
-    </div>
-    <div className="field field-time">
-      <label htmlFor={prefix + '-to'}>结束时间（本地时间）</label>
-      <Input id={prefix + '-to'} name="to_us" type="datetime-local" step="1" defaultValue={to} min={from}
-        onInput={event => checkOrder(event.currentTarget)} />
-    </div>
+    <TimeField id={prefix + '-from'} name="from_us" label="起始时间" original={params.get('from_us')} />
+    <TimeField id={prefix + '-to'} name="to_us" label="结束时间" original={params.get('to_us')} />
   </>
 }
