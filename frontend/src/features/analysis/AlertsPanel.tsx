@@ -109,7 +109,7 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
           {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, isTrigger: item.event.event_id === finding?.trigger_event_id, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><PageControls page={evidence.data} onPage={offset => go(pageURL('/alerts/' + id, params, offset))} /></>}
         </section>
       </div>
-      {current && <DispositionPanel alert={current} session={session} loading={query.loading || !!query.error} onRefresh={query.reload} />}
+      {current && <DispositionPanel alert={current} session={session} loading={query.loading} readError={!!query.error} readRevision={query.readRevision} onRefresh={query.reload} />}
     </div>
   </>
 }

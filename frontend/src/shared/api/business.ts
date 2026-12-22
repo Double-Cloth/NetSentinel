@@ -218,6 +218,8 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
     ? ' 当前显示上次成功读取的数据（' + formatTime(state.receivedAt * 1000) + '），请重新加载。' : ''
   return {
     data,
+    // 仅标明当前手动读取修订已成功返回；加载中或读取失败时旧快照不能用于恢复写入。
+    ...(current && !failed && data !== undefined ? { readRevision: state.revision } : {}),
     ...(failed && state.retryAt ? { retryAt: state.retryAt } : {}),
     ...(failed && state.reference ? { reference: state.reference } : {}),
     error: failed ? failed + lastSuccess : undefined,
