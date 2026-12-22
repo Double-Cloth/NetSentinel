@@ -68,6 +68,8 @@ git diff --exit-code -- package.json package-lock.json
 
 性能测试的固定输入、命令和比较方法见[维护回归](Documentation/Testing/WP-17_维护回归与性能对比.md)。基准使用同一工具链，耗时与分配量均保留，先核对结果摘要再解释数据。
 
+浏览器业务闭环使用[隔离回归入口](Documentation/Testing/WP-17_隔离浏览器回归.md)。安装锁定测试依赖和 Chromium、构建前端及后端后，在仓库根目录运行 `python3 deploy/browser_regression.py <后端产物>`；脚本创建临时库及随机回环端口，禁止用工作实例替代。
+
 ## 独立进程回归
 
 在仓库根目录执行以下 PowerShell 命令。测试脚本创建临时库和随机回环端口，关闭外部采集和通知。Go 构建产物放在临时目录。Linux 可在 `backend/` 使用 CI 的命令。
