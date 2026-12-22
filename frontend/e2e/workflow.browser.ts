@@ -91,3 +91,76 @@ test('未配置授权时可登记待授权主机，不虚构连接或采集成�
   await expect(page.getByText('待授权', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '测试连接与预览', exact: true })).toBeDisabled()
 })
+
+test('告警处置 409 后一次成功刷新恢复提交，读取失败时仍可重试', async ({ page }) => {
+  // 延迟共享变更通知，模拟原页面尚未观察到其他会话的修改。
+  // 详情、处置和恢复请求均使用真实隔离服务。
+  await page.route('**/api/v1/changes*', () => {})
+  await page.goto('/alerts')
+  await page.getByRole('row').filter({ hasText: 'R-001' }).getByRole('link', { name: '查看告警证据' }).click()
+  await expect(page.getByText(/状态：已认领.*负责人：browser_admin/)).toBeVisible()
+  const id = new URL(page.url()).pathname.split('/').at(-1)!
+  const detailPath = '/api/v1/alerts/' + id
+  const actionsPath = detailPath + '/actions'
+  const account = await page.evaluate(() => sessionStorage.getItem('X-NetSentinel-Account'))
+  const headers = { Origin: new URL(page.url()).origin, 'X-NetSentinel-Account': account! }
+  const session = await page.request.get('/api/v1/auth/me', { headers })
+  expect(session.ok()).toBe(true)
+  const csrf = (await session.json()).data.csrf_token as string
+
+  async function concurrentNote(reason: string) {
+    const detail = await page.request.get(detailPath, { headers })
+    expect(detail.ok()).toBe(true)
+    const version = (await detail.json()).data.row_version as number
+    const result = await page.request.post(actionsPath, {
+      headers: { ...headers, 'X-CSRF-Token': csrf, 'Idempotency-Key': 'concurrent-' + reason },
+      data: { action: 'comment', reason, row_version: version },
+    })
+    expect(result.status()).toBe(200)
+  }
+
+  const input = page.getByRole('textbox', { name: /备注内容/ })
+  const submit = page.getByRole('button', { name: '追加备注', exact: true })
+  const refresh = page.getByRole('button', { name: '刷新状态并保留输入', exact: true })
+  async function conflict(local: string, external: string) {
+    await input.fill(local)
+    await concurrentNote(external)
+    const rejected = page.waitForResponse(response => new URL(response.url()).pathname === actionsPath &&
+      response.request().method() === 'POST')
+    await submit.click()
+    expect((await rejected).status()).toBe(409)
+    await expect(submit).toBeDisabled()
+    await expect(input).toHaveValue(local)
+  }
+
+  async function save(local: string) {
+    const accepted = page.waitForResponse(response => new URL(response.url()).pathname === actionsPath &&
+      response.request().method() === 'POST')
+    await submit.click()
+    expect((await accepted).status()).toBe(200)
+    await expect(page.getByText('追加备注已保存。', { exact: true })).toBeVisible()
+    await expect(page.getByText(local, { exact: true })).toBeVisible()
+    await expect(input).toHaveValue('')
+  }
+
+  await conflict('conflict-local-first', 'conflict-external-first')
+  await refresh.click()
+  await expect(submit).toBeEnabled()
+  await expect(input).toHaveValue('conflict-local-first')
+  await expect(page.getByText('处置记录已变化，输入已保留。请核对负责人和状态后点击刷新。', { exact: true })).toBeHidden()
+  await save('conflict-local-first')
+
+  await conflict('conflict-local-retry', 'conflict-external-retry')
+  const detailURL = (url: URL) => url.pathname === detailPath
+  await page.route(detailURL, route => route.abort('failed'))
+  await refresh.click()
+  await expect(page.getByText(/当前显示上次成功读取的数据/)).toBeVisible()
+  await expect(submit).toBeDisabled()
+  await expect(input).toHaveValue('conflict-local-retry')
+  await expect(refresh).toBeEnabled()
+  await page.unroute(detailURL)
+  await refresh.press('Enter')
+  await expect(submit).toBeEnabled()
+  await expect(input).toHaveValue('conflict-local-retry')
+  await save('conflict-local-retry')
+})
