@@ -93,7 +93,9 @@ func (s *Service) ConnectionOptions() ConnectionOptions {
 	for _, t := range s.access.targets {
 		targets = append(targets, t.label)
 	}
-	return ConnectionOptions{targets, slices.Sorted(maps.Keys(s.access.hosts)), slices.Sorted(maps.Keys(s.access.clients))}
+	// 空选项也是列表；保持 JSON 数组契约，避免调用方将 null 当作可遍历数组。
+	return ConnectionOptions{targets, append([]string{}, slices.Sorted(maps.Keys(s.access.hosts))...),
+		append([]string{}, slices.Sorted(maps.Keys(s.access.clients))...)}
 }
 
 func (e *entry) normalize() error {
