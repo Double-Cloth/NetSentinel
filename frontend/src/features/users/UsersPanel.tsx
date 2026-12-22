@@ -141,7 +141,7 @@ function UserAdministration({ session, search, go }: UsersProps) {
       title={editing ? (editing.registration_pending ? '审核账号' : '编辑账号') : '新建用户'}
       closable={!saving} onCancel={close}>
       {editing !== undefined && <UserForm session={session} user={editing}
-        pending={saving} setPending={setSaving} dirty={dirty} onDirty={() => setDirty(true)}
+        pending={saving} setPending={setSaving} dirty={dirty} onDirty={() => setDirty(true)} onReadLatest={setEditing}
         onCancel={close} onSave={user => {
           setDirty(false)
           setNotice(`${user.username} 已${editing ? '更新' : '创建'}。`)
@@ -212,15 +212,15 @@ interface UserFormProps {
   onDirty: () => void
   onCancel: () => void
   onSave: (user: ManagedUser) => void
+  onReadLatest: (user: ManagedUser) => void
 }
 
-function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty, onDirty }: UserFormProps) {
+function UserForm({ session, user: current, onCancel, onSave, onReadLatest, pending, setPending, dirty, onDirty }: UserFormProps) {
   const confirm = useConfirm()
   const [error, setError] = useState('')
   const summary = useRef<HTMLParagraphElement>(null)
-  const [current, setCurrent] = useState(user)
-  const [role, setRole] = useState<Role>(user?.role ?? 'analyst')
-  const [enabled, setEnabled] = useState(user?.enabled ?? true)
+  const [role, setRole] = useState<Role>(current?.role ?? 'analyst')
+  const [enabled, setEnabled] = useState(current?.enabled ?? true)
   const [conflict, setConflict] = useState(false)
   const [reconciled, setReconciled] = useState(false)
   const [secret, setSecret] = useState('')
@@ -271,9 +271,9 @@ function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty,
         if (latest || !page.has_more) break
         offset += page.limit
       }
-      if (!latest) throw new Error('账号已不存在，请取消编辑。')
+      if (!latest) throw new ApiError('账号已不存在，请取消编辑。', 404)
       const next = reconcileUserEdit(current, latest, { role, enabled })
-      setCurrent(latest)
+      onReadLatest(latest)
       setRole(latest.registration_pending ? latest.role : next.role)
       setEnabled(next.enabled)
       setConflict(false); setReconciled(true)
