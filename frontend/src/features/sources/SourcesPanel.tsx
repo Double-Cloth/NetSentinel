@@ -19,6 +19,7 @@ import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QuerySt
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
 import { classifications, formats } from '../datasets/types'
 import { SourceHealth, refreshSources, sourceHealth, sourcePath, utcTime, type Source, type SourceInput } from './source'
+import { ConnectionSummary } from './ConnectionSummary'
 
 interface Attempt {
   id: string
@@ -185,13 +186,16 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
         <p ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
       </section>}
       {managed && query.data && <section className="panel" aria-labelledby="edit-source-heading">
-        <div className="section-heading"><h2 id="edit-source-heading">编辑采集设置</h2></div>
+        <ConnectionSummary connection={query.data.connection} />
+        <details className="source-editor">
+        <summary><strong id="edit-source-heading">编辑采集设置</strong></summary>
         <SourceForm key={id + ':' + reset + ':' + (editingVersion ?? query.data.row_version)} session={session} stale={!!query.error} source={query.data}
           onEditing={dirty => setEditingVersion(previous => dirty ? previous ?? query.data?.row_version : undefined)}
           onReset={() => { setEditingVersion(undefined); setReset(reset + 1) }} onSaved={updated => {
             if (updated.id !== id) go(sourcePath + '/' + updated.id)
             else { query.reload(); attempts.reload() }
           }} />
+        </details>
       </section>}
     </div>
     {selected && <AttemptDetail key={selected} path={apiPath + '/attempts/' + encodeURIComponent(selected)} onNavigate={onNavigate} />}
