@@ -10,6 +10,7 @@ import { column } from '../../shared/ui/column'
 import { Alert, Button, Checkbox, Empty, Input, Radio, Select } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { SourceRecovery } from './SourceRecovery'
 import { ApiError } from '../../shared/api/client'
 import { AuthorizationReadiness } from './AuthorizationReadiness'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
@@ -167,7 +168,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
           </div>
         </div>
         {query.data.health === 'pending' && managed && <p className="stage-note">请先配置 SFTP 连接或绑定授权条目，再测试连接。</p>}
-        {query.data.last_error && <p className="error-message">{query.data.last_error.message}</p>}
+        <SourceRecovery failure={query.data.last_error} />
         <dl className="source-summary">
           <div><dt>日志格式</dt><dd>{formats[query.data.format]}</dd></div>
           {!deleted && <div><dt>采集间隔</dt><dd>{query.data.interval_seconds} 秒</dd></div>}
@@ -232,7 +233,7 @@ function AttemptDetail({ path, onNavigate }: { path: string; onNavigate: Navigat
     <h2 id="attempt-heading" tabIndex={-1}>执行详情</h2><QueryState {...query} />
     {item && <>
       <p role="status">{attemptKinds[item.kind]} · {attemptLabels[item.status]}</p>
-      {item.error && <p className="error-message">{item.error.message}</p>}
+      <SourceRecovery failure={item.error} />
       {item.status === 'succeeded' && item.kind !== 'test' && <p>本次读取 {item.consumed_bytes} 字节 · 有效 {item.valid_lines} / 异常 {item.error_lines} / 忽略 {item.ignored_lines} 行</p>}
       {item.batch_id && <a href={'/datasets/' + item.batch_id} onClick={event => onNavigate(event, '/datasets/' + item.batch_id)}>查看不可变批次</a>}
       {!!item.preview?.length && <details open><summary>采样诊断（最多 100 行）</summary>
