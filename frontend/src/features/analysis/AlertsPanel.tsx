@@ -1,4 +1,5 @@
 import { ResourceTable } from '../../shared/ui/ResourceTable'
+import { AlertGroup, AlertTriggerTime } from './AlertListContext'
 import { decodeExactJSON } from '../../shared/api/client'
 import { column } from '../../shared/ui/column'
 import { Button, Empty } from 'antd'
@@ -7,7 +8,7 @@ import { AlertDelivery } from '../notifications/DeliverySummary'
 import { DispositionPanel } from './DispositionPanel'
 import type { Session } from '../../shared/api/session'
 import { EvidenceTimeline } from './EvidenceTimeline'
-import { AlertFinding, Severity, formatGroup } from './FindingSummary'
+import { AlertFinding, Severity } from './FindingSummary'
 import { jsonRequest, requestAPI, useAPI, formatTime, type Page } from '../../shared/api/business'
 import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
 import { pageURL, type Navigation } from '../../shared/ui/navigation'
@@ -79,8 +80,8 @@ function AlertTable({ alerts, onNavigate, returnTo, session, reload, disabled }:
             {alertStatus[alert.status] ?? alert.status}
           </span><br /><span className="muted">{alert.assignee_username || '未认领'}</span>
         </> },
-        { ...column('分组'), render: (_, alert) => formatGroup(alert.finding.group_values) },
-        { ...column('触发时间'), render: (_, alert) => formatTime(alert.finding.trigger_time_us) },
+        { ...column('分组'), render: (_, alert) => <AlertGroup values={alert.finding.group_values} /> },
+        { ...column('触发时间'), render: (_, alert) => <AlertTriggerTime value={alert.finding.trigger_time_us} /> },
       ]} />
 }
 
