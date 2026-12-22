@@ -7,7 +7,7 @@ import { PageControls, QueryState } from '../../shared/ui/QueryState'
 import { column } from '../../shared/ui/column'
 import type { Dataset } from '../datasets/types'
 import type { Navigation } from '../../shared/ui/navigation'
-import { buildTaskRequest, type RuleSelection, type RuleSelectionMode } from './taskRequest'
+import { buildTaskRequest, ruleCatalogOptions, ruleCatalogPath, type RuleCatalogScope, type RuleSelection, type RuleSelectionMode } from './taskRequest'
 import type { PublishedRule, Task } from './types'
 
 export function CreateTask({ session, datasetID, go, close }: { close?: () => void; session: Session; datasetID: string; go: Navigation['go'] }) {
@@ -80,7 +80,7 @@ export function CreateTask({ session, datasetID, go, close }: { close?: () => vo
         }} options={[{ value: 'default', label: '当前启用规则' }, { value: 'explicit', label: '指定规则版本' }]} />
       </div>
       {mode === 'default' ? <p>按这台主机的设置，使用适合该日志格式的最新规则。</p> : <>
-        <p>每条规则选一个版本，最多选 100 条。也可以临时使用已停用的规则。切换数据集后需重新选择。</p>
+        <p>每条规则选一个版本，最多选 100 条。也可以临时使用已停用或已删除规则的历史发布版本。切换数据集后需重新选择。</p>
         {ready && input.data ? <TaskRulePicker key={input.data.id} source={input.data.format.split('_')[0]} selection={selection}
           disabled={pending} onChange={changeSelection} /> : <p>请先选择并读取就绪数据集，再指定规则版本。</p>}
       </>}
@@ -98,7 +98,8 @@ export function CreateTask({ session, datasetID, go, close }: { close?: () => vo
 function TaskRulePicker({ source, selection, disabled, onChange }: {
   source: string; selection: RuleSelection[]; disabled: boolean; onChange: (next: RuleSelection[]) => void
 }) {
-  const rules = useAPI<PublishedRule[]>('/rules')
+  const [catalog, setCatalog] = useState<RuleCatalogScope>('current')
+  const rules = useAPI<PublishedRule[]>(ruleCatalogPath(catalog), { decode: decodeExactJSON })
   const [ruleID, setRuleID] = useState('')
   const [offset, setOffset] = useState(0)
   const [version, setVersion] = useState<number>()
@@ -108,15 +109,27 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
   const chosen = compatible.find(entry => entry.snapshot.version === version)
   const replacing = selection.some(entry => entry.rule_id === ruleID)
 
+  function changeCatalog(next: RuleCatalogScope) {
+    if (next === catalog) return
+    setCatalog(next); setRuleID(''); setOffset(0); setVersion(undefined)
+  }
+
   return <div className="task-rule-picker">
+    <div className="field">
+      <span id="task-rule-catalog-label">规则范围</span>
+      <Radio.Group aria-labelledby="task-rule-catalog-label" value={catalog} disabled={disabled}
+        onChange={event => changeCatalog(event.target.value)}
+        options={[{ value: 'current', label: '当前规则' }, { value: 'deleted', label: '已删除规则' }]} />
+      {catalog === 'deleted' && <small>仅用于本次指定版本复核，已删除规则仍保持停用。</small>}
+    </div>
     <div className="field">
       <label htmlFor="task-rule-id">已发布规则</label>
       <Select id="task-rule-id" value={ruleID || undefined} disabled={disabled || rules.loading || !!rules.error} placeholder="选择要复核的规则"
         showSearch={{ optionFilterProp: 'label' }} onChange={next => { setRuleID(next); setOffset(0); setVersion(undefined) }}
-        options={rules.data?.map(entry => ({ value: entry.rule_id, label: `${entry.rule_id} · ${entry.name}` }))} />
+        options={ruleCatalogOptions(rules.data, catalog)} />
     </div>
     <QueryState {...rules} />
-    {rules.data?.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无已发布规则。请管理员先发布规则。" />}
+    {rules.data?.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={catalog === 'deleted' ? '暂无已删除规则的历史版本。' : '暂无当前已发布规则。可以切换至已删除规则或请管理员发布规则。'} />}
     {ruleID && <>
       <div className="field">
         <label htmlFor="task-rule-version">发布版本（仅显示 {source.toUpperCase()} 兼容版本）</label>
@@ -126,17 +139,17 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
       <QueryState {...versions} />
       {versions.data && !compatible.length && <p role="status">本页没有兼容版本，可翻页查找更早版本或选择其他规则。</p>}
       {versions.data && <PageControls page={versions.data} onPage={next => { if (!disabled) { setOffset(next); setVersion(undefined) } }} />}
-      <Button htmlType="button" disabled={disabled || versions.loading || !!versions.error || !chosen || (!replacing && selection.length >= 100)} onClick={() => {
+      <Button htmlType="button" disabled={disabled || rules.loading || !!rules.error || versions.loading || !!versions.error || !chosen || (!replacing && selection.length >= 100)} onClick={() => {
         if (!chosen) return
         onChange([...selection.filter(entry => entry.rule_id !== chosen.rule_id), {
-          rule_id: chosen.rule_id, name: chosen.name, source: chosen.source, version: chosen.snapshot.version,
+          rule_id: chosen.rule_id, name: chosen.name, source: chosen.source, version: chosen.snapshot.version, catalog,
         }])
       }}>{replacing ? '替换该规则版本' : '加入所选规则'}</Button>
     </>}
     <p id="selected-task-rules" role="status">已指定 {selection.length} 条规则</p>
     {!!selection.length && <div className="table-scroll" role="region" aria-labelledby="selected-task-rules" tabIndex={0}>
       <Table className="data-table responsive-table" pagination={false} rowKey="rule_id" dataSource={selection} columns={[
-        { ...column('规则'), rowScope: 'row', render: (_, entry) => <>{entry.rule_id} · {entry.name}</> },
+        { ...column('规则'), rowScope: 'row', render: (_, entry) => <>{entry.rule_id} · {entry.name}{entry.catalog === 'deleted' && <small> · 选自已删除规则</small>}</> },
         { ...column('固定版本'), render: (_, entry) => `v${entry.version}` },
         { ...column('操作'), render: (_, entry) => <Button type="link" danger htmlType="button" disabled={disabled}
           aria-label={'移除 ' + entry.rule_id} onClick={() => onChange(selection.filter(item => item.rule_id !== entry.rule_id))}>移除</Button> },
