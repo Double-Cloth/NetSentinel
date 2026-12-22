@@ -1,6 +1,7 @@
 import { asConnection, ConnectionFields, connectionDraft, normalizeAccess, type Access } from './ConnectionFields'
 import { connectionChanged, entryConnection, manifestTemplate, readManifest } from './sourceManifest'
 import { SourceJSON } from './SourceJSON'
+import { SourceOnboarding } from './SourceOnboarding'
 import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
@@ -174,6 +175,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
           <div><dt>已读取</dt><dd>{query.data.next_offset.toLocaleString()} 字节</dd></div>
           {!deleted && <div><dt>下次读取</dt><dd>第 {query.data.next_line.toLocaleString()} 行</dd></div>}
         </dl>
+        {managed && <SourceOnboarding source={query.data} />}
         <div className="source-links">
           <a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次<Icon name="right" size={14} /></a>
           {query.data.generation && <details><summary>采集文件标识</summary><code>{query.data.generation}</code></details>}
