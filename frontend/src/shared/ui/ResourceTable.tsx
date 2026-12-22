@@ -1,3 +1,4 @@
+import { reconcileNameEdit, type NameDraft, type NameRecord } from './nameEdit'
 import { Icon } from './Icon'
 import { Alert, App, Button, Checkbox, Dropdown, Input, Modal, Table, type TableColumnsType } from 'antd'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -5,6 +6,7 @@ import { ApiError } from '../api/client'
 import { errorMessage, jsonRequest, requestAPI } from '../api/business'
 import { column } from './column'
 import { useConfirm } from './useConfirm'
+import { retainPageSelection } from './pageSelection'
 
 export interface RowCommand<T> {
   label: string
@@ -55,7 +57,10 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const ids = new Set(selection)
+  const currentSelection = retainPageSelection(selection, items.map(identify))
+  // 渲染时同步清除离页标识，避免后续刷新重新选中历史记录。
+  if (currentSelection !== selection) setSelection(currentSelection)
+  const ids = new Set(currentSelection)
   const selected = items.filter(item => ids.has(identify(item)))
   const all = selected.length === items.length && items.length > 0
   const busy = !!pending || disabled
@@ -139,7 +144,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
     render: (_: unknown, item: T) => {
       const id = identify(item)
       return <Checkbox aria-label={'选择 ' + describe(item)} checked={ids.has(id)} disabled={!!pending}
-        onChange={event => setSelection(event.target.checked ? [...selected.map(identify), id] : selection.filter(value => value !== id))} />
+        onChange={event => setSelection(event.target.checked ? [...selected.map(identify), id] : currentSelection.filter(value => value !== id))} />
     },
   }
   const actionColumn = {
@@ -214,11 +219,13 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
 }
 
 export function EditName({ path, item, csrf, reload }: {
-  path: string; item: { id: string; display_name?: string; row_version?: number }; csrf: string; reload: () => void
+  path: string; item: NameRecord; csrf: string; reload: () => void
 }) {
-  const [draft, setDraft] = useState<{ name: string; original: string; version: number }>()
+  const [draft, setDraft] = useState<NameDraft>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const [reconciled, setReconciled] = useState(false)
   const { message } = App.useApp()
   const confirm = useConfirm()
   const dirty = draft?.name !== draft?.original
@@ -227,27 +234,45 @@ export function EditName({ path, item, csrf, reload }: {
     setDraft(undefined)
   }
   async function save() {
-    if (!draft || pending) return
-    setPending(true)
+    if (!draft || pending || conflict) return
+    setPending(true); setError('')
     try {
       await requestAPI(path + '/' + item.id, jsonRequest('PATCH', { display_name: draft.name, row_version: draft.version }), csrf)
       setDraft(undefined)
       void message.success('显示名称已保存')
       reload()
+    } catch (failure) {
+      setError(errorMessage(failure))
+      if (failure instanceof ApiError && [404, 409].includes(failure.status)) setConflict(true)
+    } finally { setPending(false) }
+  }
+  async function readLatest() {
+    if (!draft || pending) return
+    setPending(true); setError('')
+    try {
+      const latest = await requestAPI<NameRecord>(path + '/' + encodeURIComponent(item.id))
+      const next = reconcileNameEdit(draft, latest, item.id)
+      if (!next) throw new ApiError('记录已删除或最新版本不可用，无法继续保存。', 404)
+      setDraft(next); setConflict(false); setReconciled(true)
     } catch (failure) { setError(errorMessage(failure)) } finally { setPending(false) }
   }
   return <>
     <Button type="link" aria-label={'编辑名称 ' + item.id} onClick={() => {
-      setError('')
+      setError(''); setConflict(false); setReconciled(false)
       const name = item.display_name ?? ''
       setDraft({ name, original: name, version: item.row_version ?? 0 })
     }}>编辑名称</Button>
-    <Modal title="编辑显示名称" open={!!draft} okText="保存" confirmLoading={pending} onOk={save}
+    <Modal title="编辑显示名称" open={!!draft} okText="保存" okButtonProps={{ disabled: conflict }} confirmLoading={pending} onOk={save}
       onCancel={close}>
       <form data-unsaved={dirty} onSubmit={event => { event.preventDefault(); void save() }}>
         <p>只影响名称，保留原始输入和快照。留空恢复默认显示。</p>
         <Input aria-label="显示名称" maxLength={80} value={draft?.name ?? ''} disabled={pending}
           onChange={event => draft && setDraft({ ...draft, name: event.target.value })} />
+        {conflict && <Alert type="warning" showIcon title="记录已更新，请先读取最新名称"
+          description="已保留本次输入，读取最新版本并核对后可以再次保存。"
+          action={<Button disabled={pending} onClick={() => void readLatest()}>读取最新名称并核对</Button>} />}
+        {reconciled && !conflict && draft && <Alert type="info" showIcon title="已读取最新名称，请核对再保存"
+          description={`当前服务器名称：${draft.original || '（默认名称）'}；版本：${draft.version}。`} />}
         {error && <p role="alert" className="error-message">{error}</p>}
       </form>
     </Modal>
