@@ -684,7 +684,13 @@ func syntheticSFTP(t *testing.T, dir, logfile, generation string) entry {
 	writeTestFile(t, filepath.Join(dir, "private"), pem.EncodeToMemory(pemBlock))
 	writeTestFile(t, filepath.Join(dir, "host.pub"), ssh.MarshalAuthorizedKey(host.PublicKey()))
 	remotePath := func(name string) string {
-		s := filepath.ToSlash(name)
+		// macOS 的临时目录祖先可能是符号链接；只规范化夹具父目录，
+		// 保留文件本身的类型，使运行时仍能拒绝符号链接文件。
+		parent, err := filepath.EvalSymlinks(filepath.Dir(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := filepath.ToSlash(filepath.Join(parent, filepath.Base(name)))
 		if !strings.HasPrefix(s, "/") {
 			s = "/" + s
 		}
@@ -697,6 +703,31 @@ func syntheticSFTP(t *testing.T, dir, logfile, generation string) entry {
 	}
 	writeTestFile(t, filepath.Join(dir, "sources.json"), raw)
 	return e
+}
+
+func TestSyntheticSFTPRejectsLinkedLogFile(t *testing.T) {
+	dir := t.TempDir()
+	logfile, marker := filepath.Join(dir, "ssh.log"), filepath.Join(dir, "generation")
+	writeTestFile(t, marker, []byte("synthetic-1\n"))
+	writeTestFile(t, filepath.Join(dir, "actual.log"), []byte("合成日志\n"))
+	if err := os.Symlink(filepath.Join(dir, "actual.log"), logfile); err != nil {
+		t.Skipf("本机不允许创建符号链接：%v", err)
+	}
+	config := syntheticSFTP(t, dir, logfile, marker)
+	entries, err := loadEntries(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	reader, err := dialRemote(ctx, entries[config.Ref])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if _, err := reader.OpenRegular(config.LogPath); !errors.Is(err, problem("SOURCE_PATH_DENIED")) {
+		t.Fatalf("符号链接日志仍须拒绝：%v", err)
+	}
 }
 
 func TestPendingHostBinding(t *testing.T) {
