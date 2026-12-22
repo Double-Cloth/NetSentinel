@@ -1,6 +1,7 @@
-import { asConnection, ConnectionFields, connectionDraft, type Access } from './ConnectionFields'
+import { asConnection, ConnectionFields, connectionDraft, normalizeAccess, type Access } from './ConnectionFields'
 import { connectionChanged, entryConnection, manifestTemplate, readManifest } from './sourceManifest'
 import { SourceJSON } from './SourceJSON'
+import { SourceOnboarding } from './SourceOnboarding'
 import { diagnostic } from '../../shared/api/diagnostics'
 import { ResourceTable, type RowCommand } from '../../shared/ui/ResourceTable'
 import { FilterForm } from '../../shared/ui/FilterPanel'
@@ -10,6 +11,7 @@ import { Alert, Button, Checkbox, Empty, Input, Radio, Select } from 'antd'
 import { Icon } from '../../shared/ui/Icon'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
+import { AuthorizationReadiness } from './AuthorizationReadiness'
 import { errorMessage, formatTime, jsonRequest, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
 import { ListHeading } from '../../shared/ui/ListHeading'
@@ -174,6 +176,7 @@ export function SourceDetail({ session, id, search, onNavigate, go }: Navigation
           <div><dt>已读取</dt><dd>{query.data.next_offset.toLocaleString()} 字节</dd></div>
           {!deleted && <div><dt>下次读取</dt><dd>第 {query.data.next_line.toLocaleString()} 行</dd></div>}
         </dl>
+        {managed && <SourceOnboarding source={query.data} />}
         <div className="source-links">
           <a href={'/datasets?log_source_id=' + id} onClick={event => onNavigate(event, '/datasets?log_source_id=' + id)}>查看此来源的采集批次<Icon name="right" size={14} /></a>
           {query.data.generation && <details><summary>采集文件标识</summary><code>{query.data.generation}</code></details>}
@@ -254,6 +257,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const canBind = !source || source.health === 'pending'
   const options = useAPI<Option[]>('/log-sources/options', { enabled: canBind })
   const access = useAPI<Access>('/log-sources/connection-options')
+  const authorized = normalizeAccess(access.data)
   const [method, setMethod] = useState<'direct' | 'json' | 'manifest' | 'later'>()
   const [ref, setRef] = useState('')
   const [raw, setRaw] = useState<string>()
@@ -263,11 +267,11 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const [draft, setDraft] = useState<ReturnType<typeof connectionDraft>>()
   const [saved, setSaved] = useState(source?.connection)
   const original = saved ?? source?.connection
-  const available = !!access.data?.targets?.length
+  const available = authorized.targets.length > 0
   const mode = method ?? (original || (available && canBind) ? 'direct' : 'manifest')
   const direct = mode === 'direct'
   const json = mode === 'json'
-  const connection = draft ?? connectionDraft(original, access.data?.targets)
+  const connection = draft ?? connectionDraft(original, authorized.targets)
   const selectedRef = canBind && mode === 'manifest' && options.data?.some(item => item.source_ref === ref) ? ref : ''
   const incomplete = canBind && mode === 'manifest' && (!selectedRef || options.loading || !!options.error)
   const edited = json && selected ? entryConnection(selected) : asConnection(connection)
@@ -286,7 +290,8 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
   const request = useRef<{ signature: string; key: string }>(null)
   const title = source ? 'edit-source-heading' : 'create-source-heading'
   const changed = dirty && source && version !== source.row_version
-  const disabled = pending || stale || changed || conflict || incomplete || (sendConnection && !available) ||
+  const missingKeys = sendConnection && (!authorized.host_keys.length || !authorized.client_keys.length)
+  const disabled = pending || stale || changed || conflict || incomplete || missingKeys || (sendConnection && !available) ||
     (json && (!selected || !!manifest.error))
 
   async function switchMethod(next: typeof mode) {
@@ -436,6 +441,7 @@ function SourceForm({ session, source, onSaved, stale, onEditing, onReset, onCan
         }} />}
     </div>
     <p id={title + '-error'} ref={summary} tabIndex={-1} role="alert" className="error-message">{error}</p>
+    <AuthorizationReadiness access={authorized} loading={access.loading} onRefresh={access.reload} />
     {changed && <Alert type="warning" showIcon title="采集设置已更新，请核对最新版本。当前输入已保留。" />}
     {(conflict || changed) && source && <Button disabled={pending} onClick={async () => {
       setPending(true)
