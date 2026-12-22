@@ -122,13 +122,18 @@ test('告警处置 409 后一次成功刷新恢复提交，读取失败时仍可
   const input = page.getByRole('textbox', { name: /备注内容/ })
   const submit = page.getByRole('button', { name: '追加备注', exact: true })
   const refresh = page.getByRole('button', { name: '刷新状态并保留输入', exact: true })
+  let rejectedKey = ''
+  let rejectedVersion = 0
   async function conflict(local: string, external: string) {
     await input.fill(local)
     await concurrentNote(external)
     const rejected = page.waitForResponse(response => new URL(response.url()).pathname === actionsPath &&
       response.request().method() === 'POST')
     await submit.click()
-    expect((await rejected).status()).toBe(409)
+    const response = await rejected
+    expect(response.status()).toBe(409)
+    rejectedKey = response.request().headers()['idempotency-key']
+    rejectedVersion = response.request().postDataJSON().row_version
     await expect(submit).toBeDisabled()
     await expect(input).toHaveValue(local)
   }
@@ -137,7 +142,10 @@ test('告警处置 409 后一次成功刷新恢复提交，读取失败时仍可
     const accepted = page.waitForResponse(response => new URL(response.url()).pathname === actionsPath &&
       response.request().method() === 'POST')
     await submit.click()
-    expect((await accepted).status()).toBe(200)
+    const response = await accepted
+    expect(response.status()).toBe(200)
+    expect(response.request().headers()['idempotency-key']).not.toBe(rejectedKey)
+    expect(response.request().postDataJSON().row_version).toBeGreaterThan(rejectedVersion)
     await expect(page.getByText('追加备注已保存。', { exact: true })).toBeVisible()
     await expect(page.getByText(local, { exact: true })).toBeVisible()
     await expect(input).toHaveValue('')
@@ -163,4 +171,37 @@ test('告警处置 409 后一次成功刷新恢复提交，读取失败时仍可
   await expect(submit).toBeEnabled()
   await expect(input).toHaveValue('conflict-local-retry')
   await save('conflict-local-retry')
+
+  // 服务端已写入、客户端未收到响应时，读取新版本后仍沿用原意图的幂等键。
+  const uncertain = 'conflict-unknown-response'
+  let originalKey = ''
+  let originalBody = ''
+  const actionsURL = (url: URL) => url.pathname === actionsPath
+  await page.route(actionsURL, async route => {
+    if (route.request().method() !== 'POST') { await route.continue(); return }
+    originalKey = route.request().headers()['idempotency-key']
+    originalBody = route.request().postData()!
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    await route.abort('failed')
+  })
+  await input.fill(uncertain)
+  await submit.click()
+  await expect(page.getByText(/请先核对操作结果，再决定是否重试/)).toBeVisible()
+  await expect(input).toHaveValue(uncertain)
+  const committed = await page.request.get(detailPath, { headers })
+  const committedVersion = (await committed.json()).data.row_version
+  await page.unroute(actionsURL)
+  await refresh.click()
+  await expect(submit).toBeEnabled()
+  const replay = page.waitForResponse(response => new URL(response.url()).pathname === actionsPath &&
+    response.request().method() === 'POST')
+  await submit.click()
+  const response = await replay
+  expect(response.status()).toBe(200)
+  expect(response.request().headers()['idempotency-key']).toBe(originalKey)
+  expect(response.request().postData()).toBe(originalBody)
+  const after = await page.request.get(detailPath, { headers })
+  expect((await after.json()).data.row_version).toBe(committedVersion)
+  await expect(page.getByText(uncertain, { exact: true })).toHaveCount(1)
 })
