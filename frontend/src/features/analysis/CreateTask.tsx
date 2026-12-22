@@ -108,6 +108,7 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
   const compatible = versions.data?.items.filter(entry => entry.source === source) ?? []
   const chosen = compatible.find(entry => entry.snapshot.version === version)
   const replacing = selection.some(entry => entry.rule_id === ruleID)
+  const inCatalog = !!rules.data?.some(entry => entry.rule_id === ruleID)
 
   function changeCatalog(next: RuleCatalogScope) {
     if (next === catalog) return
@@ -131,15 +132,16 @@ function TaskRulePicker({ source, selection, disabled, onChange }: {
     <QueryState {...rules} />
     {rules.data?.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={catalog === 'deleted' ? '暂无已删除规则的历史版本。' : '暂无当前已发布规则。可以切换至已删除规则或请管理员发布规则。'} />}
     {ruleID && <>
+      {rules.data && !inCatalog && <Alert type="warning" showIcon title="该规则已移出当前范围，请切换范围后重新选择。" />}
       <div className="field">
         <label htmlFor="task-rule-version">发布版本（仅显示 {source.toUpperCase()} 兼容版本）</label>
-        <Select id="task-rule-version" value={version} disabled={disabled || versions.loading || !!versions.error} placeholder="选择固定的发布版本"
+        <Select id="task-rule-version" value={version} disabled={disabled || !inCatalog || rules.loading || !!rules.error || versions.loading || !!versions.error} placeholder="选择固定的发布版本"
           onChange={setVersion} options={compatible.map(entry => ({ value: entry.snapshot.version, label: `v${entry.snapshot.version} · ${entry.name}` }))} />
       </div>
       <QueryState {...versions} />
       {versions.data && !compatible.length && <p role="status">本页没有兼容版本，可翻页查找更早版本或选择其他规则。</p>}
       {versions.data && <PageControls page={versions.data} onPage={next => { if (!disabled) { setOffset(next); setVersion(undefined) } }} />}
-      <Button htmlType="button" disabled={disabled || rules.loading || !!rules.error || versions.loading || !!versions.error || !chosen || (!replacing && selection.length >= 100)} onClick={() => {
+      <Button htmlType="button" disabled={disabled || !inCatalog || rules.loading || !!rules.error || versions.loading || !!versions.error || !chosen || (!replacing && selection.length >= 100)} onClick={() => {
         if (!chosen) return
         onChange([...selection.filter(entry => entry.rule_id !== chosen.rule_id), {
           rule_id: chosen.rule_id, name: chosen.name, source: chosen.source, version: chosen.snapshot.version, catalog,
