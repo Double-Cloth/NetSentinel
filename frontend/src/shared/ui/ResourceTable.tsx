@@ -1,3 +1,4 @@
+import { reconcileNameEdit, type NameDraft, type NameRecord } from './nameEdit'
 import { Icon } from './Icon'
 import { Alert, App, Button, Checkbox, Dropdown, Input, Modal, Table, type TableColumnsType } from 'antd'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -5,7 +6,6 @@ import { ApiError } from '../api/client'
 import { errorMessage, jsonRequest, requestAPI } from '../api/business'
 import { column } from './column'
 import { useConfirm } from './useConfirm'
-import { reconcileNameEdit, type NameDraft, type NameRecord } from './nameEdit'
 
 export interface RowCommand<T> {
   label: string
