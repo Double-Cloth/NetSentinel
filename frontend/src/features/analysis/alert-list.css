@@ -1,0 +1,14 @@
+.alert-group-compact, .alert-time-compact { display: none; margin: 0; }
+@container (width < 820px) {
+  .alert-group-full, .alert-time-full { display: none; }
+  .alert-group-compact, .alert-time-compact { display: block; }
+  .alert-group-compact { max-width: 100%; overflow-wrap: anywhere; }
+  .alert-group-compact > summary, .alert-time-compact > summary {
+    display: flex; align-items: center; gap: 6px; width: 100%; min-height: 44px;
+    cursor: pointer; color: var(--link); margin: 0;
+  }
+  .alert-group-compact > summary > :last-child { flex-shrink: 0; }
+  .alert-group-preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .alert-group-compact p, .alert-time-compact p { margin-block: 6px 0; overflow-wrap: anywhere; }
+  .alert-time-compact summary small { display: block; color: var(--muted); }
+}
