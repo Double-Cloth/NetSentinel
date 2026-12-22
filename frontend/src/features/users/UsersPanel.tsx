@@ -9,6 +9,8 @@ import { Alert, Avatar, Modal, Tag, Button, Checkbox, Input, Radio, Empty } from
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { useRef, useState, type FormEvent } from 'react'
 import { requestAPI, jsonRequest, errorMessage, useAPI, formatTime, sessionCheck, type Page } from '../../shared/api/business'
+import { ApiError } from '../../shared/api/client'
+import { reconcileUserEdit } from './userEdit'
 import { roleNames, roleSummary, validPassword, type Session } from '../../shared/api/session'
 import { CreateButton, QueryState, PageControls, RefreshButton } from '../../shared/ui/QueryState'
 
@@ -216,62 +218,101 @@ function UserForm({ session, user, onCancel, onSave, pending, setPending, dirty,
   const confirm = useConfirm()
   const [error, setError] = useState('')
   const summary = useRef<HTMLParagraphElement>(null)
+  const [current, setCurrent] = useState(user)
   const [role, setRole] = useState<Role>(user?.role ?? 'analyst')
+  const [enabled, setEnabled] = useState(user?.enabled ?? true)
+  const [conflict, setConflict] = useState(false)
+  const [reconciled, setReconciled] = useState(false)
   const [secret, setSecret] = useState('')
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending) return
+    if (pending || conflict) return
     const form = event.currentTarget
     const values = new FormData(form)
     const password = String(values.get('password') ?? '')
-    if ((!user || password) && !validPassword(password)) {
+    if ((!current || password) && !validPassword(password)) {
       setError('密码至少 12 个字符且最多 72 个 UTF-8 字节。')
       document.getElementById('user-password')?.focus()
       return
     }
-    if (user) {
+    if (current) {
       const changes = [
-        user.enabled !== values.has('enabled') && (user.enabled ? '停用账号' : '允许登录'),
-        values.get('role') !== user.role && '修改角色',
+        current.enabled !== values.has('enabled') && (current.enabled ? '停用账号' : '允许登录'),
+        values.get('role') !== current.role && '修改角色',
         password && '重置密码',
       ].filter(Boolean)
-      if (changes.length && !await confirm(user.username + ' 将' + changes.join('、') + '。已有会话将失效。', '保存用户', user.enabled)) return
+      if (changes.length && !await confirm(current.username + ' 将' + changes.join('、') + '。已有会话将失效。', '保存用户', current.enabled)) return
     }
-    const data = user ? { role: values.get('role'), enabled: values.get('enabled') === 'on', row_version: user.row_version, ...(password ? { password } : {}) }
+    const data = current ? { role: values.get('role'), enabled: values.get('enabled') === 'on', row_version: current.row_version, ...(password ? { password } : {}) }
       : { username: values.get('username'), role: values.get('role'), password }
     setPending(true); setError('')
     try {
-      const saved = await requestAPI<ManagedUser>(user ? `/users/${user.id}` : '/users', jsonRequest(user ? 'PATCH' : 'POST', data), session.csrf_token)
+      const saved = await requestAPI<ManagedUser>(current ? `/users/${current.id}` : '/users', jsonRequest(current ? 'PATCH' : 'POST', data), session.csrf_token)
       form.reset()
       onSave(saved)
-    } catch (failure) { setError(errorMessage(failure)); window.requestAnimationFrame(() => summary.current?.focus()) }
+    } catch (failure) {
+      setError(errorMessage(failure))
+      if (current && failure instanceof ApiError && failure.status === 409 && failure.code === 'VERSION_CONFLICT') setConflict(true)
+      window.requestAnimationFrame(() => summary.current?.focus())
+    }
     finally { setSecret(''); setPending(false) }
   }
+  async function readLatest() {
+    if (!current || pending) return
+    setPending(true); setSecret(''); setError('')
+    try {
+      let offset = 0
+      let latest: ManagedUser | undefined
+      // 复用经过管理员授权的账号列表，并以完整 ID 核对结果，避免名称子串匹配。
+      for (;;) {
+        const query = new URLSearchParams({ q: current.id, limit: '100', offset: String(offset) })
+        const page = await requestAPI<Page<ManagedUser>>('/users?' + query)
+        latest = page.items.find(item => item.id === current.id)
+        if (latest || !page.has_more) break
+        offset += page.limit
+      }
+      if (!latest) throw new Error('账号已不存在，请取消编辑。')
+      const next = reconcileUserEdit(current, latest, { role, enabled })
+      setCurrent(latest)
+      setRole(latest.registration_pending ? latest.role : next.role)
+      setEnabled(next.enabled)
+      setConflict(false); setReconciled(true)
+    } catch (failure) {
+      setError(errorMessage(failure))
+      window.requestAnimationFrame(() => summary.current?.focus())
+    } finally { setPending(false) }
+  }
+
   return (
     <form data-unsaved={dirty} className="business-form user-editor" onChange={onDirty} inert={pending} aria-busy={pending}
-      method="post" action="/api/v1/users" aria-label={user ? '编辑账号' : '新建用户'} onSubmit={submit}>
-      {user && <div className="editor-identity">
-        <Avatar size={42}>{user.username[0].toUpperCase()}</Avatar>
-        <div><strong>{user.username}</strong><small>创建于 {formatTime(user.created_at_us).slice(0, 19)} 本地时间</small></div>
-        <Tag color={user.registration_pending ? 'gold' : user.enabled ? 'green' : 'default'}>
-          {user.registration_pending ? '待审核' : user.enabled ? '已启用' : '已停用'}
+      method="post" action="/api/v1/users" aria-label={current ? '编辑账号' : '新建用户'} onSubmit={submit}>
+      {current && <div className="editor-identity">
+        <Avatar size={42}>{current.username[0].toUpperCase()}</Avatar>
+        <div><strong>{current.username}</strong><small>创建于 {formatTime(current.created_at_us).slice(0, 19)} 本地时间</small></div>
+        <Tag color={current.registration_pending ? 'gold' : current.enabled ? 'green' : 'default'}>
+          {current.registration_pending ? '待审核' : current.enabled ? '已启用' : '已停用'}
         </Tag>
       </div>}
-      {user?.registration_pending && <Alert type="info" showIcon title="请核对申请角色，勾选允许登录后保存。审核期间不能更改角色。" />}
-      {!user && <div className="field"><label htmlFor="new-username">用户名（必填）</label><Input id="new-username" name="username" required pattern="[a-z0-9_]{3,32}" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="username-help" /><small id="username-help">3—32 位小写字母、数字或下划线。</small></div>}
+      {current?.registration_pending && <Alert type="info" showIcon title="请核对申请角色，勾选允许登录后保存。审核期间不能更改角色。" />}
+      {!current && <div className="field"><label htmlFor="new-username">用户名（必填）</label><Input id="new-username" name="username" required pattern="[a-z0-9_]{3,32}" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="username-help" /><small id="username-help">3—32 位小写字母、数字或下划线。</small></div>}
       <div className="field">
         <span id="role-label">账号角色</span>
         <Radio.Group className="role-options" aria-labelledby="role-label" name="role" value={role}
           onChange={event => setRole(event.target.value)}
           options={(Object.keys(roleNames) as Role[]).map(value => ({
-            value, label: roleNames[value], disabled: user?.registration_pending && value !== user.role,
+            value, label: roleNames[value], disabled: current?.registration_pending && value !== current.role,
           }))} />
         <small>{roleSummary[role]}</small>
       </div>
-      {user && <Checkbox id="user-enabled" name="enabled" defaultChecked={user.enabled}>允许该账号登录</Checkbox>}
-      <div className="field"><label htmlFor="user-password">{user ? '重置密码（留空保留原密码）' : '初始密码（必填）'}</label><Input.Password value={secret} onChange={event => setSecret(event.target.value)} id="user-password" name="password" autoComplete="new-password" required={!user} aria-describedby="password-help" /><small id="password-help">至少 12 个字符，最多 72 个 UTF-8 字节。请通过安全渠道告知成员。</small></div>
+      {current && <Checkbox id="user-enabled" name="enabled" checked={enabled} onChange={event => setEnabled(event.target.checked)}>允许该账号登录</Checkbox>}
+      <div className="field"><label htmlFor="user-password">{current ? '重置密码（留空保留原密码）' : '初始密码（必填）'}</label><Input.Password value={secret} onChange={event => setSecret(event.target.value)} id="user-password" name="password" disabled={conflict} autoComplete="new-password" required={!current} aria-describedby="password-help" /><small id="password-help">至少 12 个字符，最多 72 个 UTF-8 字节。请通过安全渠道告知成员。</small></div>
+      {conflict && <Alert type="warning" showIcon title="账号已更新，请先读取最新版本"
+        description="将保留本次明确修改的角色和启停状态，其他字段采用服务器最新值。密码已清除，请核对后重新输入。"
+        action={<Button disabled={pending} onClick={() => void readLatest()}>读取最新账号并核对</Button>} />}
+      {reconciled && !conflict && current && <Alert type="info" showIcon title="已读取最新账号，请核对再保存"
+        description={`当前服务器角色：${roleNames[current.role]}；账号状态：${current.registration_pending ? '待审核' : current.enabled ? '启用' : '停用'}；版本：${current.row_version}。表单保留本次明确修改的非敏感字段。`} />}
       <p className="error-message" role="alert" ref={summary} tabIndex={-1}>{error}</p>
-      <div className="form-actions"><Button disabled={pending} onClick={onCancel}>{user ? '取消编辑' : '取消新建'}</Button><Button htmlType="submit" type="primary" loading={pending}>{pending ? '正在保存…' : user ? '保存用户' : '创建用户'}</Button></div>
+      <div className="form-actions"><Button disabled={pending} onClick={onCancel}>{current ? '取消编辑' : '取消新建'}</Button><Button htmlType="submit" type="primary" disabled={conflict} loading={pending}>{pending ? '正在保存…' : current ? '保存用户' : '创建用户'}</Button></div>
     </form>
   )
 }
