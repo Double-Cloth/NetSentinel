@@ -17,6 +17,12 @@ export interface Access {
   client_keys: string[]
 }
 
+// 兼容旧服务的 null 列表；未知类型也不进入表单渲染。
+export function normalizeAccess(access?: Partial<Record<keyof Access, unknown>>): Access {
+  const names = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  return { targets: names(access?.targets), host_keys: names(access?.host_keys), client_keys: names(access?.client_keys) }
+}
+
 export function connectionDraft(connection?: Connection, targets: string[] = []) {
   const address = connection?.address ?? (targets.length === 1 ? targets[0] : '')
   const split = address.lastIndexOf(':')
@@ -48,6 +54,7 @@ const hints: Record<string, string> = {
 export function ConnectionFields({ draft, access, onChange, invalid }: {
   draft: Draft; access: Access; onChange: (next: Draft) => void; invalid: string
 }) {
+  access = normalizeAccess(access)
   function field(name: string) {
     return invalid === '/connection/' + name ? { 'aria-invalid': true, 'aria-describedby': 'connection-error', status: 'error' as const } : {}
   }
@@ -62,7 +69,7 @@ export function ConnectionFields({ draft, access, onChange, invalid }: {
         onChange={value => onChange({ ...draft, [name]: value })} />
       <small>{name === 'host_key_file' ? '校验远端主机身份，防止连错服务器。' : '用于登录只读账号，仅保存文件名。'}</small>
       {message(name)}
-      {!keys.length && <small>授权目录没有可用文件，请核对挂载和读取权限后重启 API。</small>}
+      {!keys.length && <small role="status">缺少{label}。请部署者核对授权目录挂载、文件类型和读取权限后重启 API，再刷新授权选项。</small>}
     </div>
   }
   return <div className="source-connection">
