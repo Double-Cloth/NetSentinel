@@ -250,19 +250,66 @@ export function datetimeValue(us: string | null) {
   return /^\d{4}-/.test(time) ? time.slice(0, 19).replace(' ', 'T') : ''
 }
 
-export function timeFilterValue(text: string, original: string | null) {
-  // datetime-local 在秒为零时会省略秒。未改动的回填值沿用链接中的微秒边界。
+// 用本地时间往返校验候选 UTC 时刻，避免 Date.parse 静默跨过夏令时缺口。
+export function localTimeCandidates(text: string): string[] {
   const value = text.length === 16 ? text + ':00' : text
-  if (original && value === datetimeValue(original)) return original
-  return String(BigInt(Date.parse(text)) * 1000n)
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(value)) return []
+  const wall = Date.parse(value + 'Z')
+  if (!Number.isFinite(wall)) return []
+  // 从转换点两侧收集时区偏移，覆盖普通日期、夏令时回拨和半小时偏移。
+  const day = 86_400_000
+  const candidates = new Set([Date.parse(value)])
+  for (const days of [-2, -1, 0, 1, 2]) {
+    const sample = wall + days * day
+    const local = datetimeValue(String(BigInt(sample) * 1000n))
+    const offset = sample - Date.parse(local + 'Z')
+    if (Number.isFinite(offset)) candidates.add(wall + offset)
+  }
+  return [...candidates].filter(Number.isFinite).sort((a, b) => a - b)
+    .map(ms => String(BigInt(ms) * 1000n)).filter(us => datetimeValue(us) === value)
+}
+
+export function originalTimeCandidate(candidates: string[], original: string | null) {
+  if (!original || !/^-?\d{1,19}$/.test(original)) return undefined
+  const micros = BigInt(original)
+  return candidates.find(candidate => micros >= BigInt(candidate) && micros < BigInt(candidate) + 1_000_000n)
+}
+
+export function timeOffsetLabel(us: string) {
+  const minutes = -new Date(Number(BigInt(us) / 1000n)).getTimezoneOffset()
+  const absolute = Math.abs(minutes)
+  return 'UTC' + (minutes < 0 ? '-' : '+') + String(Math.floor(absolute / 60)).padStart(2, '0') +
+    ':' + String(absolute % 60).padStart(2, '0')
+}
+
+export function timeFilterValue(text: string, original: string | null, occurrence?: string) {
+  const candidates = localTimeCandidates(text)
+  if (!candidates.length) throw new Error('该本地时间不存在或无效，请重新选择时间。')
+  const retained = originalTimeCandidate(candidates, original)
+  // 未更改的时刻保留原 URL 的微秒值；重复时间可显式选择另一个偏移。
+  const selected = occurrence || retained || (candidates.length === 1 ? candidates[0] : undefined)
+  if (!selected || !candidates.includes(selected)) throw new Error('该本地时间出现两次，请选择对应的 UTC 偏移。')
+  return selected === retained && original !== null ? original : selected
+}
+
+export function validateTimeRange(params: URLSearchParams) {
+  const from = params.get('from_us')
+  const to = params.get('to_us')
+  if (from !== null && to !== null && BigInt(from) > BigInt(to)) {
+    throw new Error('结束时间须等于或晚于起始时间，请核对 UTC 偏移。')
+  }
 }
 
 export function filterParams(form: HTMLFormElement, applied: URLSearchParams) {
   const params = new URLSearchParams()
-  new FormData(form).forEach((value, key) => {
+  const fields = new FormData(form)
+  fields.forEach((value, key) => {
+    if (key === 'from_us_occurrence' || key === 'to_us_occurrence') return
     const text = String(value).trim()
     if (!text) return
-    params.set(key, key.endsWith('_us') ? timeFilterValue(text, applied.get(key)) : text)
+    const occurrence = fields.get(key + '_occurrence')
+    params.set(key, key.endsWith('_us') ? timeFilterValue(text, applied.get(key), typeof occurrence === 'string' ? occurrence : undefined) : text)
   })
+  validateTimeRange(params)
   return params
 }
