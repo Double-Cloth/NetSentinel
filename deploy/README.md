@@ -123,3 +123,9 @@ docker compose -f compose.yml -f deploy/compose.sources.yml down
 若服务日志提示“采集失败记录未提交”，按尝试 ID 核对存储空间、权限与 SQLite 状态。修复存储后重启单个 API 实例，核对中断记录和最后断点，再按需重试。
 
 读取遇到代次变化、截断或断点校验失败，先停用对应来源，等活动任务结束。核对[轮转交接要求](../Documentation/ADR/013_受控日志轮转与跨代次回放.md)，保留原日志和断点。不要通过删除主机来重试采集。
+
+## 启动前环境自检
+
+在仓库根目录执行 `python3 deploy/check_environment.py --mode local`，检查两个 module 的 Go 版本、Node.js、npm 及前端直接依赖是否符合锁文件。选择容器部署时执行 `python3 deploy/check_environment.py --mode compose`，只检查 Docker 服务和 Compose 的 `--wait` 支持，无需宿主机 Go/Node.js。
+
+加 `--json` 可输出结构化结果。缺失或不符合要求时返回非零状态；前端依赖异常请在 `frontend/` 执行 `npm ci`，不要用更新依赖版本代替恢复锁定安装。该命令不会安装软件、迁移数据库或读取授权目录与凭据。
