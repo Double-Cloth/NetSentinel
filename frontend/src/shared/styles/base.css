@@ -61,7 +61,7 @@ button + .business-form, .business-form + button { margin-top: 16px; }
 .filter-dialog { padding-top: 12px; }
 .filter-dialog .filter-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
 .filter-dialog .field { max-width: none; }
-.filter-dialog :is(.filter-actions, .advanced-filters, .filter-form > .filter-fields),
+.filter-dialog :is(.filter-actions, .filter-validation, .advanced-filters, .filter-form > .filter-fields),
 .filter-dialog .filter-form > .field:first-child:nth-last-child(2) { grid-column: 1 / -1; }
 .filter-dialog .filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .filter-dialog .filter-actions { border-top: 1px solid var(--border); padding-top: 16px; }
