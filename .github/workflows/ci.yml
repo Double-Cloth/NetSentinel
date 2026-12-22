@@ -180,9 +180,53 @@ jobs:
           if docker inspect netsentinel-ci-sftp >/dev/null 2>&1; then docker rm -f netsentinel-ci-sftp; fi
           docker compose down --volumes
 
+  browser:
+    name: 浏览器业务闭环
+    needs: repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 配置 Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: 配置 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装锁定依赖与 Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run typecheck:e2e
+          npm run build
+      - name: 构建隔离后端
+        working-directory: backend
+        run: go build -o "$RUNNER_TEMP/browser-server" ./cmd/server
+      - name: 验证浏览器业务闭环与恢复
+        run: python3 deploy/browser_regression.py "$RUNNER_TEMP/browser-server"
+      - name: 保存脱敏浏览器报告
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
   ci:
     name: CI 结果
-    needs: [repository, go, frontend, compose]
+    needs: [repository, go, frontend, compose, browser]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -191,6 +235,7 @@ jobs:
       GO_RESULT: ${{ needs.go.result }}
       FRONTEND_RESULT: ${{ needs.frontend.result }}
       COMPOSE_RESULT: ${{ needs.compose.result }}
+      BROWSER_RESULT: ${{ needs.browser.result }}
     steps:
       - name: 汇总检查结果
         run: |
@@ -198,3 +243,4 @@ jobs:
           test "$GO_RESULT" = success
           test "$FRONTEND_RESULT" = success
           test "$COMPOSE_RESULT" = success
+          test "$BROWSER_RESULT" = success
