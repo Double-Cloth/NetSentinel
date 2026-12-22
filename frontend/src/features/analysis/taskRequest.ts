@@ -1,8 +1,21 @@
 import type { Dataset } from '../datasets/types'
 import type { PublishedRule } from './types'
 
-export type RuleSelection = Pick<PublishedRule, 'rule_id' | 'name' | 'source'> & { version: number }
+export type RuleCatalogScope = 'current' | 'deleted'
+export type RuleSelection = Pick<PublishedRule, 'rule_id' | 'name' | 'source'> & { version: number; catalog?: RuleCatalogScope }
 export type RuleSelectionMode = 'default' | 'explicit'
+
+// 当前与已删除的规则分别由服务端查询，显式选择仅使用已发布版本。
+export function ruleCatalogPath(scope: RuleCatalogScope) {
+  return scope === 'deleted' ? '/rules?deleted=true' : '/rules'
+}
+
+export function ruleCatalogOptions(rules: Pick<PublishedRule, 'rule_id' | 'name' | 'enabled'>[] | undefined, scope: RuleCatalogScope) {
+  return rules?.map(rule => ({
+    value: rule.rule_id,
+    label: rule.rule_id + ' · ' + rule.name + (scope === 'deleted' ? ' · 已删除' : rule.enabled ? '' : ' · 已停用'),
+  })) ?? []
+}
 
 export function buildTaskRequest(dataset: Dataset, mode: RuleSelectionMode, selection: RuleSelection[]) {
   if (dataset.deleted || dataset.status !== 'ready' || dataset.valid_lines < 1) throw new Error('请选择有有效事件的就绪数据集。')
