@@ -1,7 +1,7 @@
 import { Alert, Button, Input, Select } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { DispositionConfirmation } from './DispositionConfirmation'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import { roleNames, type Session } from '../../shared/api/session'
@@ -10,13 +10,16 @@ import { alertStatus, type Alert as AlertRecord, type AlertAction, type Assignee
 
 const actionNames: Record<string, string> = { claim: '认领', assign: '转派', comment: '追加备注', close: '关闭告警', false_positive: '标记误报' }
 
-export function DispositionPanel({ alert, session, loading, onRefresh }: { alert: AlertRecord; session: Session; loading: boolean; onRefresh: () => void }) {
+export function DispositionPanel({ alert, session, loading, readError, readRevision, onRefresh }: {
+  alert: AlertRecord; session: Session; loading: boolean; readError: boolean; readRevision?: number; onRefresh: () => void
+}) {
   const confirm = useConfirm()
   const [action, setAction] = useState('comment')
   const [reason, setReason] = useState('')
   const [target, setTarget] = useState<Assignee>()
   const [pending, setPending] = useState(false)
   const [recovery, setRecovery] = useState<'permission' | 'conflict'>()
+  const [refreshRequest, setRefreshRequest] = useState<{ before?: number; resetAttempt: boolean }>()
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const locked = useRef(false)
@@ -28,16 +31,25 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   const active = alert.status === 'acknowledged'
   const [editingVersion, setEditingVersion] = useState<number>()
   const changed = editingVersion !== undefined && editingVersion !== alert.row_version && (!!reason || !!target)
-  const disabled = pending || loading || !!recovery || changed
+  const disabled = pending || loading || readError || !!recovery || !!refreshRequest || changed
   const terminal = action === 'close' || action === 'false_positive'
   const canSubmit = !disabled && !!reason.trim() && (action === 'comment' || active)
     && (action !== 'assign' || (admin && !!target && target.id !== alert.assignee_id))
 
-  function refresh() {
-    if (recovery || changed) attempt.current = undefined
+  // 刷新启动时的数据可能仍是旧快照。只有新的读取修订成功后才解除冲突锁定。
+  useEffect(() => {
+    if (!refreshRequest || readRevision === undefined || readRevision === refreshRequest.before) return
+    if (refreshRequest.resetAttempt) attempt.current = undefined
     setEditingVersion(alert.row_version)
-    setRecovery(undefined); setError('')
-    setMessage('已保留输入，请核对最新负责人和状态后再提交。')
+    setRecovery(undefined); setError(''); setRefreshRequest(undefined)
+    setMessage(canAct || claimable ? '已保留输入，请核对最新负责人和状态后再提交。'
+      : '已读取最新负责人和状态，当前没有处置权限。')
+  }, [refreshRequest, readRevision, alert.row_version, canAct, claimable])
+
+  function refresh() {
+    if (pending || loading) return
+    setRefreshRequest({ before: readRevision, resetAttempt: !!recovery || !!refreshRequest?.resetAttempt })
+    setMessage('')
     onRefresh()
   }
 
@@ -64,6 +76,8 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
       if (failure instanceof ApiError) {
         if (failure.status === 403) setRecovery('permission')
         if (failure.status === 409) setRecovery('conflict')
+        // 明确拒绝的请求未被受理；网络或服务端异常的结果可能未知，保留原幂等键。
+        if (failure.status >= 400 && failure.status < 500 && failure.status !== 403 && failure.status !== 409) attempt.current = undefined
       }
       window.requestAnimationFrame(() => errorRef.current?.focus())
     } finally { locked.current = false; setPending(false) }
@@ -79,12 +93,12 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
   }
 
   return <section className="panel" aria-labelledby="disposition-heading">
-    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><RefreshButton disabled={pending} loading={loading} onClick={canAct || recovery ? refresh : onRefresh}>{canAct || recovery ? '刷新状态并保留输入' : '刷新状态'}</RefreshButton></div>
+    <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><RefreshButton disabled={pending} loading={loading} onClick={canAct || recovery || refreshRequest ? refresh : onRefresh}>{canAct || recovery || refreshRequest ? '刷新状态并保留输入' : '刷新状态'}</RefreshButton></div>
     <p>状态：{alertStatus[alert.status]} · 负责人：{alert.assignee_username || '未认领'}</p>
     {claimable && <Button type="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</Button>}
     {!session.permissions.includes('alerts.act') && <p>审计者可查看证据和处置历史。</p>}
     {session.permissions.includes('alerts.act') && !canAct && <p>{claimable ? '请先认领，再添加备注、关闭或标记误报。' : '仅管理员或当前负责人可处置此告警。'}</p>}
-    {changed && <Alert type="warning" showIcon title="处置记录已变化，输入已保留。请核对负责人和状态后点击刷新。" />}
+    {changed && !refreshRequest && <Alert type="warning" showIcon title="处置记录已变化，输入已保留。请核对负责人和状态后点击刷新。" />}
     {canAct && <form data-unsaved={!!reason.trim() || !!target} className="business-form" onSubmit={submit}>
       {(active || action !== 'comment') && <div className="field"><label htmlFor="alert-action">处置操作</label><Select id="alert-action" value={action} disabled={pending} onChange={setAction}
           options={[
@@ -100,6 +114,8 @@ export function DispositionPanel({ alert, session, loading, onRefresh }: { alert
       {!active && <p className="muted">{alert.status === 'open' ? '认领后可关闭、标记误报或转派。' : '该告警已进入终态，管理员或原负责人仍可追加备注。'}</p>}
       <div className="form-actions"><Button htmlType="submit" type={claimable ? 'default' : 'primary'} danger={terminal} disabled={!canSubmit}>{pending ? '正在提交…' : actionNames[action]}</Button></div>
     </form>}
+    {refreshRequest && <p role="status">{readError ? '读取最新状态失败，输入已保留。请重试刷新。'
+      : '正在读取最新负责人和状态，输入已保留。'}</p>}
     {error && <p ref={errorRef} className="error-message" role="alert" tabIndex={-1}>{error}</p>}
     {recovery === 'permission' && <p>请点击“刷新状态并保留输入”，核对当前负责人和处置权限。只有管理员或当前负责人可以继续处置。</p>}
     {recovery === 'conflict' && <p>请先点击“刷新状态并保留输入”，核对最新状态后再决定操作。</p>}
