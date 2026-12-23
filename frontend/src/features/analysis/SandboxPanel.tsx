@@ -1,7 +1,8 @@
 import { diagnostic } from '../../shared/api/diagnostics'
 import { Alert, Button, Empty, Select } from 'antd'
 import { JSONDetails } from '../../shared/ui/JSONDetails'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useConfirm } from '../../shared/ui/useConfirm'
 import { decodeExactJSON } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import type { Session } from '../../shared/api/session'
@@ -17,10 +18,11 @@ const active = (task: SandboxTask) => task.status === 'queued' || task.status ==
 export function SandboxPanel({ raw, session, onNavigate }: { raw: string; session: Session } & Pick<Navigation, 'onNavigate'>) {
   let source = ''
   try { const value = JSON.parse(raw) as { source?: string }; if (value.source === 'ssh' || value.source === 'nginx') source = value.source } catch { /* 编辑中的 JSON 由后端统一校验。 */ }
-  return <Trial key={source} source={source} raw={raw} session={session} onNavigate={onNavigate} />
+  return <Trial source={source} raw={raw} session={session} onNavigate={onNavigate} />
 }
 
 function Trial({ source, raw, session, onNavigate }: { source: string; raw: string; session: Session } & Pick<Navigation, 'onNavigate'>) {
+  const confirm = useConfirm()
   const [offset, setOffset] = useState(0)
   const datasets = useAPI<Page<Dataset>>(`/datasets?limit=25&offset=${offset}&source=${source}`, { enabled: !!source })
   const [selected, setSelected] = useState<Dataset>()
@@ -29,7 +31,15 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
   const [id, setID] = useState('')
   const attempt = useRef<{ body: string; key: string } | undefined>(undefined)
   const result = useAPI<SandboxTask>('/rules/sandbox/' + id, { pollWhen: active, enabled: !!id, decode: decodeExactJSON })
-  const busy = pending || result.loading || !!(result.data && active(result.data) && !result.error)
+  // 读取失败不代表任务结束；首次读取失败、过期或未知状态均须保留跟踪锁。
+  const tracking = !!id && (!result.data || !['succeeded', 'failed'].includes(result.data.status))
+  const busy = pending || tracking
+  useEffect(() => { setSelected(undefined); setOffset(0) }, [source])
+
+  async function stopTracking() {
+    if (pending || !await confirm('只停止当前页面的跟踪，不会取消后台试跑。重新提交可能创建另一项任务。请保留本次结果链接，确定放弃跟踪吗？', '放弃跟踪')) return
+    setID(''); setError(''); attempt.current = undefined
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -73,6 +83,8 @@ function Trial({ source, raw, session, onNavigate }: { source: string; raw: stri
       {datasets.data && <PageControls page={datasets.data} onPage={setOffset} />}
     </>}
     {id && <><p><a href={'/rules/sandbox/' + id} onClick={event => onNavigate(event, '/rules/sandbox/' + id)}>打开本次试跑结果（可刷新恢复）</a></p>
+      {tracking && <p role="status">正在跟踪已受理的试跑；读取失败或修改候选规则不会新建任务。请重新加载本次结果，或明确放弃跟踪。</p>}
+      {tracking && <Button disabled={pending} onClick={() => void stopTracking()}>放弃跟踪本次试跑</Button>}
       <QueryState {...result} />{result.data && <SandboxResult key={result.data.id} task={result.data} onNavigate={onNavigate} />}</>}
   </section>
 }
