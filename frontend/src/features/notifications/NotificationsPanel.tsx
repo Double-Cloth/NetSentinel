@@ -105,7 +105,7 @@ export function NotificationsPanel({ session, search, onNavigate, go }: Navigati
     <p className="page-description">飞书通知失败不影响站内告警和处置。</p>
     {manager ? <QueryState {...config} /> : <p>当前为只读访问。请联系管理员核对配置或重投。</p>}
     {manager && current && <ConfigPanel key={reset + ':' + (editing?.revision ?? current.revision)} config={editing ?? current}
-      changed={!!editing && editing.revision !== current.revision} onEdit={value => { setEditing(value); setNotice('') }}
+      latestRevision={current.revision} onEdit={value => { setEditing(previous => previous ?? value); setNotice('') }}
       csrf={session.csrf_token} reload={() => { setEditing(undefined); setReset(value => value + 1); config.reload() }}
       onSaved={saved => { setEditing(undefined); setSavedConfig(saved); setTracked(undefined); setNotice(`已保存配置 v${saved.revision}。`); config.reload(); query.reload() }} onQueued={queued} />}
     {notice && <Alert showIcon type="success" title={notice} />}
