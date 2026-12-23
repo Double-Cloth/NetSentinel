@@ -24,3 +24,9 @@ it('个人页根据实际权限展示入口，查询本人审计，不请求用�
   expect(render(['alerts.read'])).not.toContain('最近操作')
   expect(query).not.toHaveBeenCalled()
 })
+
+it('无账号管理权限时不加载注册审核设置，也不展示审核写入口', () => {
+  const query = vi.spyOn(business, 'useAPI').mockReturnValue({ loading: false, reload: vi.fn(), data: undefined, error: undefined })
+  expect(render([])).not.toContain('保存审核设置')
+  expect(query.mock.calls.map(([path]) => path)).not.toContain('/registration-settings')
+})
