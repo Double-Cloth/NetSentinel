@@ -1,9 +1,10 @@
 import { Alert, Button, Checkbox, Descriptions, Input, Tag } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { errorMessage, jsonRequest, requestAPI } from '../../shared/api/business'
 import { ApiError } from '../../shared/api/client'
 import { deliveryCommand, type Config, type Delivery } from './delivery'
+import { reconcileNotificationEdit } from './notificationEdit'
 
 const levels = { critical: '严重', high: '高危', medium: '中危', low: '低危' }
 const kinds = { count: '次数统计', distinct: '去重统计', sequence: '事件序列' }
@@ -53,7 +54,7 @@ function Choices({ title, names, values, onChange, disabled }: {
 
 interface Props {
   config: Config
-  changed: boolean
+  latestRevision: number
   onEdit: (config: Config) => void
   csrf: string
   reload: () => void
@@ -61,21 +62,47 @@ interface Props {
   onQueued: (result: Delivery) => void
 }
 
-export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, onQueued }: Props) {
+export function ConfigPanel({ config: initial, latestRevision, onEdit, csrf, reload, onSaved, onQueued }: Props) {
   const confirm = useConfirm()
+  const [recovered, setRecovered] = useState<Config>()
+  const config = recovered ?? initial
   const [test] = useState(deliveryCommand)
-  const [pending, setPending] = useState<'save' | 'test'>()
+  const [pending, setPending] = useState<'save' | 'test' | 'read'>()
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [editing, setEditing] = useState(false)
   const [clear, setClear] = useState(false)
   const [enabled, setEnabled] = useState(config.enabled)
+  const [credentialReset, setCredentialReset] = useState(0)
+  const [notice, setNotice] = useState('')
+  const changed = latestRevision > config.revision
+  const blocked = changed || conflict
+  useEffect(() => {
+    if (!blocked) return
+    setCredentialReset(value => value + 1)
+    setClear(false)
+  }, [blocked])
 
   const [severities, setSeverities] = useState(config.severities)
   const [types, setTypes] = useState(config.detection_types)
   const incomplete = !severities.length || !types.length
   const scope = labels(severities, levels) + ' · ' + labels(types, kinds)
+
+  async function recover() {
+    if (pending) return
+    // 固定父级编辑实例，读取新版本时不通过 remount 丢失当前选择。
+    onEdit(initial)
+    setPending('read'); setError(''); setNotice('')
+    try {
+      const latest = await requestAPI<Config>('/notifications/config')
+      const selection = reconcileNotificationEdit(config, latest, { enabled, severities, detection_types: types })
+      setEnabled(selection.enabled); setSeverities(selection.severities); setTypes(selection.detection_types)
+      setRecovered(latest); setConflict(false)
+      setNotice(`已读取最新配置 v${latest.revision}。保留已修改的非敏感选择，未修改字段采用服务器值，请核对机器人及通知范围后再保存。`)
+    } catch (failure) { setError(errorMessage(failure)); setConflict(true) }
+    finally { setPending(undefined) }
+  }
 
   async function cancelEdit() {
     if (!pending && (!dirty || await confirm('放弃未保存的通知配置？', '放弃修改'))) reload()
@@ -114,7 +141,7 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
   }
 
   async function sendTest() {
-    if (pending || !await confirm('将向已保存的机器人发送一条测试消息。', '发送测试消息', false)) return
+    if (pending || blocked || !await confirm('将向已保存的机器人发送一条测试消息。', '发送测试消息', false)) return
     setPending('test')
     setError('')
     try {
@@ -148,8 +175,8 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
         ]} /> : <p>服务端密钥已就绪。连接飞书群机器人后，可按级别和检测类型接收新告警。</p>}
         <div className="form-actions">
           <small>{config.enabled ? '测试消息将发到已保存的飞书群。' : config.configured ? '启用并保存后可发送测试消息。' : '请准备好群机器人的 Webhook 地址。'}</small>
-          {config.enabled && <Button disabled={!!pending || conflict} loading={pending === 'test'} onClick={sendTest}>发送测试消息</Button>}
-          <Button type="primary" disabled={!!pending || conflict} onClick={() => { setEditing(true); setError('') }}>{config.configured ? '编辑配置' : '配置机器人'}</Button>
+          {config.enabled && <Button disabled={!!pending || blocked} loading={pending === 'test'} onClick={sendTest}>发送测试消息</Button>}
+          <Button type="primary" disabled={!!pending || blocked} onClick={() => { setEditing(true); setError('') }}>{config.configured ? '编辑配置' : '配置机器人'}</Button>
         </div>
       </div> :
       <form data-unsaved={dirty} aria-labelledby="config-heading" className="business-form notify-form" autoComplete="off" method="post" onSubmit={submit}
@@ -157,13 +184,13 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
         onChange={() => { onEdit(config); setDirty(true); if (!conflict) setError('') }}>
         <div className="notify-fields">
           <div className="field">
-            <Credential name="webhook" saved={config.configured} disabled={!!pending} />
+            <Credential key={'webhook-' + credentialReset} name="webhook" saved={config.configured} disabled={!!pending || blocked} />
             <small>{config.configured ? '更换地址将改变接收通知的飞书群。' : '从群设置中的自定义机器人复制完整地址。'}</small>
           </div>
           <div className="field">
-            <Credential name="secret" saved={config.secret_configured} disabled={!!pending} clear={clear} />
+            <Credential key={'secret-' + credentialReset} name="secret" saved={config.secret_configured} disabled={!!pending || blocked} clear={clear} />
             {!config.secret_configured && <small>仅在机器人开启签名校验时填写。</small>}
-            {config.secret_configured && <Checkbox checked={clear} disabled={!!pending} onChange={event => setClear(event.target.checked)}>保存时删除原签名密钥</Checkbox>}
+            {config.secret_configured && <Checkbox checked={clear} disabled={!!pending || blocked} onChange={event => setClear(event.target.checked)}>保存时删除原签名密钥</Checkbox>}
           </div>
         </div>
         <Checkbox checked={enabled} disabled={!!pending} onChange={event => setEnabled(event.target.checked)}>启用飞书通知</Checkbox>
@@ -177,7 +204,9 @@ export function ConfigPanel({ config, changed, onEdit, csrf, reload, onSaved, on
           <Button htmlType="submit" type="primary" disabled={!!pending || changed || conflict || incomplete || !dirty} loading={pending === 'save'}>保存通知配置</Button>
         </div>
       </form>}
-    {changed && <Alert showIcon type="warning" title="通知配置已更新。已保留当前输入，放弃修改后可读取最新配置。" />}
+    {blocked && <Alert showIcon type="warning" title="通知配置存在版本冲突。非敏感选择已保留，未保存的机器人地址、签名密钥及删除密钥选择已清空。请读取最新配置再核对。" />}
+    {notice && <Alert showIcon type="info" title={notice} description={<>当前机器人：{config.webhook_masked ?? '未配置'}；服务器通知范围：{labels(config.severities, levels)} · {labels(config.detection_types, kinds)}。</>} />}
+    {(blocked || (dirty && !config.key_available)) && <Button disabled={!!pending} loading={pending === 'read'} onClick={() => void recover()}>读取最新配置并保留选择</Button>}
     {error && <Alert showIcon type="error" title={error} />}
     {!dirty && (conflict || error || !config.key_available) && <Button type="text" disabled={!!pending} onClick={reload}>重新读取配置</Button>}
   </section>
