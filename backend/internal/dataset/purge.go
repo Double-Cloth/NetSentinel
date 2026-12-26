@@ -14,20 +14,21 @@ import (
 )
 
 var (
-	ErrPurgeBusy    = errors.New("补录、采集、分析、试跑或告警发送尚未结束，请稍后刷新清除范围")
+	ErrPurgeBusy    = errors.New("补录、采集、分析、调查、试跑或告警发送尚未结束，请稍后刷新清除范围")
 	ErrPurgeChanged = errors.New("清除范围已变化，请刷新并重新确认")
 )
 
 type PurgeScope struct {
-	Datasets   int64  `json:"datasets"`
-	Lines      int64  `json:"lines"`
-	Attempts   int64  `json:"attempts"`
-	Tasks      int64  `json:"tasks"`
-	Sandboxes  int64  `json:"sandboxes"`
-	Alerts     int64  `json:"alerts"`
-	Actions    int64  `json:"actions"`
-	Deliveries int64  `json:"deliveries"`
-	Revision   string `json:"revision"`
+	Datasets       int64  `json:"datasets"`
+	Lines          int64  `json:"lines"`
+	Attempts       int64  `json:"attempts"`
+	Tasks          int64  `json:"tasks"`
+	Sandboxes      int64  `json:"sandboxes"`
+	Alerts         int64  `json:"alerts"`
+	Actions        int64  `json:"actions"`
+	Deliveries     int64  `json:"deliveries"`
+	Investigations int64  `json:"investigations"`
+	Revision       string `json:"revision"`
 }
 
 type PurgeResult struct {
@@ -54,6 +55,7 @@ func purgeScope(ctx context.Context, tx *sql.Tx, actorID string) (PurgeScope, er
  EXISTS(SELECT 1 FROM collection_attempts WHERE status IN ('queued','running')) OR
  EXISTS(SELECT 1 FROM analysis_tasks WHERE status IN ('queued','running','committing')) OR
  EXISTS(SELECT 1 FROM sandbox_tasks WHERE status IN ('queued','running')) OR
+ EXISTS(SELECT 1 FROM investigations WHERE status IN ('queued','running')) OR
  EXISTS(SELECT 1 FROM notification_deliveries WHERE alert_id IS NOT NULL AND status='sending')`).Scan(&busy)
 	if err != nil {
 		return scope, err
@@ -63,20 +65,21 @@ func purgeScope(ctx context.Context, tx *sql.Tx, actorID string) (PurgeScope, er
 	}
 
 	// 包含单项逻辑删除的数据集。用新记录的随机标识区分两次清除前后数量相等的数据。
-	var lastDataset, lastAttempt, lastTask, lastSandbox string
+	var lastDataset, lastAttempt, lastTask, lastSandbox, lastInvestigation string
 	err = tx.QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(total_lines),0),
  (SELECT count(*) FROM collection_attempts),(SELECT count(*) FROM analysis_tasks),
  (SELECT count(*) FROM sandbox_tasks),(SELECT count(*) FROM alerts),
  (SELECT count(*) FROM alert_actions),(SELECT count(*) FROM notification_deliveries WHERE alert_id IS NOT NULL),
+ (SELECT count(*) FROM investigations),COALESCE((SELECT id FROM investigations ORDER BY rowid DESC LIMIT 1),''),
  COALESCE((SELECT id FROM datasets ORDER BY rowid DESC LIMIT 1),''),
  COALESCE((SELECT id FROM collection_attempts ORDER BY rowid DESC LIMIT 1),''),
  COALESCE((SELECT id FROM analysis_tasks ORDER BY rowid DESC LIMIT 1),''),
  COALESCE((SELECT id FROM sandbox_tasks ORDER BY rowid DESC LIMIT 1),'')
- FROM datasets`).Scan(&scope.Datasets, &scope.Lines, &scope.Attempts, &scope.Tasks, &scope.Sandboxes, &scope.Alerts, &scope.Actions, &scope.Deliveries, &lastDataset, &lastAttempt, &lastTask, &lastSandbox)
+ FROM datasets`).Scan(&scope.Datasets, &scope.Lines, &scope.Attempts, &scope.Tasks, &scope.Sandboxes, &scope.Alerts, &scope.Actions, &scope.Deliveries, &scope.Investigations, &lastInvestigation, &lastDataset, &lastAttempt, &lastTask, &lastSandbox)
 	if err != nil {
 		return scope, err
 	}
-	raw, err := json.Marshal([]any{actorID, scope, lastDataset, lastAttempt, lastTask, lastSandbox})
+	raw, err := json.Marshal([]any{actorID, scope, lastDataset, lastAttempt, lastTask, lastSandbox, lastInvestigation})
 	if err != nil {
 		return scope, err
 	}
@@ -122,6 +125,7 @@ func (s *Service) Purge(ctx context.Context, revision, actorID, requestID string
 	// 迁移损坏或清除触发器未完整执行时，绝不移除仍有引用的原文。
 	var remaining bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM log_purge_commands)
+		OR EXISTS(SELECT 1 FROM investigations) OR EXISTS(SELECT 1 FROM investigation_cancellations)
 		OR EXISTS(SELECT 1 FROM datasets) OR EXISTS(SELECT 1 FROM source_files)
 		OR EXISTS(SELECT 1 FROM events) OR EXISTS(SELECT 1 FROM raw_lines)
 		OR EXISTS(SELECT 1 FROM dataset_labels) OR EXISTS(SELECT 1 FROM dataset_deletions)

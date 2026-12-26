@@ -17,6 +17,7 @@
 | 采集与数据集 | [PlantUML](er-collection.puml) · [SVG](er-collection.svg) | 来源、尝试、断点、行与事件 |
 | 规则与分析 | [PlantUML](er-analysis.puml) · [SVG](er-analysis.svg) | 发布版本、任务、意图、暂存和沙箱 |
 | 告警与通知 | [PlantUML](er-alerts.puml) · [SVG](er-alerts.svg) | 证据、处置、投递和尝试 |
+| 告警调查 | [PlantUML](er-investigations.puml) · [SVG](er-investigations.svg) | 调查记录、操作者与取消幂等 |
 
 根目录运行 `python models/check_models.py` 时会在内存 SQLite 执行所有迁移。每张业务表在一张图中用 `entity 表名 {` 定义一次，其他图仅声明引用。键行用 `PK`、`FK`、`UK` 标记，复合列按 SQL 顺序用逗号加空格分隔。检查覆盖主键、外键列及无条件唯一键，仓储创建的 `schema_migrations` 只检查声明。关系线、引用目标、可空性、部分索引及业务语义仍需对照迁移评审。渲染命令见[本周验证记录](../Documentation/Design/第14周设计评审.md)。
 

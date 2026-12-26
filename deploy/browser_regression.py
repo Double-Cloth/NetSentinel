@@ -13,6 +13,8 @@ import time
 import urllib.error
 import urllib.request
 
+from browser_agent_test import test_model
+
 
 def free_port():
     with socket.socket() as sock:
@@ -68,7 +70,7 @@ def main():
     if not (web / 'dist/index.html').is_file():
         raise RuntimeError('请先在 frontend 执行 npm ci 和 npm run build')
     subprocess.run(['node', str(web / 'node_modules/typescript/bin/tsc'), '--noEmit', '-p', 'tsconfig.e2e.json'], cwd=web, check=True)
-    with tempfile.TemporaryDirectory(prefix='netsentinel-browser-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='netsentinel-browser-') as temporary, test_model() as model_url:
         temp = Path(temporary)
         (temp / 'data').mkdir()
         (temp / 'sources').mkdir()
@@ -80,9 +82,11 @@ def main():
             NETSENTINEL_DATA_DIR=str(temp / 'data'), NETSENTINEL_PUBLIC_ORIGIN=origin,
             NETSENTINEL_SOURCES_DIR=str(temp / 'sources'), NETSENTINEL_SOURCE_TARGETS='',
             NETSENTINEL_NOTIFICATION_KEY='', NETSENTINEL_E2E_ORIGIN=origin,
+            NETSENTINEL_AGENT_ENABLED='true', NETSENTINEL_AGENT_BASE_URL=model_url,
+            NETSENTINEL_AGENT_MODEL='offline', NETSENTINEL_AGENT_API_KEY='synthetic',
             NETSENTINEL_E2E_PASSWORD=secrets.token_urlsafe(24))
         for command, data in [(['-migrate'], ''), (['-init-admin', 'browser_admin'], env['NETSENTINEL_E2E_PASSWORD'] + '\n')]:
-            result = subprocess.run([str(binary), *command], env=env, input=data, text=True,
+            result = subprocess.run([str(binary), *command], env=env, input=data, encoding="utf-8",
                 capture_output=True, timeout=30)
             if result.returncode:
                 raise RuntimeError('隔离数据库初始化失败，请核对后端版本')

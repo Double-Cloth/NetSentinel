@@ -6,7 +6,7 @@ import { QueryState, RefreshButton } from '../../shared/ui/QueryState'
 
 const labels = {
   datasets: '数据集', lines: '原始日志行', attempts: '采集与测试记录', tasks: '分析任务',
-  sandboxes: '沙箱试跑', alerts: '告警', actions: '处置记录', deliveries: '告警投递',
+  sandboxes: '沙箱试跑', alerts: '告警', investigations: 'Agent 调查', actions: '处置记录', deliveries: '告警投递',
 }
 type Scope = Record<keyof typeof labels, number> & { revision: string }
 type Result = Scope & { cleanup_pending: boolean }
@@ -71,7 +71,7 @@ export function LogDataPanel({ session }: { session: Session }) {
           {counts.map(key =>
             <div key={key}><dt>{labels[key]}</dt><dd>{scope[key].toLocaleString('zh-CN')}</dd></div>)}
         </dl>
-        <p>清除所有来源的采集和补录数据、原文、解析事件、分析任务和告警证据，包括已从列表删除的数据集与任务。待发送的告警通知将取消。</p>
+        <p>清除所有来源的采集和补录数据、原文、解析事件、分析任务、告警证据和调查记录，包括已从列表删除的数据集与任务。待发送的告警通知将取消。</p>
         <p><strong>不会修改源服务器上的日志。</strong>平台保留账号、规则、审计记录、通知配置和日志源主机。已启用的采集会从原断点继续。</p>
         <div className="management-actions">
           <span>此操作无法撤销。需要留存数据时，请先备份。</span>

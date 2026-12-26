@@ -5,7 +5,9 @@ import { column } from '../../shared/ui/column'
 import { Button, Empty } from 'antd'
 import { FilterForm, datasetField } from '../../shared/ui/FilterPanel'
 import { AlertDelivery } from '../notifications/DeliverySummary'
-import { DispositionPanel } from './DispositionPanel'
+import { useRef } from 'react'
+import { InvestigationPanel } from './InvestigationPanel'
+import { DispositionPanel, type CommentForm } from './DispositionPanel'
 import type { Session } from '../../shared/api/session'
 import { EvidenceTimeline } from './EvidenceTimeline'
 import { AlertFinding, Severity } from './FindingSummary'
@@ -87,6 +89,7 @@ function AlertTable({ alerts, onNavigate, returnTo, session, reload, disabled }:
 
 export function AlertDetail({ id, session, search, onNavigate, go }: Navigation & { id: string; session: Session; search: string }) {
   const query = useAPI<Alert>(`/alerts/${id}`, { decode: decodeExactJSON, refreshAfterPurge: true })
+  const form = useRef<CommentForm>(null)
   const current = query.data
   const params = new URLSearchParams(search)
   const evidenceParams = new URLSearchParams(params)
@@ -105,11 +108,13 @@ export function AlertDetail({ id, session, search, onNavigate, go }: Navigation 
           <AlertFinding finding={finding} onNavigate={onNavigate} />
           <AlertDelivery id={current.id} onNavigate={onNavigate} />
         </section>}
+        {current && <InvestigationPanel key={session.user.id + ':' + id} alert={current} session={session} onNavigate={onNavigate}
+          fill={draft => form.current?.fill(draft) ?? false} />}
         <section className="panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">证据时间线</h2><QueryState {...evidence} />
           {evidence.data && <><EvidenceTimeline items={evidence.data.items.map(item => ({ ordinal: item.ordinal, isTrigger: item.event.event_id === finding?.trigger_event_id, stage_id: item.stage_id, ...item.event, username: item.event.user?.name }))} onNavigate={onNavigate} /><PageControls page={evidence.data} onPage={offset => go(pageURL('/alerts/' + id, params, offset))} /></>}
         </section>
       </div>
-      {current && <DispositionPanel alert={current} session={session} loading={query.loading} readError={!!query.error} readRevision={query.readRevision} onRefresh={query.reload} />}
+      {current && <DispositionPanel key={session.user.id + ':' + id} ref={form} alert={current} session={session} loading={query.loading} readError={!!query.error} readRevision={query.readRevision} onRefresh={query.reload} />}
     </div>
   </>
 }

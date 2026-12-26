@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/agent"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
@@ -62,7 +63,7 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := New(Dependencies{Auth: identity, Analysis: service, Datasets: datasets, Collection: collector, PublicOrigin: origin, Logger: logger})
+	handler := New(Dependencies{Auth: identity, Agent: agent.New(store.DB, service, agent.Config{}), Analysis: service, Datasets: datasets, Collection: collector, PublicOrigin: origin, Logger: logger})
 	requestFor := func(t *testing.T, role, method, path string, body []byte, contentType, key string, csrf bool, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, origin+"/api/v1"+path, bytes.NewReader(body))
@@ -171,6 +172,8 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 			{"POST", "/tasks/fixture/rerun", []string{"admin", "analyst"}},
 			{"POST", "/alerts/fixture/claim", []string{"admin", "analyst"}},
 			{"POST", "/alerts/fixture/actions", []string{"admin", "analyst"}},
+			{"POST", "/alerts/fixture/investigations", []string{"admin", "analyst"}},
+			{"POST", "/investigations/fixture/cancel", []string{"admin", "analyst"}},
 			{"POST", "/auth/logout", []string{"admin", "analyst", "auditor"}},
 		} {
 			check := func(role string, csrf bool, want int, code string) {
@@ -380,6 +383,13 @@ func TestAnalysisAPIRealWorkerAndPermissions(t *testing.T) {
 		}
 	}
 	read("analyst", "/alerts/"+alert.ID, 200)
+	investigations := "/alerts/" + alert.ID + "/investigations"
+	read("auditor", investigations, 200)
+	read("auditor", investigations+"?limit=5&limit=1", 422)
+	read("", "/investigations/unknown", 401)
+	read("auditor", "/investigations/unknown", 404)
+	write("analyst", investigations, `{"goal":"related","goal":"explain"}`, "test-agent", 422)
+	write("admin", investigations, `{"goal":"related"}`, "test-agent", 503)
 	read("auditor", "/alerts/"+alert.ID+"/evidence?limit=2", 200)
 	read("auditor", "/tasks/"+manual.ID+"/alerts", 200)
 	read("auditor", "/alerts?from_us=2&to_us=1", 422)

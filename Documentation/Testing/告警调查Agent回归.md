@@ -1,0 +1,32 @@
+# 告警调查 Agent 隔离回归
+
+关联 [#266](https://github.com/Double-Cloth/NetSentinel/issues/266)、WP-14/16/17。[协议测试](../../backend/internal/agent/agent_test.go)使用临时 SQLite、真实导入与分析、原生 HTTP 适配器以及仅测试可用的回环模型。无需配置真实密钥。禁止连接工作实例。
+
+## 重现命令
+
+在仓库根目录运行以下 PowerShell 命令。测试读取[合成样例](ManualBrowserTests/01-shift-ssh.log)，仅在内存裁剪副本。
+
+```powershell
+Push-Location backend
+try {
+  go test -count=1 -v ./internal/agent
+  go test -race ./internal/api ./internal/repository ./internal/analysis
+} finally { Pop-Location }
+```
+
+浏览器按[隔离步骤](WP-17_隔离浏览器回归.md)安装锁定依赖、构建前端和服务端并执行 `python deploy/browser_regression.py <后端产物>`。脚本在临时目录独立迁移、建号并启动 API、Web 和[回环模型](../../deploy/browser_agent_test.py)。生产服务不加载测试代码。
+
+## 同目标、不同观察
+
+均从 R-001 核查关联行为。前三组共享开头 `get_alert → get_rule_version → list_evidence → find_related_alerts`。每组最后均执行两次 `finish_investigation`，第一次故意传入无效引用，被拒绝后根据错误观察重新提交。断言消息历史包含逐轮真实观察和匹配的调用 ID，检查原告警完整内容与零处置历史。
+
+| 实验 | 观察与分支 | 实测结果 |
+| --- | --- | --- |
+| A 原件与默认规则 | 查到 R-003，再调 `list_evidence` | ops 的 2、4、5、7、9 行在两个告警间去重，10 行成功晚 11 秒。5 次失败、1 次成功，succeeded |
+| B 去掉第 10 行 | 关联为空，调用 `search_context_events(later_success)`，首页 0 条 | 最后事件是第 9 行，未覆盖后续时段。仅在已查范围内未见同组成功，inconclusive |
+| C 只安装 R-001 | 关联为空，调用相同事件工具，返回第 10 行 | 第 10 行为调查补充事件，未虚构关联告警，succeeded |
+| D 原件换路径 | 读完命中证据直接调 `search_context_events` | 未调用关联告警工具，同样核实第 10 行，succeeded |
+
+第 6 行账户不同，第 8 行账户和来源不同，均不计入。第 10 行从未写回 R-001。回归另外覆盖越权引用、参数注入、普通文本、重定向、超限、重复、超时、撤权、并发幂等、取消、重启和清除回滚。浏览器检查从告警查看时间线、刷新后回看、保留已有备注、空表单填入、断网恢复、角色与过期会话。
+
+以上结果验证调度、真实查询及证据约束。真实模型端到端未验证。获得授权后应在隔离部署按[配置手册](../../deploy/README.md#告警调查-agent)注入模型并重复实验，记录模型版本、实际分支和拒绝原因。不得要求真实模型照抄测试路径，也不要保存包含凭据的请求。
