@@ -2,7 +2,7 @@
 
 NetSentinel 定时从已授权的 Linux 主机拉取 SSH 或 Nginx 日志，按批次检测异常。值班人员可以从告警查到原始行，认领、备注、转派或关闭告警。重跑同一快照会保留处置记录。
 
-[首次启动](#首次启动) · [验证告警](#浏览器人工测试) · [部署与升级](deploy/README.md) · [工作台手册](Documentation/工作台使用指南.md) · [本地开发](#本地启动) · [文档目录](Documentation/README.md)
+[首次启动](#首次启动) · [验证告警](#浏览器人工测试) · [部署与升级](deploy/README.md) · [工作台手册](Documentation/工作台使用指南.md) · [本地开发](#本地启动) · [课程验收](#项目章程与课程验收) · [文档目录](Documentation/README.md)
 
 | 使用场景 | 从这里开始 |
 | --- | --- |
@@ -121,7 +121,20 @@ npm run dev
 
 按[项目章程](Documentation/Planning/项目章程.md)，实验室值班员要能解释一次告警从哪里来、谁在处理、重跑后为什么仍能查到处置记录。日志格式和时间窗口最容易影响判断，因此团队采用需求基线约束下的增量迭代。先用五行 SSH 日志打通采集到原文，再验证跨批次关联与重跑，最后加入分权处置、审计和通知。每轮都有独立可运行版本、验收用例和回顾。
 
-[第 16 周与全课程核对](Documentation/Delivery/第16周课程验收.md) · [24 个测试用例](Documentation/Testing/第16周测试用例库与回归.md) · [主线 CI](https://github.com/Double-Cloth/NetSentinel/actions/workflows/ci.yml?query=branch%3Amain) · [里程碑](https://github.com/Double-Cloth/NetSentinel/milestones?state=all) · [贡献图](https://github.com/Double-Cloth/NetSentinel/graphs/contributors)
+[![主线 CI](https://github.com/Double-Cloth/NetSentinel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Double-Cloth/NetSentinel/actions/workflows/ci.yml?query=branch%3Amain) · [里程碑](https://github.com/Double-Cloth/NetSentinel/milestones?state=all) · [首个可运行版本 v0.1.0](https://github.com/Double-Cloth/NetSentinel/tree/v0.1.0) · [全部 Tag](https://github.com/Double-Cloth/NetSentinel/tags) · [贡献图](https://github.com/Double-Cloth/NetSentinel/graphs/contributors)
+
+| 期末交付物 | 核查入口 |
+| --- | --- |
+| 调研材料 | [调研计划](Documentation/Planning/需求调研计划.md) · [访谈纪要](Documentation/Planning/Interviews/) · [调研报告](Documentation/Planning/需求调研报告.md) |
+| 用户故事 Issue | [账号 #33](https://github.com/Double-Cloth/NetSentinel/issues/33) · [采集 #35](https://github.com/Double-Cloth/NetSentinel/issues/35) · [规则 #39](https://github.com/Double-Cloth/NetSentinel/issues/39) · [分析 #45](https://github.com/Double-Cloth/NetSentinel/issues/45) · [处置 #50](https://github.com/Double-Cloth/NetSentinel/issues/50) · [质量 #55](https://github.com/Double-Cloth/NetSentinel/issues/55) · [24 条故事的模型、提交与测试](Documentation/Requirements/追溯矩阵_v1.md) |
+| SRS v1.0 Release | [发布基线 srs-v1.0.0](https://github.com/Double-Cloth/NetSentinel/releases/tag/srs-v1.0.0) · [需求与验收条件](Documentation/Requirements/SRS_v1.0.md#3-需求与用例总表) · [变更申请与评审](Documentation/Requirements/变更管理.md) |
+| 分析模型源文件 | [用例图](models/use-cases.puml) · [分析类图](models/analysis-classes.puml) · [全部图源与预览](models/README.md) |
+| 设计文档与 ADR | [概要](Documentation/Design/概要设计规约_v1.md) · [详细设计](Documentation/Design/详细设计规约_v1.md) · [架构决策](Documentation/ADR/) · [概要评审单](Documentation/Design/第14周设计评审.md) · [详细评审单](Documentation/Design/第15周设计评审.md) |
+| 部署图 | [部署图](models/deployment-v1.svg) · [图源](models/deployment-v1.puml) · [从零部署](#首次启动) |
+| 测试计划与 CI 记录 | [测试计划](Documentation/Testing/第15周测试计划.md) · [24 个用例与回归报告](Documentation/Testing/第16周测试用例库与回归.md) · [主线 1f5751e 的 CI](https://github.com/Double-Cloth/NetSentinel/actions/runs/51964543130) · [缺陷 #226](https://github.com/Double-Cloth/NetSentinel/issues/226) → [修复 #236](https://github.com/Double-Cloth/NetSentinel/pull/236) |
+| AI 使用报告 | [工具、使用环节与审核案例](Documentation/Delivery/AI使用报告.md) · [两页打印版](Documentation/Delivery/NetSentinel-AI使用报告.pdf) · [过程记录](Documentation/Delivery/AI辅助工作记录.md) |
+
+[第 16 周与全课程核对](Documentation/Delivery/第16周课程验收.md) · [现场演示与问答](Documentation/Delivery/答辩演示脚本.md) · [成员核验与待办](Documentation/Delivery/贡献核验与真人待办.md)
 
 ## 文档导航
 
