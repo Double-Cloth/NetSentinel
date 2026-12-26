@@ -2,11 +2,13 @@
 
 学号 2453358，2026–2027 学年第一学期。
 
-| 题目 | 报告 | 随附材料 |
-| --- | --- | --- |
-| 需求分析 | [第一题.pdf](第一题.pdf) | [交班情景推演](images/q1-handover.png) |
-| 设计 | [第二题.pdf](第二题.pdf) | [两种旧表单的处理结果](images/q2-contract.png) |
-| Harness 实践 | [第三题.pdf](第三题.pdf) | [个人源码](src/)和[实测截图](images/) |
+| 题目 | PDF | Markdown | 附件 |
+| --- | --- | --- | --- |
+| 需求分析 | [第一题.pdf](第一题.pdf) | [第一题.md](第一题.md) | [交班示意图](images/q1-handover.png) |
+| 设计 | [第二题.pdf](第二题.pdf) | [第二题.md](第二题.md) | [两种旧表单的处理结果](images/q2-contract.png) |
+| Harness 实践 | [第三题.pdf](第三题.pdf) | [第三题.md](第三题.md) | [源码](src/)和[截图](images/) |
+
+三份 PDF 均由同名 Markdown 导出。第三题末尾附有全部个人源码，原文件也嵌在 PDF 里。
 
 ## 实践环境
 
@@ -53,23 +55,16 @@ pnpm dsh web --patch ./scratch-plugin/cordis.yml --no-open
 
 ## 第三关
 
-保留第二关的配置，用 [工具插件](src/03-tool/my-plugin.ts) 替换入口。本次使用 LM Studio 自带的 llama-server 和已安装的 GPT-OSS 20B。本地模型服务与 dsh 共用一次性 API 密钥，网络只走本机回环。配置示例只包含环境变量名。
-
-1. 在独立终端给 `$model` 指定本地模型文件，给 `$keyFile` 指定项目外只含临时密钥的文件路径。启动本机推理服务。
-
-   ```powershell
-   llama-server -m $model --alias gpt-oss-20b-lab --host 127.0.0.1 --port 12345 --api-key-file $keyFile --no-webui --jinja --ctx-size 24576 --parallel 1 --n-gpu-layers 10 --batch-size 256 --ubatch-size 128 --flash-attn on --load-mode mmap --threads 9 --no-warmup
-   ```
-
-2. 将 [模型配置](src/03-tool/model.yml) 作为一个条目加入实验环境的 `$env:DSH_HOME/profiles/web/cordis.patch.yml`。在运行 dsh 的终端为 `$keyFile` 指定同一文件路径，执行以下命令。若按课件使用 DeepSeek 云端模型，可省略本机模型服务与本地配置，改用自己的 `DEEPSEEK_API_KEY`。
+把第二关的入口换成 [greet 工具](src/03-tool/my-plugin.ts)，再启动 dsh。
 
 ```powershell
 Copy-Item "$src/03-tool/my-plugin.ts" scratch-plugin/src/my-plugin.ts
-$env:LAB_LOCAL_KEY = (Get-Content -Raw -LiteralPath $keyFile).Trim()
 pnpm dsh web --patch ./scratch-plugin/cordis.yml --no-open
 ```
 
-选择具备工具调用能力的模型和隔离工作区。在新会话中输入 `Use the greet tool to greet Ada. 只调用一次 greet，随后逐字返回工具结果。`，展开工具卡核对参数与实际返回值。
+在 dsh 里配置支持工具调用的接口和自己的 API 密钥。使用兼容接口时可参考[环境配置](config/model.yml)，按实际环境填写地址、模型标识和密钥环境变量名。不要把密钥写入仓库。
+
+选择工作区。在新会话中输入 `Use the greet tool to greet Ada. 只调用一次 greet，随后逐字返回工具结果。`，展开工具卡核对参数与实际返回值。
 
 ## 第四关
 
@@ -87,4 +82,4 @@ python cases/compare.py
 
 ## 资料与 AI 辅助
 
-前两题依据[个人需求分析记录](../../Documentation/Reflections/需求分析问题2453358-童文景.md)、[团队 AI 使用报告](../../Documentation/Delivery/AI使用报告.md)、[ADR-012](../../Documentation/ADR/012_告警处置事务与幂等.md)与[接口契约](../../Documentation/Design/API契约_v1.md)整理。Codex 辅助核对项目记录、设计对照情景、编写插件与检查脚本、修正页面、运行验证、截图和排版。第三、四关还通过 dsh 调用了本机模型。
+前两题依据[个人需求分析记录](../../Documentation/Reflections/需求分析问题2453358-童文景.md)、[团队 AI 使用报告](../../Documentation/Delivery/AI使用报告.md)、[ADR-012](../../Documentation/ADR/012_告警处置事务与幂等.md)与[接口契约](../../Documentation/Design/API契约_v1.md)整理。Codex 辅助整理文字、核对项目记录、编写插件和验收脚本、修正排班、运行测试和导出 PDF。第三、四关用 dsh 调用问候工具和修改值班表。
