@@ -1,0 +1,16 @@
+- id: llm-pi-ai
+  config:
+    providers:
+      lab-local:
+        displayName: LM Studio
+        apiKeyEnv: LAB_LOCAL_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:12345/v1
+        compat:
+          maxTokensField: max_tokens
+          supportsDeveloperRole: false
+        models:
+          - id: gpt-oss-20b-lab
+            name: GPT-OSS 20B
+            contextWindow: 24576
+            maxTokens: 4096
