@@ -59,6 +59,10 @@ Windows 可用 `.\start.cmd project` 代替第一步。已接入模拟主机或�
 
 [完整人工测试手册和三份日志](Documentation/Testing/ManualBrowserTests/README.md)还包括重跑去重、异常行定位、课程站点 404 排查、规则沙箱、手机宽度和断网恢复，每一步都有预期结果。
 
+## 按需调查告警
+
+在告警详情打开「Agent 调查」，可解释命中或按证据追查关联事件。默认关闭，部署者需[配置可信模型](deploy/README.md#告警调查-agent)。[调查步骤与备注](Documentation/工作台使用指南.md#调查告警)由值班员核对，调查不会改动告警或发送通知。[离线对照实验](Documentation/Testing/告警调查Agent回归.md)不需要真实密钥。
+
 ## 停止服务
 
 常规工作台在原目录运行 `docker compose down` 或 `.\stop.cmd project`。这会移除容器，保留命名卷和历史数据。再次启动用第一步的命令，沿用原账号。**不要添加 `-v`。** 其他模式见[停止授权采集](deploy/README.md#授权采集)或[停止演练](deploy/lab/README.md#停止独立演练)。

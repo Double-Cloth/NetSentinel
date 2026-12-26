@@ -1,0 +1,34 @@
+@startuml
+title 告警调查与取消凭据
+skinparam defaultFontName Microsoft YaHei
+skinparam shadowing false
+skinparam classBackgroundColor #F1F7FA
+skinparam classBorderColor #2D566F
+skinparam arrowColor #7F9BAD
+skinparam ranksep 64
+hide circle
+hide empty methods
+hide empty members
+entity alerts #FFEAC5
+entity users #FFEAC5
+entity investigations {
+  PK  id
+  FK  alert_id
+  FK  actor_id
+  UK  actor_id, request_key
+  --
+  goal, status, reason
+  created_at, finished_at
+  record_json
+}
+entity investigation_cancellations {
+  PK  actor_id, request_key
+  FK  actor_id
+  FK  run_id
+}
+alerts "1" -- "0..*" investigations
+users "1" -- "0..*" investigations : 发起人
+users "1" -- "0..*" investigation_cancellations : 取消人
+investigations "1" -- "0..*" investigation_cancellations
+caption 实线为外键，浅黄色为跨图引用。清除告警时级联移除调查及取消记录。
+@enduml

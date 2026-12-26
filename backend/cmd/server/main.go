@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/agent"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/api"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
@@ -125,15 +126,26 @@ func serve(ctx, startup context.Context, cfg config.Config, store *repository.St
 	if err != nil {
 		return err
 	}
+	investigations := agent.New(store.DB, analyses, agent.Config{
+		Enabled: os.Getenv("NETSENTINEL_AGENT_ENABLED") == "true",
+		BaseURL: os.Getenv("NETSENTINEL_AGENT_BASE_URL"), Model: os.Getenv("NETSENTINEL_AGENT_MODEL"), APIKey: os.Getenv("NETSENTINEL_AGENT_API_KEY"),
+	})
+	if err := investigations.Recover(startup); err != nil {
+		logger.Error("调查恢复失败，调查服务不可用")
+		investigations = nil
+	}
 	changes := repository.NewChanges()
 	handler := api.New(api.Dependencies{
 		Changes:       changes,
 		DatabaseReady: store.Ready, DirectoryReady: func() error { return repository.WritableDirectory(cfg.DataDir) },
 		Logger: logger, Auth: identity, PublicOrigin: cfg.PublicOrigin, Datasets: datasets, Analysis: analyses, Collection: collector,
-		Notifications: notifications,
+		Notifications: notifications, Agent: investigations,
 	})
 	workerCtx, cancelWorker := context.WithCancel(ctx)
 	var workers sync.WaitGroup
+	if investigations != nil {
+		workers.Go(func() { investigations.Run(workerCtx) })
+	}
 	workers.Go(func() { store.WatchChanges(workerCtx, changes) })
 	workers.Go(func() { analyses.Run(workerCtx, logger) })
 	workers.Go(func() { collector.Run(workerCtx, logger) })

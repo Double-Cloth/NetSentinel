@@ -101,7 +101,7 @@
 | --- | --- | --- |
 | `POST /api/v1/datasets` | 管理 | `multipart/form-data`，严格各一份 `config` 和 `file`。201 返回 `{dataset,reused:false}`，相同输入返回 200 和 `reused:true` |
 | `GET /api/v1/datasets` | 全部 | 数据集分页，支持 `source`（`ssh` 或 `nginx`）及 `log_source_id,q,status,origin,from_us,to_us`。`q` 查显示名称、主机名或 ID，`origin` 取 `manual,automatic`，时间按创建时间 |
-| `GET /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。返回全部来源的 `datasets,lines,attempts,tasks,sandboxes,alerts,actions,deliveries` 数量与当前管理员的 `revision`，包含已逻辑删除的输入 |
+| `GET /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。返回全部来源的 `datasets,lines,attempts,tasks,sandboxes,alerts,investigations,actions,deliveries` 数量与当前管理员的 `revision`，包含已逻辑删除的输入 |
 | `POST /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。JSON 提交预览中的 `revision` 和 `confirmation`（固定为 `清除全部日志`）。200 返回清除数量、原 `revision` 和 `cleanup_pending`，服务端记录 `dataset.purge` 审计 |
 | `GET /api/v1/datasets/{id}` | 全部 | 返回单个数据集及可选的采集批次信息。已删除时附带 `deleted:true`，历史详情、事件和原文仍可查阅 |
 | `PATCH /api/v1/datasets/{id}` | 管理 | `datasets.edit`，提交 `display_name,row_version`，返回名称和新版本。初始版本 0，名称独立于不可变输入 |
@@ -110,7 +110,7 @@
 | `GET /api/v1/datasets/{id}/lines` | 全部 | 原行元数据分页，按行号升序。`classification` 取 `event,error,ignored`，返回 `line_no,byte_offset,byte_length,raw_hash,classification` 和可选诊断 `code` |
 | `GET /api/v1/datasets/{id}/lines/{line_no}` | 全部 | 正整数行号，返回原行元数据及 `text`。大小或摘要不符返回 409 `RAW_INTEGRITY_FAILED` |
 
-[全量清除](../工作台使用指南.md#清除平台日志数据)只作用于平台内日志及派生记录。采集、分析、试跑有排队或执行中任务、关联通知发送中或提交时遇到发布冲突返回 409 `PURGE_BUSY`。预览版本失效或提交空范围返回 409 `PURGE_CHANGED`，需重新核对。确认短语错误或附加筛选返回 422。成功后 `cleanup_pending=true` 表示数据库已提交，仍需核验原文清理，不应重复提交。
+[全量清除](../工作台使用指南.md#清除平台日志数据)只作用于平台内日志及派生记录。采集、分析、调查、试跑有排队或执行中任务、关联通知发送中或提交时遇到发布冲突返回 409 `PURGE_BUSY`。预览版本失效或提交空范围返回 409 `PURGE_CHANGED`，需重新核对。确认短语错误或附加筛选返回 422。成功后 `cleanup_pending=true` 表示数据库已提交，仍需核验原文清理，不应重复提交。
 
 补录的 `config` 为最多 4 KiB 的 JSON，包含 `format,source_host` 和适用的年份、时区。`file` 上限 4 MiB，整个请求上限 4 MiB 加 16 KiB。单行最多 64 KiB，最多 100000 行，补录允许末行无换行符。服务按解析配置、原文摘要和解析版本复用数据集，无需幂等键。复用时校验存档文件，返回当前显示名称和对象版本，写入复用审计，不创建第二个自动任务。超限可返回 413 `INPUT_LIMIT_EXCEEDED` 或解析阶段的 422 `LINE_TOO_LONG`、`LINE_LIMIT_EXCEEDED`。队列满返回 429 `ANALYSIS_QUEUE_FULL`，本次补录未发布。
 
@@ -204,6 +204,21 @@
 除认领外，`reason` 去除首尾空白后需要 1–2000 个字符，不能包含空字符。每次成功操作（包括备注）使 `row_version` 加一，终态仅能追加备注。处置记录包括 `id,alert_id,actor_id,actor_username,action,reason,created_at_us`，以及 `from_status,to_status,from_assignee_id,to_assignee_id,from_assignee_username,to_assignee_username,from_row_version,row_version`。版本过旧、非法状态转换、幂等键冲突分别返回 409 `ALERT_VERSION_CONFLICT`、`ALERT_STATE_CONFLICT`、`IDEMPOTENCY_CONFLICT`。
 
 对新的非认领操作，服务先检查当前对象权限，再比较版本。告警已被转派时，原负责人以 analyst 身份提交旧表单会收到 403 `PERMISSION_DENIED`。同一操作者有操作权限且使用原幂等键、原输入重试已成功的动作时，返回保存的动作记录。客户端仍需重新读取告警以获取最新状态。
+
+## 告警调查
+
+[路由](../../backend/internal/api/investigations.go)沿用业务会话。读需要 `alerts.read`，写需要 `alerts.act`、Origin、CSRF 和单个 `Idempotency-Key`。创建和取消分别按操作者和键去重，写入 `investigation.start`、`investigation.cancel` 审计。除历史分页外不接收查询参数。
+
+| 接口 | 权限 | 请求与结果 |
+| --- | --- | --- |
+| `POST /api/v1/alerts/{id}/investigations` | 分析，需键 | 仅 `{"goal":"related"}` 或 `{"goal":"explain"}`。202 返回运行摘要 |
+| `GET /api/v1/alerts/{id}/investigations` | 全部 | `limit,offset` 分页，新建时间倒序，同时间按 ID 升序。附 `unavailable`，空串表示配置可用 |
+| `GET /api/v1/investigations/{id}` | 全部 | 运行摘要和当前保存的 `steps,facts,report`。未开始或未生成时相应字段可空或缺省 |
+| `POST /api/v1/investigations/{id}/cancel` | 发起人或管理员，需键 | 仅 `{}`。200 返回已取消的运行摘要。相同键重试可取原结果 |
+
+摘要含 `id,alert_id,actor_id,goal,status,reason,created_at_us` 和可选 `finished_at_us`。状态为 `queued,running,succeeded,inconclusive,failed,cancelled`。步骤含 `tool,purpose,count,summary,elapsed_ms`。`facts` 按本次引用索引，事件使用 `dataset_id,line_no` 定位原文，`origins` 标识出处，查询 `scope` 标明起止微秒、首末事件、偏移、结果引用及是否截断。报告含 `decision,summary,refs,timeline,hypothesis,alternative,missing,check,draft`。只有显式调用原处置接口才提交备注。
+
+权限或会话错误沿用通用约定。未知对象 404，状态或同键异参冲突 409，参数错误 422，活动上限 429，未启用或服务不可用 503。受理后模型错误、撤权、超时、重复和预算耗尽进入 failed，原因见 `reason`。证据不足可返回 inconclusive 和有限报告。
 
 ## 飞书配置与投递
 

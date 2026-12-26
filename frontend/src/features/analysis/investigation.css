@@ -1,0 +1,12 @@
+.investigation, .investigation-result { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.investigation :is(p, h3, .finding-info, .section-heading) { margin-block: 0; }
+.investigation .ant-select { max-width: 100%; min-width: 0; }
+.investigation .field .ant-select { width: 100%; }
+.investigation-result { border-top: 1px solid var(--border); padding-top: 16px; }
+.investigation summary { cursor: pointer; color: var(--link); }
+.investigation .muted { font-size: 13px; }
+.investigation .action-history { margin-bottom: 0; }
+@media (max-width: 540px) {
+  .investigation .actions > label { width: 100%; }
+  .investigation .ant-select, .investigation .ant-btn { min-height: 44px; }
+}

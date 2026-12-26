@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Browser, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 
 test.describe.configure({ mode: 'serial' })
@@ -47,6 +47,60 @@ test('补录、证据原文、认领备注与快照重跑保留历史', async ({
   await expect(page.getByText('浏览器回归：已核对原始第9行', { exact: true })).toBeVisible()
   await expect(page.getByText(/状态：已认领.*负责人：browser_admin/)).toBeVisible()
   await page.screenshot({ path: info.outputPath('desktop.png'), animations: 'disabled' })
+})
+
+test('从命中证据补查后续成功，保护人工备注、审计权限与失效会话', async ({ page, browser }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) errors.push(msg.text()) })
+  await page.goto('/alerts')
+  await page.getByRole('row').filter({ hasText: 'R-001' }).getByRole('link', { name: '查看告警证据' }).click()
+  const section = page.getByRole('region', { name: 'Agent 调查', exact: true })
+  await expect(page).toHaveURL(/\/alerts\//)
+  await expect(page).toHaveTitle(/告警/)
+  await expect(section.getByText('暂无调查记录。')).toBeVisible()
+  await section.getByRole('button', { name: '开始调查' }).press('Enter')
+  await expect(section.getByText('已核验', { exact: true }).last()).toBeVisible()
+  await expect(section.getByRole('link', { name: /查看原始第 10 行/ })).toHaveAttribute('href', /view=lines&line=10$/)
+  await expect(section.getByText(/补充事件/)).toHaveCount(1)
+  await page.reload()
+  const fill = section.getByRole('button', { name: '填入备注' })
+  await expect(fill).toBeVisible()
+  await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+  await section.evaluate(node => node.scrollIntoView({ block: 'start' }))
+  const screenshots = process.env.NETSENTINEL_E2E_SCREENSHOTS
+  await page.evaluate(() => window.scrollBy(0, -72))
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'agent-desktop.png') })
+  const input = page.getByRole('textbox', { name: /备注内容/ })
+  await input.fill('已有人工作业')
+  await fill.click()
+  await expect(input).toHaveValue('已有人工作业')
+  await input.fill('')
+  await fill.press('Enter')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue(/认证失败 5 次.*认证成功 1 次.*11 秒/)
+  await expect(page.getByText('追加备注已保存。')).toHaveCount(0)
+  await input.fill('')
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.getByRole('button', { name: '切换到深色模式', exact: true }).click()
+  await section.scrollIntoViewIfNeeded()
+  await expect(section.getByRole('link', { name: /查看原始第 10 行/ })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await section.evaluate(node => { node.scrollIntoView({ block: 'start' }); window.scrollBy(0, -68) })
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'agent-mobile.png') })
+  expect(errors).toEqual([])
+  const endpoint = '**/api/v1/investigations/*'
+  await page.route(endpoint, route => route.abort('failed'))
+  await section.getByRole('button', { name: '刷新调查' }).click()
+  await expect(section.getByText(/上次成功读取/)).toBeVisible()
+  await page.unroute(endpoint)
+  await section.getByRole('button', { name: '刷新调查' }).click()
+  await expect(section.getByText(/上次成功读取/)).toHaveCount(0)
+  await verifyAuditor(page, browser)
+  await page.context().clearCookies()
+  await section.getByRole('button', { name: '刷新调查' }).click()
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()
+  await expect(section).toHaveCount(0)
 })
 
 test('API 读取失败保留旧告警，恢复后可重新加载', async ({ page }) => {
@@ -205,6 +259,31 @@ test('告警处置 409 后一次成功刷新恢复提交，读取失败时仍可
   expect((await after.json()).data.row_version).toBe(committedVersion)
   await expect(page.getByText(uncertain, { exact: true })).toHaveCount(1)
 })
+
+async function verifyAuditor(page: Page, browser: Browser) {
+  const alertURL = page.url()
+  const account = await page.evaluate(() => sessionStorage.getItem('X-NetSentinel-Account'))
+  const headers = { Origin: new URL(alertURL).origin, 'X-NetSentinel-Account': account! }
+  const session = await page.request.get('/api/v1/auth/me', { headers })
+  const password = process.env.NETSENTINEL_E2E_PASSWORD!
+  const created = await page.request.post('/api/v1/users', {
+    headers: { ...headers, 'X-CSRF-Token': (await session.json()).data.csrf_token },
+    data: { username: 'browser_auditor', password, role: 'auditor' },
+  })
+  expect(created.status()).toBe(201)
+  const context = await browser.newContext({ baseURL: process.env.NETSENTINEL_E2E_ORIGIN })
+  try {
+    const audit = await context.newPage()
+    await audit.goto('/')
+    await audit.getByRole('textbox', { name: '用户名', exact: true }).fill('browser_auditor')
+    await audit.getByRole('textbox', { name: '密码', exact: true }).fill(password)
+    await audit.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(audit.getByRole('heading', { name: '工作台', exact: true })).toBeVisible()
+    await audit.goto(alertURL)
+    await expect(audit.getByText('核验依据', { exact: true })).toBeVisible()
+    await expect(audit.getByRole('button', { name: /开始调查|取消调查|填入备注/ })).toHaveCount(0)
+  } finally { await context.close() }
+}
 
 test('转派后的 403 刷新仅恢复最新只读状态', async ({ page, browser }) => {
   await page.goto('/alerts')

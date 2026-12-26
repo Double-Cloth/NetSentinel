@@ -285,6 +285,25 @@ func testCrossBatchDistinctAndSequence(t *testing.T, rotated bool) {
 		if sequenceID == "" {
 			t.Fatal("跨批次成功事件没有触发 Sequence")
 		}
+		// 同一微秒内按输入序号触发的关联告警，不得解释成严格晚于锚点的认证。
+		for _, anchor := range alerts.Items {
+			if anchor.Finding.RuleID != "R-001" {
+				continue
+			}
+			refs, err := s.Evidence(ctx, anchor.ID, Filter{Limit: 1, Offset: 4})
+			if err != nil || len(refs.Items) != 1 {
+				t.Fatal(refs, err)
+			}
+			trigger := refs.Items[0].Event
+			related, err := s.InvestigationContext(ctx, anchor, trigger, "related", 0)
+			if err != nil || !related.Collected || len(related.Alerts) != 1 || related.Alerts[0] != sequenceID {
+				t.Fatal(related, err)
+			}
+			later, err := s.InvestigationContext(ctx, anchor, trigger, "later_success", 0)
+			if err != nil || rotated && len(later.Events) != 0 || !rotated && (len(later.Events) != 1 || later.Events[0].DatasetID == trigger.DatasetID) {
+				t.Fatal(later, err)
+			}
+		}
 		var notified string
 		if err := store.DB.QueryRow(`SELECT alert_id FROM notification_deliveries`).Scan(&notified); err != nil || notified != sequenceID {
 			t.Fatal("跨批次高危告警未关联 Outbox", notified, err)

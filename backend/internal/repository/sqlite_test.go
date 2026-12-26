@@ -419,6 +419,34 @@ func TestLegacyWindowsMigration(t *testing.T) {
 	}
 }
 
+func TestUpgradeInvestigations(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "agent.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	all := store.migrations
+	store.migrations = all[:18]
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	store.migrations = all
+	if store.Ready(ctx) == nil {
+		t.Fatal("缺少调查迁移")
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := store.DB.QueryRow("SELECT (SELECT count(*) FROM investigations)+(SELECT count(*) FROM investigation_cancellations)").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
 func TestUpgradeNotificationScope(t *testing.T) {
 	ctx := t.Context()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "scope.db"))

@@ -94,6 +94,23 @@ docker compose -f compose.yml -f deploy/compose.sources.yml down
 3. 更新源码后按原模式重新构建。核对 `migrate` 正常退出、`api` 健康、`web` 运行，再验证登录、来源状态及历史原文。构建失败时旧站点可能仍能访问。
 4. 需要回滚时，用匹配的旧镜像和迁移前备份，在**隔离空卷**按[回滚演练](../Documentation/Implementation/WP-18_版本回滚演练.md)验证。旧版 API 会拒绝超出其迁移范围的数据库。保留现有工作卷。
 
+## 告警调查 Agent
+
+新版本需先应用 [0019 迁移](../backend/migrations/0019_investigations.sql)，即使关闭模型也需要该表。升级前按上节停写、备份和核对卷。保留原部署模式及其 Compose 覆盖文件。无需增加容器或安装宿主机依赖。
+
+仅在部署方允许发送脱敏事件元数据后启用。使用环境注入，或在权限受控且不提交的根目录 `.env` 内设置。不要把密钥写进镜像、前端、工单、命令历史或公开的 Compose 配置输出。
+
+| 变量 | 用法 |
+| --- | --- |
+| `NETSENTINEL_AGENT_ENABLED` | 默认为 `false`，仅 `true` 开启 |
+| `NETSENTINEL_AGENT_BASE_URL` | 可信 HTTPS 基础地址，包含服务所需版本路径。服务追加 `/chat/completions`。禁止重定向、用户信息和查询串，HTTP 仅限回环测试。容器的 localhost 指容器自身 |
+| `NETSENTINEL_AGENT_MODEL` | 服务实际提供的模型名，须支持原生 `tools`、`tool_choice=required`、`parallel_tool_calls=false` 及 `tool_calls` |
+| `NETSENTINEL_AGENT_API_KEY` | 仅供 API 进程使用的 Bearer 密钥，缺失时禁止新调查 |
+
+按原模式执行 `docker compose up --build -d --wait`，有覆盖文件时带上原 `-f` 参数。只变更模型变量也需要重建 API 容器以重新注入环境。若看到未启用、配置缺失或不支持工具，核对上述变量、TLS、容器网络和模型能力。不要为排障打印请求或凭据。可关闭后重建 API，仍可读取历史，原告警流程可独立使用。
+
+模型可见时间、行号、事件类型、同次调查内的实体别名和命中参数等。即使使用别名，时间与行为组合仍可能敏感。只允许经批准的服务和留存策略。详见[数据边界](../Documentation/ADR/018_告警调查Agent.md)。
+
 ## 飞书通知
 
 1. **仅首次启用**时，在仓库根目录双击 [notification-key.cmd](../notification-key.cmd) 或运行 `.\notification-key.cmd`，复制结果后按任意键退出。Linux 和 macOS 安装 OpenSSL 后运行 `sh deploy/notification-key.sh`。脚本每次输出一行新的 `NETSENTINEL_NOTIFICATION_KEY=...`，不会写文件。

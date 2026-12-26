@@ -1,7 +1,7 @@
 import { Alert, Button, Input, Select } from 'antd'
 import { useConfirm } from '../../shared/ui/useConfirm'
 import { DispositionConfirmation } from './DispositionConfirmation'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type FormEvent, type Ref } from 'react'
 import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import { roleNames, type Session } from '../../shared/api/session'
@@ -10,7 +10,10 @@ import { alertStatus, type Alert as AlertRecord, type AlertAction, type Assignee
 
 const actionNames: Record<string, string> = { claim: '认领', assign: '转派', comment: '追加备注', close: '关闭告警', false_positive: '标记误报' }
 
-export function DispositionPanel({ alert, session, loading, readError, readRevision, onRefresh }: {
+export interface CommentForm { fill: (draft: string) => boolean }
+
+export function DispositionPanel({ ref, alert, session, loading, readError, readRevision, onRefresh }: {
+  ref?: Ref<CommentForm>
   alert: AlertRecord; session: Session; loading: boolean; readError: boolean; readRevision?: number; onRefresh: () => void
 }) {
   const confirm = useConfirm()
@@ -35,6 +38,16 @@ export function DispositionPanel({ alert, session, loading, readError, readRevis
   const terminal = action === 'close' || action === 'false_positive'
   const canSubmit = !disabled && !!reason.trim() && (action === 'comment' || active)
     && (action !== 'assign' || (admin && !!target && target.id !== alert.assignee_id))
+
+  useImperativeHandle(ref, () => ({
+    fill(draft) {
+      if (!canAct || disabled || reason || target || action !== 'comment' || !draft || draft.length > 2000) return false
+      setEditingVersion(alert.row_version)
+      setReason(draft)
+      document.getElementById('alert-reason')?.focus()
+      return true
+    },
+  }))
 
   // 刷新启动时的数据可能仍是旧快照。只有新的读取修订成功后才解除冲突锁定。
   useEffect(() => {

@@ -13,6 +13,9 @@ import (
 func handleAnalysis(w http.ResponseWriter, r *http.Request, deps Dependencies, result *response) int {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 	parts := strings.Split(path, "/")
+	if parts[0] == "alerts" && len(parts) == 3 && parts[2] == "investigations" {
+		return handleInvestigations(w, r, deps, result, parts)
+	}
 	if parts[0] == "rules" {
 		return handleRules(w, r, deps, result, parts)
 	}

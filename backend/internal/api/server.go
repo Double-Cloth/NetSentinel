@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Double-Cloth/NetSentinel/backend/internal/agent"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/analysis"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/auth"
 	"github.com/Double-Cloth/NetSentinel/backend/internal/collection"
@@ -29,6 +30,7 @@ type Dependencies struct {
 	PublicOrigin   string
 	Datasets       *dataset.Service
 	Analysis       *analysis.Service
+	Agent          *agent.Service
 	Collection     *collection.Service
 	Notifications  *notify.Service
 }
@@ -115,6 +117,8 @@ func New(deps Dependencies) http.Handler {
 			switch {
 			case resourcePath(r.URL.Path, "/api/v1/tasks"), resourcePath(r.URL.Path, "/api/v1/alerts"), resourcePath(r.URL.Path, "/api/v1/rules"):
 				status = handleAnalysis(w, r, deps, &result)
+			case resourcePath(r.URL.Path, "/api/v1/investigations"):
+				status = handleInvestigations(w, r, deps, &result, strings.Split(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/"))
 			case resourcePath(r.URL.Path, sourcesPath):
 				status = handleCollection(w, r, deps, &result)
 			case strings.HasPrefix(r.URL.Path, notificationsPath+"/"):
