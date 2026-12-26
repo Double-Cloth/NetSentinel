@@ -1,6 +1,6 @@
 # ADR-018 按需告警调查与证据校验
 
-[需求变更 #266](https://github.com/Double-Cloth/NetSentinel/issues/266) 待人工评审。涉及 FR/UC/US-16、17、19、20、22。沿用单机 Go、SQLite 单连接、React 与 Compose，无新增运行依赖。原 SRS 标签和已发布镜像保持不变。
+[需求变更 #266](https://github.com/Double-Cloth/NetSentinel/issues/266) 已随 [PR #267](https://github.com/Double-Cloth/NetSentinel/pull/267) 合入主线，见[批准与版本记录](../Requirements/变更管理.md#12-月-26-日合入的告警调查)。涉及 FR/UC/US-16、17、19、20、22。沿用单机 Go、SQLite 单连接、React 与 Compose，无新增运行依赖。原 SRS 标签和已发布镜像保持不变。
 
 ## 为什么逐轮查证
 

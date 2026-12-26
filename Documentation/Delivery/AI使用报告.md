@@ -1,6 +1,6 @@
 # NetSentinel AI 使用报告
 
-2026-12-20 · D09 · [两页打印版](NetSentinel-AI使用报告.pdf) · [过程台账](AI辅助工作记录.md) · [课程要求第 5 章](../CourseMaterials/软件工程课程设计要求-版本2.md) · [#28](https://github.com/Double-Cloth/NetSentinel/issues/28)
+2026-12-26 补充核验 · D09 · [12 月 20 日两页打印版](NetSentinel-AI使用报告.pdf) · [过程台账](AI辅助工作记录.md) · [课程要求第 5 章](../CourseMaterials/软件工程课程设计要求-版本2.md) · [#28](https://github.com/Double-Cloth/NetSentinel/issues/28)
 
 ## 使用范围与统计口径
 
@@ -8,7 +8,9 @@
 
 Codex 用于对照规约、起草文档和代码、编写测试及执行验证。GitHub Copilot 在 #89 自动审查并协助修复。#128 记录使用图像生成工具制作登录背景，未写明工具名称。Git、GitHub Actions 和测试程序提供可复查的执行结果。
 
-### 各阶段参与比例估计
+**12 月 26 日增补。** 从 #219 到 [#267](https://github.com/Double-Cloth/NetSentinel/pull/267) 新合入 24 个 PR，除 Dependabot #224 外，[其余 23 个](贡献核验与真人待办.md#截至-2026-12-26-的合并记录)的正文均提及 Codex。累计 120 个已合并 PR，排除 9 个机器人更新后有 111 个，其中 107 个提及 Codex。以 #267 为例，Codex 参与调查功能实现、测试与文档，并修正清除预览夹具及浏览器登录限流问题。[评审记录](../Requirements/变更管理.md#12-月-26-日合入的告警调查)可查，离线实验未验证真实模型的决策质量。
+
+### 截至 0bad3d6 的阶段参与比例估计
 
 按主要交付物将每个 PR 归入一组。若正文记录 AI 参与撰写、实现、修复或测试编写，计为参与主要产出。仅协助检查、归档或标注版本的 #3、#113、#167 单列为辅助操作。比例按 PR 件数估计，无法推算生成代码行数、工时或成员个人贡献。
 
@@ -35,7 +37,7 @@ Codex 用于对照规约、起草文档和代码、编写测试及执行验证�
 
 在 [#89](https://github.com/Double-Cloth/NetSentinel/pull/89) 中，自动审查指出沙箱回读结果时，通用 JSON 解码可能损失大整数精度。即使引擎计算正确，页面也可能展示错误的证据值。[f7ac676](https://github.com/Double-Cloth/NetSentinel/commit/f7ac6766c50d203e28cd3c26a3ad119da58099dd) 在回读时启用 UseNumber。复核时应比对原始 JSON、落库结果和接口返回值。
 
-该修正含 Copilot Autofix 协作记录。Double-Cloth 于 12 月 2 日[批准 #89](https://github.com/Double-Cloth/NetSentinel/pull/89#pullrequestreview-6144211483)。自动工具提出问题和修改建议，批准记录说明合并决定，二者分别留证。
+12 月 2 日，[Copilot 的自动评审](https://github.com/Double-Cloth/NetSentinel/pull/89#pullrequestreview-6144187194)针对 `6e6f601` 提出问题。Double-Cloth 在同一版本上的[首次批准](https://github.com/Double-Cloth/NetSentinel/pull/89#pullrequestreview-6144199664)已失效。包括上述 Copilot Autofix 修正在内的[后续差异](https://github.com/Double-Cloth/NetSentinel/compare/6e6f601...f7b1342)提交后，Double-Cloth 在 `f7b1342` 上[确认评论已解决并重新批准](https://github.com/Double-Cloth/NetSentinel/pull/89#pullrequestreview-6144211483)。这能证明评审者核对了讨论处理状态。评审者是否亲自执行过大整数测试，现有评论未说明。
 
 ### 案例二　转派后的权限与版本冲突
 

@@ -17,7 +17,7 @@
 | D07 | 增量计划、评审与回顾 / A | 部分就绪 | [第16周课程验收.md](第16周课程验收.md)、[01_详细项目计划书.md](../Planning/01_详细项目计划书.md)、[第15周迭代计划.md](../Iterations/第15周迭代计划.md)、[v0.1.0_交付索引.md](../Implementation/v0.1.0_交付索引.md)、[v0.2_发布准备与回顾.md](../Iterations/v0.2_发布准备与回顾.md)、[v0.2_引擎与幂等抽样复核.md](../Iterations/v0.2_引擎与幂等抽样复核.md)、[v0.3_权限处置通知抽样与回顾.md](../Iterations/v0.3_权限处置通知抽样与回顾.md) | 核实后两轮成员回顾、两次正式抽样的参加者和评审轮换 |
 | D08 | 部署与演示 / C/D | 部分就绪 | [README.md](../../deploy/README.md)、[v0.1.0.json](../../deploy/release-manifests/v0.1.0.json)、[verify_release.py](../../deploy/verify_release.py)、[WP-18_发布资产与干净环境验证.md](../Implementation/WP-18_发布资产与干净环境验证.md)、[WP-18_离线数据卷备份恢复.md](../Implementation/WP-18_离线数据卷备份恢复.md)、[WP-18_版本回滚演练.md](../Implementation/WP-18_版本回滚演练.md)、[答辩演示脚本.md](答辩演示脚本.md)、[smoke_release.py](../../deploy/smoke_release.py)、[v0.2.0.json](../../deploy/release-manifests/v0.2.0.json)、[v0.3.0.json](../../deploy/release-manifests/v0.3.0.json) | 三个正式附件已在独立环境复验，现场排练与版本卡待填 |
 | D09 | AI 使用报告与台账 / D | 部分就绪 | [AI使用报告.md](AI使用报告.md)、[NetSentinel-AI使用报告.pdf](NetSentinel-AI使用报告.pdf)、[AI辅助工作记录.md](AI辅助工作记录.md)、[WP-12_规则沙箱与证据时间线.md](../Implementation/WP-12_规则沙箱与证据时间线.md)、[WP-14_告警认领与处置.md](../Implementation/WP-14_告警认领与处置.md)、[v0.3_权限处置通知抽样与回顾.md](../Iterations/v0.3_权限处置通知抽样与回顾.md) | 成员核对工具、参与比例、核心实现分工与团队反思并作真实性声明 |
-| D10 | 贡献互评与答辩分工 / A/全员 | 待真人补充 | [贡献核验与真人待办.md](贡献核验与真人待办.md)、[答辩演示脚本.md](答辩演示脚本.md) | 截至 #219 两个账号的合并 PR 数分别至少差 5、7 个；核实实际分工、主讲、互评、逐人问答与最终签字 |
+| D10 | 贡献互评与答辩分工 / A/全员 | 待真人补充 | [贡献核验与真人待办.md](贡献核验与真人待办.md)、[答辩演示脚本.md](答辩演示脚本.md) | 截至 #267 四个作者账号各有至少 10 个合并 PR，仍须逐项核实课程有效性；核实实际分工、主讲、互评、逐人问答与最终签字 |
 
 ## 更新和复核
 
