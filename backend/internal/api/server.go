@@ -76,7 +76,12 @@ func New(deps Dependencies) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		status := http.StatusOK
 		result := response{RequestID: requestID}
+		var payload any = &result
 		switch r.URL.Path {
+		case "/api/v1/agent", "/api/v1/agent/chat":
+			status = handleAgent(w, r, deps, &result)
+		case "/api/v1/agent/mcp":
+			status, payload = handleMCP(w, r, deps, &result)
 		case "/api/v1/auth/login", "/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/auth/accounts":
 			status = handleAuth(w, r, deps, &result)
 		case "/api/v1/auth/registration-token", "/api/v1/auth/register":
@@ -133,8 +138,8 @@ func New(deps Dependencies) http.Handler {
 			}
 		}
 		w.WriteHeader(status)
-		if r.Method != http.MethodHead && status != http.StatusNoContent {
-			if err := json.NewEncoder(w).Encode(result); err != nil {
+		if payload != nil && r.Method != http.MethodHead && status != http.StatusNoContent {
+			if err := json.NewEncoder(w).Encode(payload); err != nil {
 				deps.Logger.Error("响应写入失败", "request_id", requestID)
 			}
 		}

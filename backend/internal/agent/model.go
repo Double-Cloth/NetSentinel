@@ -1,4 +1,4 @@
-// Package agent 在告警授权范围内执行有界、可核验的只读调查。
+// Package agent 提供工作台对话、内置工具和有界的只读证据调查。
 package agent
 
 import (
@@ -68,26 +68,34 @@ var (
 )
 
 func (c *chat) next(ctx context.Context, messages []message) (call, error) {
-	body, err := json.Marshal(object{"model": c.name, "messages": messages, "tools": schemas, "tool_choice": "required", "parallel_tool_calls": false, "max_tokens": 1200})
+	reply, err := c.complete(ctx, messages, schemas, "required")
+	if err != nil {
+		return call{}, err
+	}
+	return reply.Calls[0], nil
+}
+
+func (c *chat) complete(ctx context.Context, messages []message, tools []object, choice string) (message, error) {
+	body, err := json.Marshal(object{"model": c.name, "messages": messages, "tools": tools, "tool_choice": choice, "parallel_tool_calls": false, "max_tokens": 1200})
 	if err != nil || len(body) > 64<<10 {
-		return call{}, errBudget
+		return message{}, errBudget
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return call{}, errModel
+		return message{}, errModel
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.key)
 	res, err := c.client.Do(req)
 	if err != nil {
-		return call{}, err
+		return message{}, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode == 400 || res.StatusCode == 422 {
-		return call{}, errProtocol
+		return message{}, errProtocol
 	}
 	if res.StatusCode != 200 {
-		return call{}, errModel
+		return message{}, errModel
 	}
 	var response struct {
 		Choices []struct {
@@ -96,11 +104,16 @@ func (c *chat) next(ctx context.Context, messages []message) (call, error) {
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 65537))
 	if err != nil || len(raw) > 65536 || jsonv2.Unmarshal(raw, &response) != nil || len(response.Choices) != 1 || response.Choices[0].Message.Role != "assistant" {
-		return call{}, errProtocol
+		return message{}, errProtocol
 	}
-	calls := response.Choices[0].Message.Calls
+	reply := response.Choices[0].Message
+	calls := reply.Calls
+	if choice == "auto" && len(calls) == 0 && strings.TrimSpace(reply.Content) != "" && len(reply.Content) <= 8192 {
+		return reply, nil
+	}
 	if len(calls) != 1 || calls[0].Type != "function" || !identifier.MatchString(calls[0].ID) || !identifier.MatchString(calls[0].Function.Name) || len(calls[0].Function.Arguments) > 4096 {
-		return call{}, errProtocol
+		return message{}, errProtocol
 	}
-	return calls[0], nil
+	reply.Content = ""
+	return reply, nil
 }

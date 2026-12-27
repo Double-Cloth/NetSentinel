@@ -98,13 +98,15 @@ docker compose -f compose.yml -f deploy/compose.sources.yml down
 
 新版本需先应用 [0019 迁移](../backend/migrations/0019_investigations.sql)，即使关闭模型也需要该表。升级前按上节停写、备份和核对卷。保留原部署模式及其 Compose 覆盖文件。无需增加容器或安装宿主机依赖。
 
-仅在部署方允许发送脱敏事件元数据后启用。使用环境注入，或在权限受控且不提交的根目录 `.env` 内设置。不要把密钥写进镜像、前端、工单、命令历史或公开的 Compose 配置输出。
+[悬浮助手](../Documentation/工作台使用指南.md#工作台助手)的本地技能和[内置 MCP](../Documentation/Design/API契约_v1.md#工作台助手与-mcp)在关闭模型时仍可使用。自由对话与证据调查共用下列模型配置。已有部署升级前请复核授权范围，启用后所有登录角色均可发送对话，模型会收到用户输入、最近四轮问答和查询摘要。仅在部署方允许发送这些内容和脱敏事件元数据后启用。
+
+使用环境注入，或在权限受控且不提交的根目录 `.env` 内设置。不要把密钥写进镜像、前端、工单、命令历史或公开的 Compose 配置输出。
 
 | 变量 | 用法 |
 | --- | --- |
 | `NETSENTINEL_AGENT_ENABLED` | 默认为 `false`，仅 `true` 开启 |
 | `NETSENTINEL_AGENT_BASE_URL` | 可信 HTTPS 基础地址，包含服务所需版本路径。服务追加 `/chat/completions`。禁止重定向、用户信息和查询串，HTTP 仅限回环测试。容器的 localhost 指容器自身 |
-| `NETSENTINEL_AGENT_MODEL` | 服务实际提供的模型名，须支持原生 `tools`、`tool_choice=required`、`parallel_tool_calls=false` 及 `tool_calls` |
+| `NETSENTINEL_AGENT_MODEL` | 服务实际提供的模型名。需支持原生 `tools`、`parallel_tool_calls=false` 及 `tool_calls`。自由对话使用 `tool_choice=auto`，证据调查使用 `required` |
 | `NETSENTINEL_AGENT_API_KEY` | 仅供 API 进程使用的 Bearer 密钥，缺失时禁止新调查 |
 
 按原模式执行 `docker compose up --build -d --wait`，有覆盖文件时带上原 `-f` 参数。只变更模型变量也需要重建 API 容器以重新注入环境。若看到未启用、配置缺失或不支持工具，核对上述变量、TLS、容器网络和模型能力。不要为排障打印请求或凭据。可关闭后重建 API，仍可读取历史，原告警流程可独立使用。

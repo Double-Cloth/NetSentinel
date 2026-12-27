@@ -6,6 +6,7 @@
 
 | 要做的事 | 操作与核对 |
 | --- | --- |
+| 使用工作台助手 | [悬浮对话与确认](工作台使用指南.md#工作台助手) · [模型配置](../deploy/README.md#告警调查-agent) · [MCP 契约](Design/API契约_v1.md#工作台助手与-mcp) · [实现决策](ADR/019_工作台助手与MCP.md) |
 | 调查告警 | [配置](../deploy/README.md#告警调查-agent) · [使用](工作台使用指南.md#调查告警) · [ADR-018](ADR/018_告警调查Agent.md) · [离线实验](Testing/告警调查Agent回归.md) |
 | 首次启动并看见告警 | [初始化管理员](../README.md#首次启动) → [补录合成日志](Testing/ManualBrowserTests/README.md) → [查原文与处置](工作台使用指南.md#从告警到原文) |
 | 验证定时采集 | [独立模拟主机](../deploy/lab/README.md) → [登记并预览](../deploy/lab/README.md#登记主机并确认首次采集) → [核对四条规则](../deploy/lab/README.md#在工作台验收) |

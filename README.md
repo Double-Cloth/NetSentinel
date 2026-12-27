@@ -59,6 +59,10 @@ Windows 可用 `.\start.cmd project` 代替第一步。已接入模拟主机或�
 
 [完整人工测试手册和三份日志](Documentation/Testing/ManualBrowserTests/README.md)还包括重跑去重、异常行定位、课程站点 404 排查、规则沙箱、手机宽度和断网恢复，每一步都有预期结果。
 
+## 工作台助手
+
+登录后点击右下角的蓝色悬浮球。四项[本地技能](Documentation/工作台使用指南.md#工作台助手)可查看值班概览、告警、分析任务和日志源。配置模型后，可以问「有哪些高危告警需要跟进？」，打开一条记录后接着说「认领这条告警」。核对操作卡片并确认后，工作台才会提交。审计者只读。[内置 MCP 服务](Documentation/Design/API契约_v1.md#工作台助手与-mcp)使用同一套权限和工具。
+
 ## 按需调查告警
 
 在告警详情打开「Agent 调查」，可解释命中或按证据追查关联事件。默认关闭，部署者需[配置可信模型](deploy/README.md#告警调查-agent)。[调查步骤与备注](Documentation/工作台使用指南.md#调查告警)由值班员核对，调查不会改动告警或发送通知。[离线对照实验](Documentation/Testing/告警调查Agent回归.md)不需要真实密钥。

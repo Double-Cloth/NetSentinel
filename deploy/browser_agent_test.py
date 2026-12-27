@@ -15,6 +15,9 @@ class TestModel(BaseHTTPRequestHandler):
             return
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         messages = body['messages']
+        if body.get('tool_choice') == 'auto':
+            self.workspace(messages)
+            return
         root = json.loads(messages[1]['content'])['alert']
         args = {'alert': root, 'purpose': '核对事件', 'offset': 0}
         name = 'list_evidence'
@@ -30,9 +33,25 @@ class TestModel(BaseHTTPRequestHandler):
                 args = {'purpose': '提交报告', 'hypothesis': '暂无法判断', 'check': '核实账户操作人',
                         'refs': [evidence[0]['ref'], successes[0]['ref'] if successes else observed['ref']],
                         'decision': 'later_success' if successes else 'no_success_in_scope'}
+        self.tool_call(messages, name, args)
+
+    def workspace(self, messages):
+        if messages[-1]['role'] == 'tool':
+            page = json.loads(messages[-1]['content'])
+            self.reply({'role': 'assistant', 'content': f"查到 {len(page['items'])} 条高危告警，请核对下方记录。"})
+        elif len(messages) == 2:
+            self.tool_call(messages, 'list_alerts', {'severity': 'high'})
+        else:
+            target = json.loads(messages[-2]['content'])['references'][0]
+            self.tool_call(messages, 'prepare_alert', {'id': target, 'action': 'claim'})
+
+    def tool_call(self, messages, name, args):
         call = {'id': str(len(messages)), 'type': 'function',
                 'function': {'name': name, 'arguments': json.dumps(args)}}
-        data = json.dumps({'choices': [{'message': {'role': 'assistant', 'tool_calls': [call]}}]}).encode()
+        self.reply({'role': 'assistant', 'tool_calls': [call]})
+
+    def reply(self, message):
+        data = json.dumps({'choices': [{'message': message}]}).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(data)))
