@@ -102,7 +102,7 @@ it('分析员看到本人处置范围、个人筛选和负责的告警', () => {
   expect(html).toContain('仅处置本人负责的告警')
   const shortcuts = renderToStaticMarkup(<Shortcuts onNavigate={vi.fn()}
     session={{ user: { id: 'u', username: 'reader', role: 'analyst' }, permissions: ['alerts.act'], csrf_token: '' }} />)
-  expect(shortcuts).toContain('/alerts?status=acknowledged&amp;assignee_id=u')
+  expect(shortcuts).toContain('/me?status=acknowledged')
   expect(html).toContain('class="my-alert">我负责')
   expect(html).toContain('lab-gateway')
   expect(html).not.toContain('最近审计记录')

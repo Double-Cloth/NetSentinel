@@ -28,6 +28,7 @@ interface Props<T extends object> {
   describe?: (item: T) => string
   actions?: (item: T) => ReactNode
   commands?: RowCommand<T>[]
+  selectable?: boolean
   disabled?: boolean
   responsive?: boolean
   reload?: () => void
@@ -36,7 +37,7 @@ interface Props<T extends object> {
 
 // 选择仅属于当前页，调用方以查询字符串为 key。轮询换页时不把选择转给新行。
 export function ResourceTable<T extends object>({ label, items, identify, groupBy, groupMode = 'host', describe = identify, columns, actions,
-  commands = [], disabled, responsive = true, reload, onPageEmptied }: Props<T>) {
+  commands = [], selectable = true, disabled, responsive = true, reload, onPageEmptied }: Props<T>) {
   const [collapsed, setCollapsed] = useState(new Set<string>())
   const groups = new Map<string, T[]>()
   if (groupBy) for (const item of items) {
@@ -157,11 +158,11 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
     return <div className="table-scroll" role="region" aria-label={name} tabIndex={0}>
       <Table<T> tableLayout={groupBy ? 'fixed' : 'auto'} className={'data-table' + (responsive ? ' responsive-table' : '')} pagination={false}
         rowKey={identify} dataSource={rows} rowClassName={item => ids.has(identify(item)) ? 'ant-table-row-selected' : ''}
-        columns={[selectionColumn, ...columns, ...((actions || commands.length) ? [actionColumn] : [])]} />
+        columns={[...(selectable ? [selectionColumn] : []), ...columns, ...((actions || commands.length) ? [actionColumn] : [])]} />
     </div>
   }
   return <>
-    <div className="selection-bar actions" role="group" aria-label={label + '批量操作'}>
+    {selectable && <div className="selection-bar actions" role="group" aria-label={label + '批量操作'}>
       <Checkbox indeterminate={!all && !!selected.length} checked={all} disabled={!!pending}
         onChange={() => setSelection(all ? [] : items.map(identify))}>全选本页</Checkbox>
       <span className="muted" role="status">{pending ? '正在' + pending + '…' : '已选 ' + selected.length + ' 项'}</span>
@@ -174,7 +175,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
         <Button onClick={copy}>复制标识</Button>
         {buttons(selected, true)}
       </>}
-    </div>
+    </div>}
     {failure && <Alert type="error" showIcon closable onClose={() => setFailure(undefined)} title={failure.summary}
       description={<>
         <ul>{Array.from(failure.errors, ([key, error]) => <li key={key}>{error}</li>)}</ul>
@@ -190,7 +191,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
       return <div key={name} className={date ? 'table-group' : 'table-group host-group'}>
         {date ? <h3 className="day-divider"><Icon name="calendar" size={16} />{name} 本地时间</h3> :
           <div className="host-heading">
-            <Checkbox aria-label={'选择本页主机 ' + name + ' 的全部记录'} disabled={!!pending}
+            {selectable && <Checkbox aria-label={'选择本页主机 ' + name + ' 的全部记录'} disabled={!!pending}
               checked={checked === rows.length} indeterminate={checked > 0 && checked < rows.length}
               onChange={event => {
                 const next = new Set(selected.map(identify))
@@ -199,7 +200,7 @@ export function ResourceTable<T extends object>({ label, items, identify, groupB
                   else next.delete(identify(row))
                 }
                 setSelection([...next])
-              }} />
+              }} />}
             <button type="button" className="host-toggle" aria-expanded={open} onClick={() => {
               const next = new Set(collapsed)
               if (open) next.add(name)

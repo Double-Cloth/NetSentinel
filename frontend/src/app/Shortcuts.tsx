@@ -12,7 +12,7 @@ export function Shortcuts({ session, onNavigate }: Pick<Navigation, 'onNavigate'
     ],
     analyst: [
       ['alerts.claim', '/alerts?status=open', '待认领', 'bell'],
-      ['alerts.act', '/alerts?status=acknowledged&assignee_id=' + encodeURIComponent(session.user.id), '我负责的', 'task'],
+      ['alerts.act', '/me?status=acknowledged', '我负责的', 'task'],
     ],
     auditor: [
       ['audit.read', '/audit', '审计记录', 'audit'],

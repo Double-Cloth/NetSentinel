@@ -79,6 +79,7 @@ export function App({ session, logoutPending, logoutError, onLogout, onSwitch }:
       case 'alert': return <AlertDetail key={id} id={id!} {...props} />
       case '/tasks': return <TasksPanel {...props} />
       case '/alerts': return <AlertsPanel {...props} />
+      case '/me': return <AlertsPanel {...props} personal />
       case 'version': return <RuleHistory key={id} id={id!} version={version!} search={search} {...navigation} />
       case 'sandbox': return <SandboxDetail key={id} id={id!} session={session} onNavigate={navigate} />
       case 'new':
@@ -114,6 +115,8 @@ export function App({ session, logoutPending, logoutError, onLogout, onSwitch }:
             <strong>{session.user.username} · {roleNames[session.user.role]}</strong>
             <div>{roleSummary[session.user.role]}</div>
           </div>, children: [
+            { key: 'my-alerts', icon: <Icon name="bell" size={16} />, label: '我的告警',
+              onClick: async () => { if (await leave()) go('/me', true) } },
             { key: 'account', icon: <Icon name="user" size={16} />, label: '账号与权限',
               onClick: async () => { if (await leave()) go('/settings', true) } },
             { key: 'switch', icon: <Icon name="switch" size={16} />, label: '切换账号',

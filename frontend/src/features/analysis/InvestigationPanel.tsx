@@ -23,7 +23,7 @@ interface Fact {
 interface Run extends Entry {
   steps?: { purpose: string; tool: string; count: number; elapsed_ms: number; summary: string }[]
   facts?: Record<string, Fact>
-  report?: { summary: string; refs: string[]; timeline: string[]; hypothesis: string; alternative: string; missing: string; check: string; draft: string }
+  report?: { partial?: boolean; summary: string; refs: string[]; timeline: string[]; hypothesis: string; alternative: string; missing: string; check: string; draft: string }
 }
 type Props = Pick<Navigation, 'onNavigate'> & { session: Session; alert: AlertRecord; fill: (draft: string) => boolean }
 
@@ -45,6 +45,7 @@ export function InvestigationPanel({ alert, session, fill, onNavigate }: Props) 
   const id = selected || page?.items[0]?.id
   const detail = useAPI<Run>('/investigations/' + id, { enabled: !!id, decode: decodeExactJSON, pollWhen: active, refreshAfterPurge: true })
   const run = detail.data
+  const selectedStatus = run && (run.report?.partial ? '部分结果' : states[run.status])
   const admin = session.permissions.includes('alerts.assign')
   const allowed = session.permissions.includes('alerts.act')
   const canStart = allowed && page && !page.unavailable && !history.error
@@ -94,22 +95,30 @@ export function InvestigationPanel({ alert, session, fill, onNavigate }: Props) 
         <label htmlFor="investigation-history">调查历史</label>
         <Select id="investigation-history" value={page.items.some(item => item.id === id) ? id : undefined} placeholder="选择本页记录"
           disabled={pending} onChange={value => { setSelected(value); setError('') }}
-          options={page.items.map(item => ({ value: item.id, label: [states[item.status], goals[item.goal], formatTime(item.created_at_us)].join(' · ') }))} />
+          options={page.items.map(item => ({
+            value: item.id,
+            label: [run?.id === item.id ? selectedStatus : item.status === 'inconclusive' ? '未得出结论' : states[item.status],
+              goals[item.goal], formatTime(item.created_at_us)].join(' · '),
+          }))} />
       </div>
       {(page.has_more || offset > 0) && <PageControls page={page} onPage={next => { setOffset(next); setSelected('') }} />}
     </>}
     <QueryState {...detail} />
     {run && <div className="investigation-result">
       <div className="actions" role="status">
-        <Tag color={run.status === 'failed' ? 'error' : run.status === 'inconclusive' ? 'warning' : run.status === 'succeeded' ? 'success' : 'default'}>{states[run.status]}</Tag>
+        <Tag color={run.status === 'failed' ? 'error' : run.status === 'inconclusive' ? 'warning' : run.status === 'succeeded' ? 'success' : 'default'}>{selectedStatus}</Tag>
         <strong>{goals[run.goal]}</strong>
-        {active(run) ? <span>已完成 {run.steps?.length ?? 0} 步</span> : !run.report && run.reason}
+        {active(run) && <span>已完成 {run.steps?.length ?? 0} 步</span>}
+        {run.status === 'cancelled' && run.reason}
         {active(run) && allowed && (admin || run.actor_id === session.user.id) &&
           <Button disabled={pending || !!detail.error} onClick={() => void command(run.goal, run.id)}>取消调查</Button>}
         {canStart && !active(run) && run.status !== 'succeeded' &&
           <Button disabled={busy} onClick={() => void command(run.goal)}>重试调查</Button>}
       </div>
-      {!!run.steps?.length && <details key={run.id + active(run)} open={active(run)}>
+      {run.status === 'failed' && <Alert type="error" showIcon title={run.reason === '调查预算耗尽'
+        ? '本次调查达到调用或内容上限，未能生成报告。可查看已有步骤或重新调查。'
+        : run.reason} />}
+      {!!run.steps?.length && <details key={run.id + run.status} open={active(run) || run.status === 'failed'}>
         <summary>核查步骤（{run.steps.length}）</summary>
         <ol className="action-history">{run.steps.map((step, index) => <li key={index}>
           <strong>{step.purpose}</strong> · <code>{step.tool}</code>
@@ -137,9 +146,10 @@ function VerifiedReport({ run, alert, fill, onNavigate, canFill }: Omit<Props, '
       kind: event.kind, reference: label(event.ref) + ' · ' + source + '（' + origins.map(label).join('、') + '）' }
   })
   return <>
-    <Alert type={run.status === 'succeeded' ? 'info' : 'warning'} showIcon title={report.summary} />
+    <Alert type={run.status === 'succeeded' ? 'info' : 'warning'} showIcon title={report.summary}
+      description={report.partial ? run.reason + '。请核对下方依据，必要时重试调查。' : undefined} />
     <h3>核验依据</h3>
-    {!!report.refs.length && <span className="muted">结论引用 {report.refs.map(label).join('、')} · 时间线按事件去重</span>}
+    {!!report.refs.length && <span className="muted">{report.partial ? '已查引用' : '结论引用'} {report.refs.map(label).join('、')} · 时间线按事件去重</span>}
     {Object.values(facts).filter(f => !f.kind).map(f => {
       const target = f.alert_id && f.alert_id !== alert.id ? '/alerts/' + encodeURIComponent(f.alert_id) : ''
       const scope = f.scope
@@ -152,7 +162,7 @@ function VerifiedReport({ run, alert, fill, onNavigate, canFill }: Omit<Props, '
     })}
     {!!items.length && <EvidenceTimeline items={items} onNavigate={onNavigate} />}
     <dl className="finding-info">
-      <div><dt>可能解释</dt><dd>{report.hypothesis}。{report.alternative}。</dd></div>
+      {!report.partial && <div><dt>可能解释</dt><dd>{report.hypothesis}。{report.alternative}。</dd></div>}
       <div><dt>信息缺口</dt><dd>{report.missing}</dd></div>
       <div><dt>建议核查</dt><dd>{report.check}</dd></div>
     </dl>
