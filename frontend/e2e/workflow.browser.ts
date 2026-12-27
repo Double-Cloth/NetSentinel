@@ -103,7 +103,84 @@ test('从命中证据补查后续成功，保护人工备注、审计权限与�
   await expect(section).toHaveCount(0)
 })
 
-test('API 读取失败保留旧告警，恢复后可重新加载', async ({ page }) => {
+async function verifyWorkspaceAgent(page: Page) {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) errors.push(msg.text()) })
+  const screenshots = process.env.NETSENTINEL_E2E_SCREENSHOTS
+  const trigger = page.getByRole('button', { name: '打开工作台助手' })
+  const panel = page.getByRole('dialog', { name: '工作台助手' })
+  const input = panel.getByRole('textbox')
+  await page.goto('/')
+  await expect(trigger).toBeVisible()
+  await expect(page).toHaveURL('/')
+  await expect(page).toHaveTitle(/工作台/)
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'chat-trigger.png') })
+  await trigger.press('Enter')
+  await expect(input).toBeFocused()
+  await expect(panel.getByRole('button', { name: '告警研判' })).toBeVisible()
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'chat-skills.png') })
+  await input.fill('有哪些高危告警？')
+  await input.press('Enter')
+  await expect(panel.getByText(/查到 1 条高危告警/)).toBeVisible()
+  await panel.getByRole('link', { name: /R-003/ }).click()
+  await expect(page).toHaveURL(/\/alerts\//)
+  await expect(trigger).toBeVisible()
+  await trigger.click()
+  await expect(panel.getByText(/查到 1 条高危告警/)).toBeVisible()
+  await input.fill('帮我认领这条')
+  await input.press('Enter')
+  const confirm = panel.getByRole('button', { name: '确认认领告警' })
+  await expect(confirm).toBeVisible()
+  await expect(page.getByRole('button', { name: '认领此告警' })).toBeVisible()
+  await panel.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(panel.getByText('已取消，未提交操作。')).toBeVisible()
+  await input.fill('现在认领这条')
+  await input.press('Enter')
+  await expect(confirm).toBeVisible()
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'chat-confirm.png') })
+  await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+  expect(errors).toEqual([])
+  // 首次确认已提交，但故意中断回执。重复确认必须取回原记录。
+  let firstKey = ''
+  const claim = '**/api/v1/alerts/*/claim'
+  await page.route(claim, async route => {
+    firstKey = route.request().headers()['idempotency-key']
+    expect((await route.fetch()).status()).toBe(200)
+    await route.abort('failed')
+  }, { times: 1 })
+  await confirm.click()
+  await expect(panel.getByRole('button', { name: '停止重试' })).toBeVisible()
+  await expect(panel.getByText(/认领告警已完成/)).toHaveCount(0)
+  const replay = page.waitForResponse(claim)
+  await confirm.click()
+  expect((await replay).request().headers()['idempotency-key']).toBe(firstKey)
+  await expect(panel.getByText(/认领告警已完成/)).toBeVisible()
+  await expect(page.getByText(/状态：已认领.*负责人：browser_admin/)).toBeVisible()
+  await input.press('Escape')
+  await expect(trigger).toBeFocused()
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.getByRole('button', { name: '切换到深色模式' }).click()
+  await trigger.click()
+  await panel.getByRole('button', { name: '新对话' }).click()
+  await panel.getByRole('button', { name: '清空', exact: true }).click()
+  await expect(panel.getByText(/认领告警已完成/)).toHaveCount(0)
+  await page.route('**/api/v1/agent/chat', route => route.abort('failed'))
+  await panel.getByRole('button', { name: '告警研判' }).click()
+  await expect(panel.getByRole('alert')).toContainText('无法连接服务')
+  await page.unroute('**/api/v1/agent/chat')
+  await panel.getByRole('button', { name: '重试' }).click()
+  await expect(panel.getByRole('link', { name: /R-003.*本人负责/ })).toBeVisible()
+  expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'chat-mobile.png') })
+  await page.context().clearCookies()
+  await panel.getByRole('button', { name: '值班概览' }).click()
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()
+  await expect(panel).toHaveCount(0)
+  await expect(trigger).toHaveCount(0)
+}
+
+test('告警与悬浮助手请求失败后可恢复，跨页追问并确认认领', async ({ page }) => {
   await page.getByRole('link', { name: '告警', exact: true }).click()
   await expect(page.getByText('符合条件的告警共 2 条', { exact: true })).toBeVisible()
   const alertsURL = (url: URL) => url.pathname === '/api/v1/alerts'
@@ -115,6 +192,7 @@ test('API 读取失败保留旧告警，恢复后可重新加载', async ({ page
   await page.getByRole('button', { name: '刷新告警', exact: true }).click()
   await expect(page.getByText(/当前显示上次成功读取的数据/)).toBeHidden()
   await expect(page.getByText('符合条件的告警共 2 条', { exact: true })).toBeVisible()
+  await test.step('悬浮助手跨页追问，取消、确认认领和移动端故障恢复', () => verifyWorkspaceAgent(page))
 })
 
 test('375px、键盘菜单和深色模式可用，页面不整体横向溢出', async ({ page }, info) => {
@@ -282,6 +360,11 @@ async function verifyAuditor(page: Page, browser: Browser) {
     await audit.goto(alertURL)
     await expect(audit.getByText('核验依据', { exact: true })).toBeVisible()
     await expect(audit.getByRole('button', { name: /开始调查|取消调查|填入备注/ })).toHaveCount(0)
+    await audit.getByRole('button', { name: '打开工作台助手' }).click()
+    const assistant = audit.getByRole('dialog', { name: '工作台助手' })
+    await expect(assistant.getByText(/当前账号仅可查询/)).toBeVisible()
+    await assistant.locator('summary').click()
+    await expect(assistant.getByText(/prepare_/)).toHaveCount(0)
   } finally { await context.close() }
 }
 

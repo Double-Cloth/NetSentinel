@@ -1,0 +1,86 @@
+.agent-trigger {
+  position: fixed; right: 24px; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 91;
+  width: 52px; height: 52px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; color: var(--surface); background: var(--primary);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 30%, transparent), 0 1px 4px #0002;
+  transition: background-color .2s, transform .2s;
+}
+.agent-trigger:hover { background: var(--accent); transform: translateY(-2px); }
+.agent-attention {
+  position: absolute; top: 1px; right: 1px; width: 13px; height: 13px;
+  border-radius: 50%; background: var(--warning); border: 2px solid var(--surface);
+}
+.app-shell .content { padding-bottom: 92px; }
+.agent-panel {
+  position: fixed; inset: auto 24px max(88px, calc(env(safe-area-inset-bottom) + 64px)) auto; z-index: 91;
+  margin: 0; padding: 0; width: min(416px, 100vw - 48px); height: min(620px, 100dvh - 160px);
+  color: var(--text); background: var(--surface); font: inherit; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 28px #0002, var(--shadow);
+}
+.agent-panel[open] { display: flex; flex-direction: column; }
+.agent-header, .agent-steps, .agent-link, .agent-input, .agent-skills button, .agent-shortcuts button {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.agent-header { padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--border); }
+.agent-header > svg, .agent-skills svg { color: var(--accent); }
+.agent-header h2 { margin: 0; }
+.agent-header button:first-of-type { margin-left: auto; }
+.agent-mode { color: var(--muted); font-size: 13px; }
+.agent-reset { padding: 12px 16px; background: var(--warning-soft); }
+.agent-log {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; line-height: 1.65;
+  padding: 20px; scrollbar-width: thin; overflow-wrap: anywhere;
+}
+.agent-intro > strong { display: block; font-size: 18px; margin: 8px 0; }
+.agent-intro p { color: var(--muted); }
+.agent-skills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 20px 0; }
+.agent-skills button, .agent-shortcuts button {
+  cursor: pointer; color: var(--text); background: var(--surface); border: 1px solid var(--control);
+  border-radius: var(--control-radius); font: inherit; padding: 12px; transition: background-color .2s, color .2s;
+}
+.agent-skills button:hover, .agent-shortcuts button:hover, .agent-link:hover { color: var(--accent); background: var(--accent-soft); }
+.agent-panel button:disabled { cursor: not-allowed; opacity: .6; }
+.agent-tools, .agent-steps, .agent-shortcuts { color: var(--muted); font-size: 13px; }
+.agent-tools summary { cursor: pointer; margin: 12px 0; }
+.agent-tools code { color: var(--text); }
+.agent-examples { display: grid; gap: 6px; padding-bottom: 8px; }
+.agent-examples button {
+  display: flex; align-items: center; justify-content: space-between; text-align: left;
+  cursor: pointer; padding: 4px 0; background: none; color: var(--text); font: inherit; border: 0;
+}
+.agent-examples button:is(:hover, :focus-visible), .agent-examples svg { color: var(--accent); }
+.agent-question, .agent-text { white-space: pre-wrap; }
+.agent-question {
+  width: fit-content; max-width: 90%; margin: 0 0 16px auto; padding: 8px 12px;
+  background: var(--accent-soft); border-radius: var(--radius) var(--radius) 2px var(--radius);
+}
+.agent-exchange + .agent-exchange, .agent-exchange + .agent-question { margin-top: 24px; }
+.agent-steps { margin-bottom: 6px; }
+.agent-steps svg { color: var(--success); }
+.agent-link { margin-top: 8px; padding: 8px 10px; background: var(--subtle); justify-content: space-between; border-radius: var(--control-radius); }
+.agent-link small, .agent-proposal code { display: block; font-family: var(--mono); font-size: 13px; }
+.agent-proposal { display: grid; gap: 8px; margin-top: 12px; background: var(--warning-soft); padding: 14px; border-radius: var(--radius); }
+.agent-proposal .agent-text { max-height: 20dvh; overflow-y: auto; }
+.agent-proposal .actions { justify-content: flex-end; margin-top: 4px; }
+.agent-outcome, .agent-failure { margin-top: 12px; }
+.agent-failure { color: var(--danger); }
+.agent-failure button { margin-left: 8px; }
+.agent-compose { padding: 12px 16px 16px; border-top: 1px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.agent-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-shortcuts button { padding: 4px 8px; font-size: 13px; color: var(--muted); }
+.agent-shortcuts svg { display: none; }
+.agent-input { align-items: flex-end; border: 1px solid var(--control); border-radius: var(--radius); padding: 10px; }
+.agent-input:focus-within { border-color: var(--primary); box-shadow: 0 0 0 2px var(--accent-soft); }
+.agent-input textarea { flex: 1; background: transparent; min-width: 0; font: inherit; color: var(--text); resize: none; padding: 0; border: 0; outline: none; }
+.agent-input textarea::placeholder { color: var(--muted); }
+@media (max-width: 600px), (max-height: 600px) {
+  .agent-trigger { right: 14px; bottom: max(16px, env(safe-area-inset-bottom)); width: 48px; height: 48px; }
+  .agent-panel { inset: 0 0 0 auto; width: min(100vw, 440px); height: 100dvh; max-width: none; max-height: none; border-radius: 0; }
+  .agent-panel::backdrop { background: #0004; }
+  .agent-header { padding: 8px 10px 8px 16px; gap: 6px; }
+  .agent-log { padding: 16px; }
+  .agent-compose { padding: 10px 12px max(12px, env(safe-area-inset-bottom)); }
+  .agent-skills button { padding-inline: 10px; }
+  .agent-shortcuts button { min-height: 44px; padding-inline: 5px; }
+  .agent-input textarea { font-size: 16px; }
+}

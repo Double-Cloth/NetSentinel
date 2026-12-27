@@ -68,6 +68,16 @@ interface QueryOptions<T> {
 
 const purgeChannel = 'netsentinel:logs-purged'
 
+export function useLogPurge(enabled: boolean, reset: () => void) {
+  const onPurge = useEffectEvent(reset)
+  useEffect(() => {
+    if (!enabled || typeof BroadcastChannel === 'undefined') return
+    const channel = new BroadcastChannel(purgeChannel)
+    channel.onmessage = () => onPurge()
+    return () => channel.close()
+  }, [enabled])
+}
+
 export function notifyLogPurge() {
   if (typeof BroadcastChannel === 'undefined') return
   const channel = new BroadcastChannel(purgeChannel)
@@ -144,16 +154,11 @@ export function useAPI<T>(resource: string, { load, pollWhen, enabled = true, de
   const path = view ? resource + (resource.includes('?') ? '&' : '?') + 'view=' + view : resource
   const [revision, setRevision] = useState(0)
   const [state, setState] = useState<{ path: string; revision: number; data?: T; error?: string; reference?: string; retryAt?: number; receivedAt?: number; signal?: AbortSignal }>({ path, revision })
-  useEffect(() => {
-    if (!enabled || !refreshAfterPurge) return
-    // 已结束的任务不会轮询。清除后丢弃旧快照，返回标签页时也复查其他设备的变更。
-    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(purgeChannel)
-    if (channel) channel.onmessage = () => {
-      setState(previous => ({ path: previous.path, revision: previous.revision }))
-      setRevision(value => value + 1)
-    }
-    return () => channel?.close()
-  }, [enabled, refreshAfterPurge])
+  // 已结束的任务不会轮询。清除后丢弃旧快照，返回标签页时也复查其他设备的变更。
+  useLogPurge(enabled && !!refreshAfterPurge, () => {
+    setState(previous => ({ path: previous.path, revision: previous.revision }))
+    setRevision(value => value + 1)
+  })
   const needsPoll = useEffectEvent((data: T) => pollWhen?.(data))
   useEffect(() => {
     if (!enabled) {

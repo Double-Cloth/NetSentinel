@@ -16,14 +16,15 @@ import (
 )
 
 type Service struct {
-	db          *sql.DB
-	analysis    *analysis.Service
-	model       model
-	unavailable string
-	wake        chan struct{}
-	mu          sync.Mutex
-	current     string
-	cancel      context.CancelFunc
+	db            *sql.DB
+	analysis      *analysis.Service
+	model         model
+	unavailable   string
+	wake          chan struct{}
+	conversations chan struct{}
+	mu            sync.Mutex
+	current       string
+	cancel        context.CancelFunc
 }
 
 type Run struct {
@@ -54,7 +55,7 @@ var (
 
 func New(db *sql.DB, a *analysis.Service, cfg Config) *Service {
 	m, reason := adapter(cfg)
-	return &Service{db: db, analysis: a, model: m, unavailable: reason, wake: make(chan struct{}, 1)}
+	return &Service{db: db, analysis: a, model: m, unavailable: reason, wake: make(chan struct{}, 1), conversations: make(chan struct{}, 4)}
 }
 
 const columns = `id,alert_id,actor_id,goal,status,reason,created_at,coalesce(finished_at,0)`

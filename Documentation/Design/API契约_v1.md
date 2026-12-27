@@ -205,6 +205,34 @@
 
 对新的非认领操作，服务先检查当前对象权限，再比较版本。告警已被转派时，原负责人以 analyst 身份提交旧表单会收到 403 `PERMISSION_DENIED`。同一操作者有操作权限且使用原幂等键、原输入重试已成功的动作时，返回保存的动作记录。客户端仍需重新读取告警以获取最新状态。
 
+## 工作台助手与 MCP
+
+以下接口要求有效的工作台会话和 `metrics.read`，拒绝额外查询参数。POST 还需同源 `Origin` 和会话的 `X-CSRF-Token`。工具逐项按角色过滤并重新校验对象。见[实现决策](../ADR/019_工作台助手与MCP.md)。
+
+| 接口 | 参数与结果 |
+| --- | --- |
+| `GET /api/v1/agent` | 返回 `model_available,unavailable,skills,tools`，表示模型配置和当前可用能力 |
+| `POST /api/v1/agent/chat` | 48 KiB 以内。`message` 和 `skill` 二选一，消息最多 1000 字符。可带 `context={kind,id}` 和最多四条 `history=[{question,answer,targets}]`，每个目标含 `kind,id`。返回 `answer,steps,items` 以及可选 `proposal` |
+| `POST /api/v1/agent/mcp` | 上限 64 KiB。单条 JSON-RPC 2.0 消息，直接返回协议结果或错误，保留 `X-Request-ID`。通知返回空体 202，GET 返回 405 |
+
+对话使用临时编号，页面和 MCP 使用业务对象编号。`kind` 取 `alert,task,source`。`proposal` 含 `kind,id,action`，告警带 `row_version`，需要理由时附 `reason`。准备操作不提交事务。确认时分别调用原 `claim`、`actions`、`investigations` 或 `rerun` 接口，采用各自的参数、授权、版本、幂等和审计规则。对话入参错误返回 422，模型并发已满返回 429，模型调用失败返回 502，未配置模型或查询不可用返回 503。
+
+### MCP 调用顺序
+
+使用[无状态 Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。经工作台认证的客户端发送 `Content-Type: application/json` 和 `Accept: application/json, text/event-stream`。先发送以下初始化消息，协商后发送 `notifications/initialized`，后续请求使用 `MCP-Protocol-Version: 2025-11-25`。客户端需持有受控业务会话并满足上述同源与 CSRF 约束，模型密钥不能用于访问 MCP。
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"workspace","version":"1"}}}
+```
+
+`ping` 检查连通性。`tools/list` 返回当前工具及输入约束。`tools/call` 可按以下格式查询。结果含 `content` 和 `structuredContent`。`workspace_summary` 汇总全时段，`list_alerts,list_tasks,list_sources` 接受各自的筛选和 0–1000 的 `offset`，每页 5 条，`has_more` 标明还有记录。`get_alert,get_task` 读取单项。`prepare_alert` 接收 `id,action` 及按需填写的 `reason`，`action` 取 `claim,comment,close,false_positive,explain,related`。`prepare_rerun` 接收任务 `id`。
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_alerts","arguments":{"severity":"high","offset":0}}}
+```
+
+`prompts/list`、`prompts/get` 按名称提供技能提示。`resources/list`、`resources/read` 按 `netsentinel://skills/<名称>/SKILL.md` 提供原文。`resources/templates/list` 返回空表。无动态订阅或服务端主动推送。未知方法、参数无效和资源不存在分别使用 `-32601`、`-32602` 和 `-32002`。业务调用失败以 `isError=true` 表达。
+
 ## 告警调查
 
 [路由](../../backend/internal/api/investigations.go)沿用业务会话。读需要 `alerts.read`，写需要 `alerts.act`、Origin、CSRF 和单个 `Idempotency-Key`。创建和取消分别按操作者和键去重，写入 `investigation.start`、`investigation.cancel` 审计。除历史分页外不接收查询参数。
