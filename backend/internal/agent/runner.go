@@ -34,6 +34,7 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 	out.Facts = m.facts
 	goal := map[string]string{"explain": "解释本次命中", "related": "核查关联行为，重点核查失败后的同组成功登录"}[run.Goal]
 	msgs := []message{{Role: "system", Content: prompt}, {Role: "user", Content: encoded(object{"goal": goal, "alert": m.root, "requests": maxRequests, "queries": maxTools})}}
+	tools := investigationSchemas(run.Goal)
 	repeats := map[string]int{}
 	ids := map[string]bool{}
 	queries := 0
@@ -43,13 +44,13 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 		}
 		start := time.Now()
 		one, cancel := context.WithTimeout(ctx, 25*time.Second)
-		c, err := s.model.next(one, msgs)
+		c, err := s.model.next(one, msgs, tools)
 		cancel()
 		if err != nil {
 			switch {
 			case errors.Is(err, context.DeadlineExceeded):
 				return "failed", "模型请求超时"
-			case errors.Is(err, errProtocol), errors.Is(err, errBudget):
+			case errors.Is(err, ErrChat), errors.Is(err, errBudget):
 				return "failed", err.Error()
 			default:
 				return "failed", errModel.Error()
@@ -67,7 +68,10 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 		step := Step{Tool: "invalid", Purpose: "修正查询"}
 		var data object
 		problem := ""
-		if !ok {
+		offered := slices.ContainsFunc(tools, func(tool object) bool {
+			return tool["function"].(object)["name"] == fn.Name
+		})
+		if !ok || !offered {
 			problem = "未知工具或参数不符合 Schema，检查字段、类型及范围"
 			// 不回显任意参数或自由文本，保留协议配对。
 			c.Function.Arguments = "{}"
@@ -140,7 +144,12 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 			}
 		}
 		slices.Sort(refs)
-		observation := object{"data": data, "error": problem, "available": refs, "gaps": m.gaps(), "remaining_requests": maxRequests - round, "remaining_queries": maxTools - queries, "remaining_seconds": int(time.Until(run.deadline).Seconds())}
+		gaps := m.gaps(run.Goal)
+		// 解释只需锚点、规则和命中证据。关联调查保留探索空间，接近上限时预留报告和纠错轮次。
+		if len(gaps) == 0 && (run.Goal == "explain" || round >= maxRequests-2) {
+			tools = []object{finishSchema}
+		}
+		observation := object{"data": data, "error": problem, "available": refs, "gaps": gaps, "remaining_requests": maxRequests - round, "remaining_queries": maxTools - queries, "remaining_seconds": int(time.Until(run.deadline).Seconds())}
 		msgs = append(msgs, message{Role: "assistant", Calls: []call{c}}, message{Role: "tool", CallID: c.ID, Content: encoded(observation)})
 	}
 	return "failed", errBudget.Error()

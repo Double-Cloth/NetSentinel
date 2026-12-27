@@ -100,16 +100,27 @@ docker compose -f compose.yml -f deploy/compose.sources.yml down
 
 [悬浮助手](../Documentation/工作台使用指南.md#工作台助手)的本地技能和[内置 MCP](../Documentation/Design/API契约_v1.md#工作台助手与-mcp)在关闭模型时仍可使用。自由对话与证据调查共用下列模型配置。已有部署升级前请复核授权范围，启用后所有登录角色均可发送对话，模型会收到用户输入、最近四轮问答和查询摘要。仅在部署方允许发送这些内容和脱敏事件元数据后启用。
 
-使用环境注入，或在权限受控且不提交的根目录 `.env` 内设置。不要把密钥写进镜像、前端、工单、命令历史或公开的 Compose 配置输出。
+使用 [DeepSeek 官方接口](https://api-docs.deepseek.com/zh-cn/) 时，在权限受控且不提交的根目录 `.env` 内设置以下变量，单独填入服务端密钥。也可直接向 API 进程注入环境变量。不要把密钥写进镜像、前端、工单、命令历史或公开的 Compose 配置输出。
+
+```dotenv
+NETSENTINEL_AGENT_ENABLED=true
+NETSENTINEL_AGENT_BASE_URL=https://api.deepseek.com
+NETSENTINEL_AGENT_MODEL=deepseek-flash
+NETSENTINEL_AGENT_API_KEY=
+```
+
+已有的 `https://api.deepseek.com/v1` 地址可以沿用。API 进程按主机名识别官方服务，使用[非思考模式](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)，按顺序处理同一回复中的多项只读查询。其他兼容服务仍采用单工具调用，切换时一并更换地址、模型和对应凭据。
 
 | 变量 | 用法 |
 | --- | --- |
 | `NETSENTINEL_AGENT_ENABLED` | 默认为 `false`，仅 `true` 开启 |
 | `NETSENTINEL_AGENT_BASE_URL` | 可信 HTTPS 基础地址，包含服务所需版本路径。服务追加 `/chat/completions`。禁止重定向、用户信息和查询串，HTTP 仅限回环测试。容器的 localhost 指容器自身 |
-| `NETSENTINEL_AGENT_MODEL` | 服务实际提供的模型名。需支持原生 `tools`、`parallel_tool_calls=false` 及 `tool_calls`。自由对话使用 `tool_choice=auto`，证据调查使用 `required` |
+| `NETSENTINEL_AGENT_MODEL` | 服务实际提供的模型名。需支持原生 `tools` 及 `tool_calls`。自由对话使用 `tool_choice=auto`，证据调查使用 `required`。其他兼容服务还需支持 `parallel_tool_calls=false` |
 | `NETSENTINEL_AGENT_API_KEY` | 仅供 API 进程使用的 Bearer 密钥，缺失时禁止新调查 |
 
 按原模式执行 `docker compose up --build -d --wait`，有覆盖文件时带上原 `-f` 参数。只变更模型变量也需要重建 API 容器以重新注入环境。若看到未启用、配置缺失或不支持工具，核对上述变量、TLS、容器网络和模型能力。不要为排障打印请求或凭据。可关闭后重建 API，仍可读取历史，原告警流程可独立使用。
+
+在合成演练环境打开工作台助手，标题旁的 DeepSeek 只表示已配置。输入「有哪些高危告警需要跟进？」并发送，核对查询步骤和告警列表。直接点技能仅验证本地查询。遇到鉴权失败或余额不足时检查模型账户，遇到限流或超时可稍后重试，期间仍可直接点技能。
 
 模型可见时间、行号、事件类型、同次调查内的实体别名和命中参数等。即使使用别名，时间与行为组合仍可能敏感。只允许经批准的服务和留存策略。详见[数据边界](../Documentation/ADR/018_告警调查Agent.md)。
 

@@ -114,8 +114,12 @@ func TestInvestigationProtocol(t *testing.T) {
 					Messages []message
 					Tools    []object
 				}
-				if json.Unmarshal(raw, &req) != nil || len(req.Tools) != 6 || len(req.Messages) < 2 {
+				if json.Unmarshal(raw, &req) != nil || len(req.Messages) < 2 {
 					t.Error("请求无效")
+					return
+				}
+				if len(req.Tools) != 6 && (len(req.Messages) < 2*(maxRequests-1) || encoded(req.Tools) != encoded([]object{finishSchema})) {
+					t.Error("未按调查进度提供可用工具")
 					return
 				}
 				var initial struct{ Alert string }
@@ -260,7 +264,7 @@ func TestInvestigationProtocol(t *testing.T) {
 
 type script func(context.Context, []message) (call, error)
 
-func (f script) next(ctx context.Context, m []message) (call, error) { return f(ctx, m) }
+func (f script) next(ctx context.Context, m []message, _ []object) (call, error) { return f(ctx, m) }
 
 func TestLimits(t *testing.T) {
 	s, _, id := fixture(t, "A")
@@ -443,6 +447,9 @@ func TestBoundaries(t *testing.T) {
 			refs = append(refs, data["items"].([]object)[0]["ref"].(string))
 		}
 	}
+	if len(m.gaps("explain")) != 0 || !slices.Contains(m.gaps("related"), "未查同实体上下文") {
+		t.Fatal("调查缺口与目标不符")
+	}
 	if report, why := m.verify("explain", arguments{Decision: "explained", Refs: refs}); report == nil {
 		t.Fatal(why)
 	}
@@ -483,7 +490,7 @@ func TestModelBoundary(t *testing.T) {
 			io.WriteString(w, body)
 		}))
 		m, _ := adapter(Config{true, server.URL, "model", "synthetic"})
-		_, err := m.next(t.Context(), nil)
+		_, err := m.next(t.Context(), nil, nil)
 		server.Close()
 		if err == nil {
 			t.Fatal("不应接受普通文本、超限或重定向")

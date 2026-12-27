@@ -6,6 +6,7 @@ export type Target = { kind: Context['kind'] | 'source'; id: string }
 export interface Skill { name: string; title: string; description: string }
 export interface Capabilities {
   model_available: boolean
+  provider?: string
   unavailable: string
   skills: Skill[]
   tools: { name: string; description: string }[]
