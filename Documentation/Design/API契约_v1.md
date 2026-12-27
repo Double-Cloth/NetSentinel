@@ -211,7 +211,7 @@
 
 | 接口 | 参数与结果 |
 | --- | --- |
-| `GET /api/v1/agent` | 返回 `model_available,unavailable,skills,tools`，表示模型配置和当前可用能力 |
+| `GET /api/v1/agent` | 返回 `model_available,unavailable,skills,tools`。配置 DeepSeek 官方服务时另返回 `provider="DeepSeek"`。配置状态不保证实时可达，不返回地址或密钥 |
 | `POST /api/v1/agent/chat` | 48 KiB 以内。`message` 和 `skill` 二选一，消息最多 1000 字符。可带 `context={kind,id}` 和最多四条 `history=[{question,answer,targets}]`，每个目标含 `kind,id`。返回 `answer,steps,items` 以及可选 `proposal` |
 | `POST /api/v1/agent/mcp` | 上限 64 KiB。单条 JSON-RPC 2.0 消息，直接返回协议结果或错误，保留 `X-Request-ID`。通知返回空体 202，GET 返回 405 |
 

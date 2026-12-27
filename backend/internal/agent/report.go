@@ -19,7 +19,7 @@ type Report struct {
 	Draft       string   `json:"draft"`
 }
 
-func (m *memory) gaps() []string {
+func (m *memory) gaps(goal string) []string {
 	gaps := []string{}
 	if m.facts[m.root] == nil {
 		gaps = append(gaps, "未读锚点详情")
@@ -36,7 +36,7 @@ func (m *memory) gaps() []string {
 	if !evidence {
 		gaps = append(gaps, "未读命中证据")
 	}
-	if !context {
+	if goal == "related" && !context {
 		gaps = append(gaps, "未查同实体上下文")
 	}
 	return gaps
@@ -138,7 +138,7 @@ func (m *memory) verify(goal string, a arguments) (*Report, string) {
 		r.Missing = "后续时间覆盖可能不足，无法排除风险。需补充日志。"
 	case "inconclusive":
 		r.Summary = "证据不足，暂不能得出结论"
-		r.Missing = "缺少支持目标结论的可靠证据。" + strings.Join(m.gaps(), "、")
+		r.Missing = "缺少支持目标结论的可靠证据。" + strings.Join(m.gaps(goal), "、")
 	}
 	r.Draft = r.Summary + "。" + r.Missing + "建议" + r.Check + "。"
 	return r, ""

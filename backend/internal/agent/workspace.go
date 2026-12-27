@@ -125,7 +125,11 @@ func (w Workspace) Skills() []Skill {
 }
 
 func (w Workspace) Capabilities() any {
-	return object{"skills": w.Skills(), "tools": w.Tools(), "model_available": w.service.model != nil, "unavailable": w.service.unavailable}
+	info := object{"skills": w.Skills(), "tools": w.Tools(), "model_available": w.service.model != nil, "unavailable": w.service.unavailable}
+	if client, ok := w.service.model.(*chat); ok && client.deepseek {
+		info["provider"] = "DeepSeek"
+	}
+	return info
 }
 
 var (
