@@ -83,6 +83,8 @@ func TestWorkspaceProtocol(t *testing.T) {
 	}
 	rpc("ping", "{}", `"result":{}`)
 	rpc("tools/list", "{}", `"prepare_rerun"`)
+	rpc("tools/list", "{}", `"prepare_source_retry"`)
+	rpc("tools/list", "{}", `"prepare_source_test"`)
 	rpc("tools/call", `{"name":"workspace_summary"}`, `"structuredContent"`)
 	rpc("tools/call", `{"name":"list_sources","arguments":{"health":"failed"}}`, "本页有 0 个日志源")
 	rpc("tools/call", `{"name":"get_alert","arguments":{"id":"missing"}}`, `"isError":true`)
@@ -95,6 +97,29 @@ func TestWorkspaceProtocol(t *testing.T) {
 	rpc("prompts/list", "{}", "task-review")
 	rpc("prompts/get", `{"name":"shift-briefing"}`, "workspace_summary")
 	rpc("unsupported", "{}", "-32601")
+	const thread = "3f895cb4-790e-4e44-a795-6263ae59f090"
+	const path = "/agent/conversations/" + thread
+	const create = `{"skill":"shift-briefing","conversation":{"id":"` + thread + `","row_version":0}}`
+	const appendTurn = `{"message":"失败任务","conversation":{"id":"` + thread + `","row_version":1}}`
+	const remove = `{"row_version":2}`
+	request("GET", path, "", "", "", nil, 401)
+	request("GET", "/agent/conversations?limit=1&limit=2", "", "", "", cookie, 422)
+	request("POST", "/agent/chat", create, testOrigin, csrf, cookie, 200)
+	request("POST", "/agent/chat", create, testOrigin, csrf, cookie, 409)
+	request("POST", "/agent/chat", `{"history":[],`+appendTurn[1:], testOrigin, csrf, cookie, 422)
+	request("POST", "/agent/chat", appendTurn, testOrigin, csrf, cookie, 200)
+	summary := request("GET", "/agent/conversations?limit=1", "", "", "", cookie, 200).Body.String()
+	if !strings.Contains(summary, "值班概览") || strings.Contains(summary, "失败任务") {
+		t.Fatal(summary)
+	}
+	detail := request("GET", path, "", "", "", cookie, 200).Body.String()
+	if !strings.Contains(detail, "失败任务") || !strings.Contains(detail, `"row_version":2`) {
+		t.Fatal(detail)
+	}
+	request("DELETE", path, remove, testOrigin, "", cookie, 403)
+	request("DELETE", path, remove, "https://invalid.example", csrf, cookie, 403)
+	request("DELETE", path, `{"row_version":1}`, testOrigin, csrf, cookie, 409)
+	adminCookie, adminCSRF := cookie, csrf
 	session, token, err = identity.Login(ctx, "auditor", testPassword, "127.0.0.1", "", "login-auditor")
 	if err != nil {
 		t.Fatal(err)
@@ -104,5 +129,15 @@ func TestWorkspaceProtocol(t *testing.T) {
 		t.Fatal("审计者发现了处置工具")
 	}
 	rpc("tools/call", `{"name":"prepare_alert","arguments":{"id":"a","action":"claim"}}`, "-32602")
+	rpc("tools/call", `{"name":"prepare_source_retry","arguments":{"id":"s"}}`, "-32602")
+	request("POST", "/agent/chat", `{"context":{"kind":"source","id":"s"},"message":"测试当前连接"}`, testOrigin, csrf, cookie, 403)
+	request("GET", path, "", "", "", cookie, 404)
+	if strings.Contains(request("GET", "/agent/conversations", "", "", "", cookie, 200).Body.String(), thread) {
+		t.Fatal("跨账号获取对话标题")
+	}
+	request("DELETE", path, remove, testOrigin, csrf, cookie, 409)
+	request("POST", "/agent/chat", appendTurn, testOrigin, csrf, cookie, 409)
+	request("DELETE", path, remove, testOrigin, adminCSRF, adminCookie, 200)
+	request("GET", path, "", "", "", adminCookie, 404)
 	request("POST", "/agent/chat", `{"context":{"kind":"alert","id":"a"},"message":"认领当前告警"}`, testOrigin, csrf, cookie, 403)
 }

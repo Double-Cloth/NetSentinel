@@ -28,6 +28,7 @@ type PurgeScope struct {
 	Actions        int64  `json:"actions"`
 	Deliveries     int64  `json:"deliveries"`
 	Investigations int64  `json:"investigations"`
+	Conversations  int64  `json:"conversations"`
 	Revision       string `json:"revision"`
 }
 
@@ -79,7 +80,14 @@ func purgeScope(ctx context.Context, tx *sql.Tx, actorID string) (PurgeScope, er
 	if err != nil {
 		return scope, err
 	}
-	raw, err := json.Marshal([]any{actorID, scope, lastDataset, lastAttempt, lastTask, lastSandbox, lastInvestigation})
+	var lastConversation string
+	var turns int64
+	if err := tx.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(row_version),0),
+ COALESCE((SELECT id FROM agent_conversations ORDER BY updated_at DESC,id LIMIT 1),'') FROM agent_conversations`).
+		Scan(&scope.Conversations, &turns, &lastConversation); err != nil {
+		return scope, err
+	}
+	raw, err := json.Marshal([]any{actorID, scope, lastDataset, lastAttempt, lastTask, lastSandbox, lastInvestigation, lastConversation, turns})
 	if err != nil {
 		return scope, err
 	}
@@ -125,6 +133,7 @@ func (s *Service) Purge(ctx context.Context, revision, actorID, requestID string
 	// 迁移损坏或清除触发器未完整执行时，绝不移除仍有引用的原文。
 	var remaining bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM log_purge_commands)
+		OR EXISTS(SELECT 1 FROM agent_conversations)
 		OR EXISTS(SELECT 1 FROM investigations) OR EXISTS(SELECT 1 FROM investigation_cancellations)
 		OR EXISTS(SELECT 1 FROM datasets) OR EXISTS(SELECT 1 FROM source_files)
 		OR EXISTS(SELECT 1 FROM events) OR EXISTS(SELECT 1 FROM raw_lines)
