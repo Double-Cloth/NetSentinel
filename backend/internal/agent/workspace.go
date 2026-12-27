@@ -49,6 +49,7 @@ var skills = []Skill{
 	skill("alert-triage", "list_alerts"),
 	skill("task-review", "list_tasks"),
 	skill("source-health", "list_sources"),
+	skill("alert-batch", "prepare_alert_batch"),
 }
 
 type Workspace struct {
@@ -80,12 +81,16 @@ func tool(name, permission, description string, properties map[string]object, re
 	return Tool{name, description, inputSchema{"object", properties, required, false}, permission}
 }
 
-var targetID = object{"type": "string", "description": "指定的对象编号，或工具返回的 id", "pattern": identifier.String()}
+const maxBatchAlerts = 20
+
+var targetID = object{"type": "string", "description": "当前页面或工具返回的对象 id，不能使用规则编号", "pattern": identifier.String()}
+var reasonField = object{"type": "string", "description": "仅备注、关闭和误报需要，使用用户提供的原话", "minLength": 1, "maxLength": 2000}
 var registry = []Tool{
 	tool("workspace_summary", "metrics.read", "汇总全部时段的待处置告警、数据集和任务", map[string]object{}),
-	tool("list_alerts", "alerts.read", "按触发时间倒序查告警，默认待处置。owner=me 仅查本人负责的告警，每页 5 条", map[string]object{
+	tool("list_alerts", "alerts.read", "按触发时间倒序查告警，返回总数、规则、严重性、状态和归属。默认 active 含未认领和已认领，待认领用 open，本人负责用 owner=me。默认 5 条", map[string]object{
 		"owner": choices([]string{"me"}), "rule_id": object{"type": "string", "description": "规则编号，例如 R-001", "pattern": identifier.String()},
 		"status":   choices([]string{"active", "open", "acknowledged", "closed", "false_positive", "all"}),
+		"limit":    object{"type": "integer", "minimum": 1, "maximum": maxBatchAlerts},
 		"severity": choices([]string{"low", "medium", "high", "critical"}), "offset": pageOffset,
 	}),
 	tool("get_alert", "alerts.read", "读取单条告警的命中和当前处置状态", map[string]object{"id": targetID}, "id"),
@@ -104,14 +109,18 @@ var registry = []Tool{
 	tool("prepare_rerun", "tasks.rerun", "准备按原快照重跑，只生成待确认操作", map[string]object{"id": targetID}, "id"),
 	tool("prepare_alert", "alerts.act", "准备认领、备注、关闭、误报或证据调查。只生成待确认操作，comment、close 和 false_positive 要求理由", map[string]object{
 		"id": targetID, "action": choices([]string{"claim", "comment", "close", "false_positive", "explain", "related"}),
-		"reason": object{"type": "string", "minLength": 1, "maxLength": 2000},
+		"reason": reasonField,
 	}, "id", "action"),
+	tool("prepare_alert_batch", "alerts.act", "一次核对明确选定的多条告警，按当前权限、状态和版本生成一份待确认预览，不写入。仅认领无需理由", map[string]object{
+		"ids":    object{"type": "array", "items": targetID, "minItems": 1, "maxItems": maxBatchAlerts, "uniqueItems": true},
+		"action": choices([]string{"claim", "comment", "close", "false_positive"}), "reason": reasonField,
+	}, "ids", "action"),
 }
-var pageOffset = object{"type": "integer", "minimum": 0, "maximum": 1000}
+var pageOffset = object{"type": "integer", "minimum": 0, "maximum": 1000, "description": "首页为 0。仅在 has_more 为真且需要更多记录时按实际页长递增"}
 
 // 同时约束模型引用类型和读取该对象所需的权限。
 var toolTarget = map[string]string{
-	"get_alert": "alert", "alert_history": "alert", "prepare_alert": "alert",
+	"get_alert": "alert", "alert_history": "alert", "prepare_alert": "alert", "prepare_alert_batch": "alert",
 	"get_task": "task", "task_alerts": "task", "prepare_rerun": "task",
 	"get_source": "source", "prepare_source_test": "source", "prepare_source_retry": "source",
 }
@@ -124,6 +133,9 @@ func (w Workspace) Tools() []Tool {
 		}
 		kind := toolTarget[t.Name]
 		if kind != "" && !slices.Contains(w.permissions, kind+"s.read") {
+			continue
+		}
+		if t.Name == "prepare_alert_batch" && !slices.Contains(w.permissions, "alerts.claim") {
 			continue
 		}
 		if (kind == "source" || t.Name == "list_sources") && w.sources == nil {
@@ -163,15 +175,17 @@ var (
 )
 
 type parameters struct {
-	ID       string `json:"id"`
-	Owner    string `json:"owner"`
-	RuleID   string `json:"rule_id"`
-	Status   string `json:"status"`
-	Severity string `json:"severity"`
-	Health   string `json:"health"`
-	Offset   int    `json:"offset"`
-	Action   string `json:"action"`
-	Reason   string `json:"reason"`
+	ID       string   `json:"id"`
+	IDs      []string `json:"ids"`
+	Limit    int      `json:"limit"`
+	Owner    string   `json:"owner"`
+	RuleID   string   `json:"rule_id"`
+	Status   string   `json:"status"`
+	Severity string   `json:"severity"`
+	Health   string   `json:"health"`
+	Offset   int      `json:"offset"`
+	Action   string   `json:"action"`
+	Reason   string   `json:"reason"`
 }
 
 // MCP 与对话共用相同的参数边界。拒绝重复键、显式 null 和跨工具借用字段。
@@ -207,6 +221,26 @@ func (w Workspace) parse(name string, raw []byte) (parameters, error) {
 	if fields["id"] != nil && !identifier.MatchString(p.ID) || fields["rule_id"] != nil && !identifier.MatchString(p.RuleID) || p.Offset < 0 || p.Offset > 1000 {
 		return p, ErrParameters
 	}
+	if fields["ids"] != nil {
+		if len(p.IDs) == 0 || len(p.IDs) > maxBatchAlerts {
+			return p, ErrParameters
+		}
+		for i, id := range p.IDs {
+			if !identifier.MatchString(id) || slices.Contains(p.IDs[:i], id) {
+				return p, ErrParameters
+			}
+		}
+	}
+	if fields["limit"] != nil && (p.Limit < 1 || p.Limit > maxBatchAlerts) {
+		return p, ErrParameters
+	}
+	// 规范化默认值，让省略参数与显式默认值共享本轮查询。
+	if p.Limit == 0 {
+		p.Limit = 5
+	}
+	if name == "list_alerts" && p.Status == "" {
+		p.Status = "active"
+	}
 	p.Reason = strings.TrimSpace(p.Reason)
 	needsReason := slices.Contains([]string{"comment", "close", "false_positive"}, p.Action)
 	if needsReason != (fields["reason"] != nil) || needsReason && (p.Reason == "" || utf8.RuneCountInString(p.Reason) > 2000 || strings.ContainsRune(p.Reason, 0)) {
@@ -230,10 +264,11 @@ type Proposal struct {
 	Reason  string `json:"reason,omitempty"`
 }
 type Observation struct {
-	Summary  string    `json:"summary"`
-	Items    []Item    `json:"items,omitempty"`
-	More     bool      `json:"has_more"`
-	Proposal *Proposal `json:"proposal,omitempty"`
+	Summary  string      `json:"summary"`
+	Items    []Item      `json:"items,omitempty"`
+	More     bool        `json:"has_more"`
+	Proposal *Proposal   `json:"proposal,omitempty"`
+	Batch    *AlertBatch `json:"batch,omitempty"`
 }
 
 var labels = map[string]string{
@@ -268,7 +303,7 @@ func (w Workspace) run(parent context.Context, name string, p parameters) (Obser
 	defer cancel()
 	var out Observation
 	a := w.service.analysis
-	f := analysis.Filter{Limit: 5, Offset: p.Offset, Status: p.Status, Severity: p.Severity}
+	f := analysis.Filter{Limit: p.Limit, Offset: p.Offset, Status: p.Status, Severity: p.Severity}
 	switch name {
 	case "workspace_summary":
 		m, err := a.Summary(ctx, nil, nil)
@@ -292,10 +327,7 @@ func (w Workspace) run(parent context.Context, name string, p parameters) (Obser
 			f.TaskID = task.ID
 			p.Status = "all"
 		}
-		switch p.Status {
-		case "":
-			f.Status = "active"
-		case "all":
+		if p.Status == "all" {
 			f.Status = ""
 		}
 		page, err := a.AlertSummaries(ctx, f)
@@ -305,8 +337,17 @@ func (w Workspace) run(parent context.Context, name string, p parameters) (Obser
 		out.Summary = fmt.Sprintf("符合条件的告警共 %d 条，本页 %d 条。", page.Total, len(page.Items))
 		out.More = page.HasMore
 		for _, v := range page.Items {
-			out.Items = append(out.Items, Item{Target{"alert", v.ID}, fmt.Sprintf("%s v%d · %s · %s", v.Finding.RuleID, v.Finding.RuleVersion, labels[v.Finding.Severity], labels[v.Status])})
+			out.Items = append(out.Items, w.alertItem(v))
 		}
+	case "prepare_alert_batch":
+		alerts, err := a.AlertSummariesByID(ctx, p.IDs)
+		if err != nil {
+			return out, lookupError(err)
+		}
+		if len(alerts) != len(p.IDs) {
+			return out, analysis.ErrNotFound
+		}
+		return w.batchPreview(alerts, p.Action, p.Reason), nil
 	case "alert_history":
 		page, err := a.AlertActions(ctx, p.ID, f.Limit, f.Offset)
 		if err != nil {
@@ -323,17 +364,11 @@ func (w Workspace) run(parent context.Context, name string, p parameters) (Obser
 		if err != nil {
 			return out, lookupError(err)
 		}
-		owner := "未分配"
-		if v.AssigneeID == w.user.ID {
-			owner = "本人负责"
-		} else if v.AssigneeID != "" {
-			owner = "其他人负责"
-		}
-		item := Item{Target{"alert", v.ID}, fmt.Sprintf("%s v%d · %s · %s · %s", v.Finding.RuleID, v.Finding.RuleVersion, labels[v.Finding.Severity], labels[v.Status], owner)}
+		item := Item{Target{"alert", v.ID}, fmt.Sprintf("%s v%d · %s · %s · %s", v.Finding.RuleID, v.Finding.RuleVersion, labels[v.Finding.Severity], labels[v.Status], w.ownership(v.AssigneeID))}
 		out.Items = []Item{item}
 		out.Summary = fmt.Sprintf("%s命中，阈值为 %d，共有 %d 条证据。", labels[v.Finding.DetectionType], v.Finding.Threshold, len(v.Finding.Evidence))
 		if name == "prepare_alert" {
-			if err := w.checkAction(v, p.Action); err != nil {
+			if err := w.checkAction(v.Status, v.AssigneeID, p.Action); err != nil {
 				return Observation{}, err
 			}
 			out.Proposal = &Proposal{item.Target, p.Action, v.RowVersion, p.Reason}
@@ -445,7 +480,7 @@ func (w Workspace) sourceObservation(ctx context.Context, name, id string) (Obse
 	return out, nil
 }
 
-func (w Workspace) checkAction(v analysis.Alert, action string) error {
+func (w Workspace) checkAction(status, assignee, action string) error {
 	switch action {
 	case "explain", "related":
 		if w.service.model == nil {
@@ -455,14 +490,14 @@ func (w Workspace) checkAction(v analysis.Alert, action string) error {
 		if !slices.Contains(w.permissions, "alerts.claim") {
 			return ErrDenied
 		}
-		if v.Status != "open" || v.AssigneeID != "" {
+		if status != "open" || assignee != "" {
 			return analysis.ErrAlertState
 		}
 	default:
-		if w.user.Role != auth.Admin && v.AssigneeID != w.user.ID {
+		if w.user.Role != auth.Admin && assignee != w.user.ID {
 			return ErrDenied
 		}
-		if action != "comment" && (v.Status != "acknowledged" || v.AssigneeID == "") {
+		if action != "comment" && (status != "acknowledged" || assignee == "") {
 			return analysis.ErrAlertState
 		}
 	}

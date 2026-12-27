@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 test.describe.configure({ mode: 'serial' })
@@ -304,6 +305,7 @@ async function verifyWorkspaceAgent(page: Page) {
     await confirmDelete.click()
     await expect(confirmDelete).toBeDisabled()
     await expect(cancel).toBeDisabled()
+    await expect(dialog.getByText(/中的所有消息将无法恢复/)).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeVisible()
   } finally { failDelete() }
@@ -536,6 +538,7 @@ async function verifyAuditor(page: Page, browser: Browser) {
     await audit.getByRole('button', { name: '打开工作台助手' }).click()
     const assistant = audit.getByRole('dialog', { name: '工作台助手' })
     await expect(assistant.getByText(/当前账号仅可查询/)).toBeVisible()
+    await expect(assistant.getByRole('button', { name: '批量认领' })).toHaveCount(0)
     await assistant.locator('summary').click()
     await expect(assistant.getByText(/prepare_/)).toHaveCount(0)
   } finally { await context.close() }
@@ -600,4 +603,87 @@ test('转派后的 403 刷新仅恢复最新只读状态', async ({ page, browse
     await expect(submit).toHaveCount(0)
     await expect(analyst.getByText('browser-forbidden-comment', { exact: true })).toHaveCount(0)
   } finally { await context.close() }
+
+  // 复用管理员会话，避免为新的合成批次多登录一次。
+  await test.step('助手批量认领，取消后无写入，回执中断只重试原条目', async () => {
+    await page.unroute('**/api/v1/changes*')
+    const raw = await readFile(resolve('../Documentation/Testing/ManualBrowserTests/01-shift-ssh.log'), 'utf8')
+    const imported = await page.request.post('/api/v1/datasets', {
+      headers: { ...headers, 'X-CSRF-Token': csrf },
+      multipart: {
+        config: JSON.stringify({ format: 'ssh_rfc3339', source_host: 'lab-batch' }),
+        file: { name: 'batch.log', mimeType: 'text/plain', buffer: Buffer.from(raw.replaceAll('lab-gateway', 'lab-batch')) },
+      },
+    })
+    expect(imported.status()).toBe(201)
+    await expect.poll(async () => (await (await page.request.get('/api/v1/alerts?status=open', { headers })).json()).data.total).toBe(2)
+    await verifyBatchClaim(page, headers)
+  })
 })
+
+async function verifyBatchClaim(page: Page, headers: Record<string, string>) {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) errors.push(msg.text()) })
+  const screenshots = process.env.NETSENTINEL_E2E_SCREENSHOTS
+  await page.goto('/alerts?status=open')
+  await expect(page).toHaveTitle(/告警/)
+  await expect(page).toHaveURL('/alerts?status=open')
+  await expect(page.getByText('符合条件的告警共 2 条')).toBeVisible()
+  const trigger = page.getByRole('button', { name: '打开工作台助手' })
+  await trigger.press('Enter')
+  const panel = page.getByRole('dialog', { name: '工作台助手' })
+  await panel.getByRole('button', { name: '批量认领', exact: true }).press('Enter')
+  const preview = panel.getByRole('region', { name: '待确认批量操作' })
+  const checkAll = preview.getByRole('checkbox', { name: '全选可操作项' })
+  await expect(preview.getByRole('button', { name: '确认认领告警（0）' })).toBeDisabled()
+  await preview.getByRole('checkbox', { name: /选择告警/ }).first().press('Space')
+  await expect(preview.getByRole('button', { name: '确认认领告警（1）' })).toBeEnabled()
+  await preview.getByRole('button', { name: '取消' }).press('Enter')
+  await expect(panel.getByText('已取消，未提交操作。')).toBeVisible()
+  await panel.getByRole('button', { name: '新对话' }).click()
+  await panel.getByRole('button', { name: '告警研判' }).click()
+  await panel.getByRole('button', { name: '认领这些告警' }).click()
+  await expect(preview.getByRole('checkbox', { name: /选择告警/ })).toHaveCount(2)
+  await expect(preview.getByText(/已跳过/)).toHaveCount(2)
+  await preview.getByRole('button', { name: '取消' }).click()
+  await panel.getByRole('button', { name: '批量认领', exact: true }).click()
+  await checkAll.press('Space')
+  const confirm = preview.getByRole('button', { name: '确认认领告警（2）' })
+  await expect(confirm).toBeEnabled()
+  await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'batch-desktop.png') })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(confirm).toBeInViewport()
+  expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'batch-mobile.png') })
+  expect(errors).toEqual([])
+  const keys: string[] = []
+  const urls: string[] = []
+  await page.route('**/api/v1/alerts/*/claim', async route => {
+    keys.push(route.request().headers()['idempotency-key'])
+    urls.push(route.request().url())
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    if (keys.length === 2) await route.abort('failed')
+    else await route.fulfill({ response })
+  })
+  await confirm.press('Enter')
+  await expect(preview.getByRole('alert')).toContainText('待核对 1 条')
+  if (screenshots) await page.screenshot({ path: resolve(screenshots, 'batch-interrupted.png') })
+  await preview.getByRole('button', { name: '仅重试待核对项（1）' }).press('Enter')
+  await expect(panel.getByText('已完成 2 条，失败 0 条，未提交 0 条。')).toBeVisible()
+  expect(keys).toHaveLength(3)
+  expect(keys[0]).not.toBe(keys[1])
+  expect(keys[1]).toBe(keys[2])
+  expect(urls[1]).toBe(urls[2])
+  for (const url of new Set(urls)) {
+    const actions = await page.request.get(url.replace(/claim$/, 'actions'), { headers })
+    expect((await actions.json()).data.items).toMatchObject([{ action: 'claim', row_version: 2 }])
+  }
+  await page.reload()
+  await trigger.click()
+  await expect(panel.getByText(/本轮曾生成操作预览/)).toHaveCount(2)
+  await expect(preview).toHaveCount(0)
+}

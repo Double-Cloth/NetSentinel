@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Modal } from 'antd'
 import { formatTime, useLogPurge, type Page } from '../../shared/api/business'
 import { Icon } from '../../shared/ui/Icon'
@@ -21,11 +21,15 @@ export function ConversationHistory({ active, overlay, page, loading, disabled, 
   const [review, setReview] = useState<ConversationInfo>()
   const back = useRef<HTMLElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
+  const notice = useRef<HTMLParagraphElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   useLogPurge(true, () => setReview(undefined))
   useEffect(() => {
     if (overlay) title.current?.focus()
   }, [overlay])
+  useLayoutEffect(() => {
+    if (review && disabled) notice.current?.focus()
+  }, [review, disabled])
 
   async function confirmDelete() {
     if (!review || disabled) return
@@ -62,7 +66,7 @@ export function ConversationHistory({ active, overlay, page, loading, disabled, 
         <Button ref={cancel} disabled={disabled} onClick={() => setReview(undefined)}>取消</Button>
         <Button type="primary" danger disabled={disabled} loading={disabled} onClick={confirmDelete}>确认删除</Button>
       </>}>
-      <p className="agent-delete-message">删除后，「<strong>{review?.title}</strong>」中的所有消息将无法恢复。</p>
+      <p className="agent-delete-message" ref={notice} tabIndex={-1}>删除后，「<strong>{review?.title}</strong>」中的所有消息将无法恢复。</p>
       {error && <div className="agent-failure" role="alert">{error}</div>}
     </Modal>
     <div className="agent-history-list">

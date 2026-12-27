@@ -119,7 +119,7 @@ func TestWorkspaceModelAndReferences(t *testing.T) {
 			Messages []message `json:"messages"`
 			Choice   string    `json:"tool_choice"`
 		}
-		if json.Unmarshal(raw, &input) != nil || input.Choice != "auto" || !strings.Contains(input.Messages[0].Content, "name: alert-triage") {
+		if json.Unmarshal(raw, &input) != nil || !slices.Contains([]string{"auto", "none"}, input.Choice) || !strings.Contains(input.Messages[0].Content, "name: alert-triage") {
 			t.Error("未加载技能和工具")
 		}
 		c := call{Type: "function", ID: fmt.Sprint(round.Add(1))}
@@ -163,7 +163,7 @@ func TestWorkspaceModelAndReferences(t *testing.T) {
 		if name == "prepare_rerun" {
 			arg = `{"id":"A1"}`
 		}
-		if _, err := w.observe(t.Context(), references{"A1": target}, function{name, arg}); err != ErrParameters {
+		if _, err := w.resolve(references{"A1": target}, function{name, arg}); err != ErrParameters {
 			t.Error("引用越界", err)
 		}
 	}
@@ -171,8 +171,8 @@ func TestWorkspaceModelAndReferences(t *testing.T) {
 	if _, err := w.Chat(t.Context(), ChatInput{Message: "继续"}, func() bool { checks++; return checks == 1 }); err != ErrDenied {
 		t.Error("未复核权限", err)
 	}
-	if _, err := w.Chat(t.Context(), ChatInput{Message: "继续"}, allowed); err != ErrChat || round.Load() != 9 {
-		t.Error("未限制模型请求数", err, round.Load())
+	if out, err := w.Chat(t.Context(), ChatInput{Message: "继续"}, allowed); err != nil || round.Load() != 7 || out.Proposal != nil || !strings.Contains(out.Answer, "未生成操作预览") {
+		t.Error("无效引用修正失败后应及时停止", out, err, round.Load())
 	}
 	actions, err := service.analysis.AlertActions(t.Context(), id, 10, 0)
 	must(t, err)

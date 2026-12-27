@@ -72,10 +72,11 @@ func (e modelFailure) Error() string        { return string(e) }
 func (e modelFailure) Is(target error) bool { return target == ErrChat }
 
 var (
-	errProtocol = modelFailure("模型响应不符合工具调用约定，请检查 Function Calling 支持")
-	errModel    = modelFailure("模型服务请求失败，请检查配置和服务状态")
-	errBudget   = errors.New("调查预算耗尽")
-	identifier  = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
+	errProtocol  = modelFailure("模型响应不符合工具调用约定，请检查 Function Calling 支持")
+	errModel     = modelFailure("模型服务请求失败，请检查配置和服务状态")
+	errModelRate = modelFailure("模型服务请求过于频繁，请稍后重试或改用本地技能")
+	errBudget    = errors.New("调查预算耗尽")
+	identifier   = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
 )
 
 func (c *chat) next(ctx context.Context, messages []message, tools []object) (call, error) {
@@ -120,7 +121,7 @@ func (c *chat) complete(ctx context.Context, messages []message, tools []object,
 	case http.StatusPaymentRequired:
 		return message{}, modelFailure("模型服务余额不足，请联系管理员检查账户余额")
 	case http.StatusTooManyRequests:
-		return message{}, modelFailure("模型服务请求过于频繁，请稍后重试或改用本地技能")
+		return message{}, errModelRate
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
 		return message{}, modelFailure("模型服务拒绝请求，请检查服务地址、模型名称和工具调用支持")
 	default:
@@ -141,10 +142,22 @@ func (c *chat) complete(ctx context.Context, messages []message, tools []object,
 		return message{}, modelFailure("模型回复过长，请缩小查询范围后重试")
 	}
 	calls := reply.Calls
-	if choice == "auto" && len(calls) == 0 && strings.TrimSpace(reply.Content) != "" && len(reply.Content) <= 8192 {
+	if choice != "required" && len(calls) == 0 && strings.TrimSpace(reply.Content) != "" && len(reply.Content) <= 8192 {
 		return reply, nil
 	}
-	if len(calls) == 0 || len(calls) > maxChatCalls || !c.deepseek && len(calls) != 1 {
+	if choice == "none" && len(calls) > 0 {
+		// 部分兼容端点仍会请求工具。收尾轮绝不执行它们。
+		return message{}, errBudget
+	}
+	// 协议包大小与实际可执行的查询数分别限制。调查保留原来的单轮上限。
+	maxCalls := 1
+	if c.deepseek {
+		maxCalls = 5
+		if choice == "auto" {
+			maxCalls = 20
+		}
+	}
+	if len(calls) == 0 || len(calls) > maxCalls {
 		return message{}, errProtocol
 	}
 	seen := make(map[string]bool, len(calls))

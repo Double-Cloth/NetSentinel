@@ -152,6 +152,38 @@ func (s *Service) AlertSummaries(ctx context.Context, f Filter) (AlertList[Findi
 	return listAlerts[FindingSummary](ctx, s.db, f, "a.id,"+summaryPayload+","+alertMetadata)
 }
 
+// AlertSummariesByID 在同一快照按输入顺序读取处置所需字段，避免逐条加载证据。
+// 缺失的编号不返回，调用方按编号核对，不能按位置替换目标。
+func (s *Service) AlertSummariesByID(ctx context.Context, ids []string) ([]AlertRecord[FindingSummary], error) {
+	if !pagination.Valid(len(ids), 0) {
+		return nil, ErrInput
+	}
+	for _, id := range ids {
+		if id == "" || len(id) > 128 {
+			return nil, ErrInput
+		}
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id,`+summaryPayload+","+alertMetadata+
+		` FROM json_each(?) i JOIN alerts a ON a.id=i.value ORDER BY i.key`, string(raw))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var alerts []AlertRecord[FindingSummary]
+	for rows.Next() {
+		alert, err := scanAlertRecord[FindingSummary](rows)
+		if err != nil {
+			return nil, err
+		}
+		alerts = append(alerts, alert)
+	}
+	return alerts, rows.Err()
+}
+
 func listAlerts[T any](ctx context.Context, db *sql.DB, f Filter, columns string) (AlertList[T], error) {
 	page := AlertList[T]{Page: pagination.New[AlertRecord[T]](f.Limit, f.Offset)}
 	if !f.valid() {

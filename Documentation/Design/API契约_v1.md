@@ -212,7 +212,7 @@
 | 接口 | 参数与结果 |
 | --- | --- |
 | `GET /api/v1/agent` | 返回 `model_available,unavailable,skills,tools`。配置 DeepSeek 官方服务时另返回 `provider="DeepSeek"`。配置状态不保证实时可达，不返回地址或密钥 |
-| `POST /api/v1/agent/chat` | 48 KiB 以内。`message` 和 `skill` 二选一，消息最多 1000 字符。可带 `context={kind,id}`。返回 `answer,steps,items` 和可选 `proposal`。传入 `conversation={id,row_version}` 时保存并附加更新后的 `conversation` 摘要 |
+| `POST /api/v1/agent/chat` | 48 KiB 以内。`message` 和 `skill` 二选一，消息最多 1000 字符。可带 `context={kind,id}`。返回 `answer,steps,items` 和互斥的可选 `proposal` 或 `batch`。传入 `conversation={id,row_version}` 时保存并附加更新后的 `conversation` 摘要 |
 | `GET /api/v1/agent/conversations` | 当前账号、当前角色的 `limit,offset` 分页，按更新时间倒序、ID 升序。摘要含 `id,title,row_version,updated_at_us` |
 | `GET /api/v1/agent/conversations/{id}` | 返回摘要和最多 30 轮 `entries`，按对话顺序排列，每轮含 `question,answer,steps,items,created_at_us`。无权读取和记录不存在均为 404 |
 | `DELETE /api/v1/agent/conversations/{id}` | 提交 `{"row_version":正整数}`，匹配所有者、角色与版本时删除，成功返回 `{"deleted":true}`。条件不匹配返回 409 |
@@ -221,6 +221,20 @@
 新对话用客户端生成的小写 UUID v4 和版本 0，首轮成功后版本为 1。续聊提交当前版本，服务器只读取同一对话最近四轮并拒绝附加 `history`。版本冲突、记录已删除或生成期间发生全量清除返回 409 `CONVERSATION_CHANGED`。问答写入和删除分别审计 `conversation.append`、`conversation.delete`。兼容不带 `conversation` 的临时调用，允许最多四条 `history=[{question,answer,targets}]`，不写入历史。
 
 对话使用临时编号，页面和 MCP 使用业务对象编号。`kind` 取 `alert,task,source`。`proposal` 含 `kind,id,action`，告警与日志源带 `row_version`，需要理由时附 `reason`。准备操作不执行对应业务动作。确认时分别调用原 `claim`、`actions`、`investigations`、`rerun` 或日志源 `test,retry` 接口，采用各自的参数、授权、版本、幂等和审计规则。对话入参错误返回 422，模型并发已满返回 429，模型调用失败返回 502，未配置模型、查询或存储不可用返回 503。
+
+每条消息最多 5 次模型请求、8 次不同业务查询和 20 个展示对象。相同查询在本条消息内复用结果，`steps` 只列实际成功的步骤。达到本地上限时保留已查结果，收尾轮不再执行工具。若模型服务在已有成功查询后返回 429，助手以 200 返回带限流说明的部分结果，不自动重试。没有可用结果时仍返回 502。
+
+### 批量处置预览
+
+`skill=alert-batch` 或消息「批量认领」预览最新 5 条 `open` 告警。「认领这些告警」只使用上一轮告警列表的编号，拒绝混有其他对象的列表。预览要求 `alerts.read,alerts.claim,alerts.act`。客户端只提交已确认的条目，不能用对话存档恢复操作。
+
+MCP 工具 `prepare_alert_batch` 与助手共用校验。仅接受 1–20 个互异的告警 `ids` 与同一个 `action`。`claim` 禁止带理由，`comment,close,false_positive` 需要 1–2000 字符的共同 `reason`。模型生成的共同理由必须出自本轮用户消息。未知编号使整份预览失败，已知但无权处置或状态不符的告警在 `items` 标明跳过。以下编号为示例，实际调用只能使用查询返回的业务编号。
+
+```json
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"prepare_alert_batch","arguments":{"ids":["alert_a","alert_b"],"action":"claim"}}}
+```
+
+工具结果与对话回复中的 `batch={action,reason?,targets:[{id,row_version}]}` 只包含当前可操作项。无可操作项时省略 `batch`。版本只能由服务端读取。确认后按选中的编号和原版本逐条调用 `claim` 或 `actions`，每条独立鉴权、校验和审计，重试沿用该条原幂等键。未提供直接写入的 MCP 工具。
 
 ### MCP 调用顺序
 
@@ -236,7 +250,7 @@
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_alerts","arguments":{"severity":"high","offset":0}}}
 ```
 
-`list_alerts` 支持 `owner=me` 和 `rule_id`。`alert_history` 查告警状态变化，`task_alerts` 查任务新增及复用的告警，均接受 `id,offset`，每页 5 条。`get_source` 接受日志源 `id`，返回健康度及最近 5 次执行摘要。`prepare_source_test` 和 `prepare_source_retry` 仅向具有 `sources.read` 和对应 `sources.test` 或 `sources.retry` 的管理员开放，只接受现有日志源 `id`，不接受连接参数。
+`list_alerts` 支持 `owner=me`、`rule_id`、`severity`、`status` 和 `limit`（1–20，默认 5），默认状态为 `active`。摘要包含符合条件的总数，条目含归属类别和触发时间。`alert_history` 查告警状态变化，`task_alerts` 查任务新增及复用的告警，均接受 `id,offset`，每页 5 条。`get_source` 接受日志源 `id`，返回健康度及最近 5 次执行摘要。`prepare_source_test` 和 `prepare_source_retry` 仅向具有 `sources.read` 和对应 `sources.test` 或 `sources.retry` 的管理员开放，只接受现有日志源 `id`，不接受连接参数。
 
 `prompts/list`、`prompts/get` 按名称提供技能提示。`resources/list`、`resources/read` 按 `netsentinel://skills/<名称>/SKILL.md` 提供原文。`resources/templates/list` 返回空表。无动态订阅或服务端主动推送。未知方法、参数无效和资源不存在分别使用 `-32601`、`-32602` 和 `-32002`。业务调用失败以 `isError=true` 表达。
 
