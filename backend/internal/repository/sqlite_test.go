@@ -419,6 +419,37 @@ func TestLegacyWindowsMigration(t *testing.T) {
 	}
 }
 
+func TestUpgradeAgentConversations(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, filepath.Join(t.TempDir(), "conversations.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	all := store.migrations
+	store.migrations = all[:19]
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.Exec(`INSERT INTO users(id,username,password_hash,role,created_at) VALUES('user','user','unused','analyst',0)`); err != nil {
+		t.Fatal(err)
+	}
+	store.migrations = all
+	if store.Ready(ctx) == nil {
+		t.Fatal("升级前应拒绝就绪")
+	}
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE id='user') AND NOT EXISTS(SELECT 1 FROM agent_conversations)`).Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}
+
 func TestUpgradeInvestigations(t *testing.T) {
 	ctx := t.Context()
 	store, err := Open(ctx, filepath.Join(t.TempDir(), "agent.db"))

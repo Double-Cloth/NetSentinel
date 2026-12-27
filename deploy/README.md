@@ -100,6 +100,8 @@ docker compose -f compose.yml -f deploy/compose.sources.yml down
 
 [悬浮助手](../Documentation/工作台使用指南.md#工作台助手)的本地技能和[内置 MCP](../Documentation/Design/API契约_v1.md#工作台助手与-mcp)在关闭模型时仍可使用。自由对话与证据调查共用下列模型配置。已有部署升级前请复核授权范围，启用后所有登录角色均可发送对话，模型会收到用户输入、最近四轮问答和查询摘要。仅在部署方允许发送这些内容和脱敏事件元数据后启用。
 
+从 [0020 迁移](../backend/migrations/0020_agent_conversations.sql)起，工作台助手在 SQLite 保存各账号、各角色的对话，每个对话保留最近 30 轮，包括关闭模型时使用的本地查询。按[升级与回滚](#升级与回滚)先备份再迁移，旧页面内的临时对话无法自动导入。限制备份和数据库的读取权限。全量清除日志会同时删除所有账号的助手对话。
+
 使用 [DeepSeek 官方接口](https://api-docs.deepseek.com/zh-cn/) 时，在权限受控且不提交的根目录 `.env` 内设置以下变量，单独填入服务端密钥。也可直接向 API 进程注入环境变量。不要把密钥写进镜像、前端、工单、命令历史或公开的 Compose 配置输出。
 
 ```dotenv

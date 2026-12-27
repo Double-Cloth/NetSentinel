@@ -101,7 +101,7 @@
 | --- | --- | --- |
 | `POST /api/v1/datasets` | 管理 | `multipart/form-data`，严格各一份 `config` 和 `file`。201 返回 `{dataset,reused:false}`，相同输入返回 200 和 `reused:true` |
 | `GET /api/v1/datasets` | 全部 | 数据集分页，支持 `source`（`ssh` 或 `nginx`）及 `log_source_id,q,status,origin,from_us,to_us`。`q` 查显示名称、主机名或 ID，`origin` 取 `manual,automatic`，时间按创建时间 |
-| `GET /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。返回全部来源的 `datasets,lines,attempts,tasks,sandboxes,alerts,investigations,actions,deliveries` 数量与当前管理员的 `revision`，包含已逻辑删除的输入 |
+| `GET /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。返回全部来源的 `datasets,lines,attempts,tasks,sandboxes,alerts,investigations,conversations,actions,deliveries` 数量与当前管理员的 `revision`，包含已逻辑删除的输入和所有账号的对话 |
 | `POST /api/v1/datasets/purge` | 管理 | `datasets.purge`，无查询参数。JSON 提交预览中的 `revision` 和 `confirmation`（固定为 `清除全部日志`）。200 返回清除数量、原 `revision` 和 `cleanup_pending`，服务端记录 `dataset.purge` 审计 |
 | `GET /api/v1/datasets/{id}` | 全部 | 返回单个数据集及可选的采集批次信息。已删除时附带 `deleted:true`，历史详情、事件和原文仍可查阅 |
 | `PATCH /api/v1/datasets/{id}` | 管理 | `datasets.edit`，提交 `display_name,row_version`，返回名称和新版本。初始版本 0，名称独立于不可变输入 |
@@ -110,7 +110,7 @@
 | `GET /api/v1/datasets/{id}/lines` | 全部 | 原行元数据分页，按行号升序。`classification` 取 `event,error,ignored`，返回 `line_no,byte_offset,byte_length,raw_hash,classification` 和可选诊断 `code` |
 | `GET /api/v1/datasets/{id}/lines/{line_no}` | 全部 | 正整数行号，返回原行元数据及 `text`。大小或摘要不符返回 409 `RAW_INTEGRITY_FAILED` |
 
-[全量清除](../工作台使用指南.md#清除平台日志数据)只作用于平台内日志及派生记录。采集、分析、调查、试跑有排队或执行中任务、关联通知发送中或提交时遇到发布冲突返回 409 `PURGE_BUSY`。预览版本失效或提交空范围返回 409 `PURGE_CHANGED`，需重新核对。确认短语错误或附加筛选返回 422。成功后 `cleanup_pending=true` 表示数据库已提交，仍需核验原文清理，不应重复提交。
+[全量清除](../工作台使用指南.md#清除平台日志数据)作用于平台内日志、派生记录及助手对话。采集、分析、调查、试跑有排队或执行中任务、关联通知发送中或提交时遇到发布冲突返回 409 `PURGE_BUSY`。预览版本失效或提交空范围返回 409 `PURGE_CHANGED`，需重新核对。确认短语错误或附加筛选返回 422。成功后 `cleanup_pending=true` 表示数据库已提交，仍需核验原文清理，不应重复提交。
 
 补录的 `config` 为最多 4 KiB 的 JSON，包含 `format,source_host` 和适用的年份、时区。`file` 上限 4 MiB，整个请求上限 4 MiB 加 16 KiB。单行最多 64 KiB，最多 100000 行，补录允许末行无换行符。服务按解析配置、原文摘要和解析版本复用数据集，无需幂等键。复用时校验存档文件，返回当前显示名称和对象版本，写入复用审计，不创建第二个自动任务。超限可返回 413 `INPUT_LIMIT_EXCEEDED` 或解析阶段的 422 `LINE_TOO_LONG`、`LINE_LIMIT_EXCEEDED`。队列满返回 429 `ANALYSIS_QUEUE_FULL`，本次补录未发布。
 
@@ -207,15 +207,20 @@
 
 ## 工作台助手与 MCP
 
-以下接口要求有效的工作台会话和 `metrics.read`，拒绝额外查询参数。POST 还需同源 `Origin` 和会话的 `X-CSRF-Token`。工具逐项按角色过滤并重新校验对象。见[实现决策](../ADR/019_工作台助手与MCP.md)。
+以下接口要求有效的工作台会话和 `metrics.read`，拒绝额外查询参数。POST、DELETE 还需同源 `Origin` 和会话的 `X-CSRF-Token`。工具逐项按权限过滤并重新校验对象。见[实现决策](../ADR/019_工作台助手与MCP.md)。
 
 | 接口 | 参数与结果 |
 | --- | --- |
 | `GET /api/v1/agent` | 返回 `model_available,unavailable,skills,tools`。配置 DeepSeek 官方服务时另返回 `provider="DeepSeek"`。配置状态不保证实时可达，不返回地址或密钥 |
-| `POST /api/v1/agent/chat` | 48 KiB 以内。`message` 和 `skill` 二选一，消息最多 1000 字符。可带 `context={kind,id}` 和最多四条 `history=[{question,answer,targets}]`，每个目标含 `kind,id`。返回 `answer,steps,items` 以及可选 `proposal` |
+| `POST /api/v1/agent/chat` | 48 KiB 以内。`message` 和 `skill` 二选一，消息最多 1000 字符。可带 `context={kind,id}`。返回 `answer,steps,items` 和可选 `proposal`。传入 `conversation={id,row_version}` 时保存并附加更新后的 `conversation` 摘要 |
+| `GET /api/v1/agent/conversations` | 当前账号、当前角色的 `limit,offset` 分页，按更新时间倒序、ID 升序。摘要含 `id,title,row_version,updated_at_us` |
+| `GET /api/v1/agent/conversations/{id}` | 返回摘要和最多 30 轮 `entries`，按对话顺序排列，每轮含 `question,answer,steps,items,created_at_us`。无权读取和记录不存在均为 404 |
+| `DELETE /api/v1/agent/conversations/{id}` | 提交 `{"row_version":正整数}`，匹配所有者、角色与版本时删除，成功返回 `{"deleted":true}`。条件不匹配返回 409 |
 | `POST /api/v1/agent/mcp` | 上限 64 KiB。单条 JSON-RPC 2.0 消息，直接返回协议结果或错误，保留 `X-Request-ID`。通知返回空体 202，GET 返回 405 |
 
-对话使用临时编号，页面和 MCP 使用业务对象编号。`kind` 取 `alert,task,source`。`proposal` 含 `kind,id,action`，告警带 `row_version`，需要理由时附 `reason`。准备操作不提交事务。确认时分别调用原 `claim`、`actions`、`investigations` 或 `rerun` 接口，采用各自的参数、授权、版本、幂等和审计规则。对话入参错误返回 422，模型并发已满返回 429，模型调用失败返回 502，未配置模型或查询不可用返回 503。
+新对话用客户端生成的小写 UUID v4 和版本 0，首轮成功后版本为 1。续聊提交当前版本，服务器只读取同一对话最近四轮并拒绝附加 `history`。版本冲突、记录已删除或生成期间发生全量清除返回 409 `CONVERSATION_CHANGED`。问答写入和删除分别审计 `conversation.append`、`conversation.delete`。兼容不带 `conversation` 的临时调用，允许最多四条 `history=[{question,answer,targets}]`，不写入历史。
+
+对话使用临时编号，页面和 MCP 使用业务对象编号。`kind` 取 `alert,task,source`。`proposal` 含 `kind,id,action`，告警与日志源带 `row_version`，需要理由时附 `reason`。准备操作不执行对应业务动作。确认时分别调用原 `claim`、`actions`、`investigations`、`rerun` 或日志源 `test,retry` 接口，采用各自的参数、授权、版本、幂等和审计规则。对话入参错误返回 422，模型并发已满返回 429，模型调用失败返回 502，未配置模型、查询或存储不可用返回 503。
 
 ### MCP 调用顺序
 
@@ -230,6 +235,8 @@
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_alerts","arguments":{"severity":"high","offset":0}}}
 ```
+
+`list_alerts` 支持 `owner=me` 和 `rule_id`。`alert_history` 查告警状态变化，`task_alerts` 查任务新增及复用的告警，均接受 `id,offset`，每页 5 条。`get_source` 接受日志源 `id`，返回健康度及最近 5 次执行摘要。`prepare_source_test` 和 `prepare_source_retry` 仅向具有 `sources.read` 和对应 `sources.test` 或 `sources.retry` 的管理员开放，只接受现有日志源 `id`，不接受连接参数。
 
 `prompts/list`、`prompts/get` 按名称提供技能提示。`resources/list`、`resources/read` 按 `netsentinel://skills/<名称>/SKILL.md` 提供原文。`resources/templates/list` 返回空表。无动态订阅或服务端主动推送。未知方法、参数无效和资源不存在分别使用 `-32601`、`-32602` 和 `-32002`。业务调用失败以 `isError=true` 表达。
 

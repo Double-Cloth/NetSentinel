@@ -120,6 +120,8 @@ func New(deps Dependencies) http.Handler {
 			result.Data = health
 		default:
 			switch {
+			case resourcePath(r.URL.Path, conversationsPath):
+				status = handleConversations(w, r, deps, &result)
 			case resourcePath(r.URL.Path, "/api/v1/tasks"), resourcePath(r.URL.Path, "/api/v1/alerts"), resourcePath(r.URL.Path, "/api/v1/rules"):
 				status = handleAnalysis(w, r, deps, &result)
 			case resourcePath(r.URL.Path, "/api/v1/investigations"):

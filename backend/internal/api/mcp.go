@@ -7,6 +7,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,6 +71,15 @@ func handleMCP(w http.ResponseWriter, r *http.Request, deps Dependencies, result
 	}
 	workspace := deps.Agent.Workspace(session, deps.Collection)
 	response, problem := mcpResult(r.Context(), workspace, req)
+	if req.Method == "tools/call" {
+		current, code := businessSession(r, deps, result, "metrics.read", true)
+		if code != 0 {
+			return code, rpcError(nil, -32600, "会话不可用")
+		}
+		if current.User != session.User || !slices.Equal(current.Permissions, session.Permissions) {
+			return 403, rpcError(nil, -32600, "账号权限已变化")
+		}
+	}
 	if problem != nil {
 		return 200, problem
 	}

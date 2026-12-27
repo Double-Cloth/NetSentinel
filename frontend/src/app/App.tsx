@@ -150,8 +150,8 @@ export function App({ session, logoutPending, logoutError, onLogout, onSwitch }:
           <Suspense fallback={<div className="panel" role="status" aria-label="正在加载页面"><Skeleton active /></div>}>{renderPage()}</Suspense>
         </div>
       </main>
-      <WorkspaceAgent session={session} onNavigate={navigate}
-        context={id && route.valid && (kind === 'alert' || kind === 'task') ? { kind, id } : undefined} />
+      <WorkspaceAgent key={session.user.id + ':' + session.user.role} session={session} onNavigate={navigate}
+        context={id && route.valid && (kind === 'alert' || kind === 'task' || kind === 'source') ? { kind, id } : undefined} />
     </div>
   )
 }

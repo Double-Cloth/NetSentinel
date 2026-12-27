@@ -1,5 +1,5 @@
 @startuml
-title 告警调查与取消凭据
+title 告警调查与工作台对话
 skinparam defaultFontName Microsoft YaHei
 skinparam shadowing false
 skinparam classBackgroundColor #F1F7FA
@@ -11,6 +11,14 @@ hide empty methods
 hide empty members
 entity alerts #FFEAC5
 entity users #FFEAC5
+entity agent_conversations {
+  PK  id
+  FK  actor_id
+  --
+  role, title
+  entries_json
+  row_version, updated_at
+}
 entity investigations {
   PK  id
   FK  alert_id
@@ -27,8 +35,9 @@ entity investigation_cancellations {
   FK  run_id
 }
 alerts "1" -- "0..*" investigations
+users "1" -- "0..*" agent_conversations : 对话所有者
 users "1" -- "0..*" investigations : 发起人
 users "1" -- "0..*" investigation_cancellations : 取消人
 investigations "1" -- "0..*" investigation_cancellations
-caption 实线为外键，浅黄色为跨图引用。清除告警时级联移除调查及取消记录。
+caption 实线为外键，浅黄色为跨图引用。全量清除时同时移除调查、取消记录和对话。
 @enduml

@@ -83,18 +83,24 @@ func tool(name, permission, description string, properties map[string]object, re
 var targetID = object{"type": "string", "description": "指定的对象编号，或工具返回的 id", "pattern": identifier.String()}
 var registry = []Tool{
 	tool("workspace_summary", "metrics.read", "汇总全部时段的待处置告警、数据集和任务", map[string]object{}),
-	tool("list_alerts", "alerts.read", "按触发时间倒序查告警，默认待处置，每页 5 条", map[string]object{
+	tool("list_alerts", "alerts.read", "按触发时间倒序查告警，默认待处置。owner=me 仅查本人负责的告警，每页 5 条", map[string]object{
+		"owner": choices([]string{"me"}), "rule_id": object{"type": "string", "description": "规则编号，例如 R-001", "pattern": identifier.String()},
 		"status":   choices([]string{"active", "open", "acknowledged", "closed", "false_positive", "all"}),
 		"severity": choices([]string{"low", "medium", "high", "critical"}), "offset": pageOffset,
 	}),
 	tool("get_alert", "alerts.read", "读取单条告警的命中和当前处置状态", map[string]object{"id": targetID}, "id"),
+	tool("alert_history", "alerts.read", "按版本倒序查看单条告警的处置动作和状态变化，不返回备注原文，每页 5 条", map[string]object{"id": targetID, "offset": pageOffset}, "id"),
 	tool("list_tasks", "tasks.read", "按创建时间倒序查分析任务，每页 5 条", map[string]object{
 		"status": choices([]string{"queued", "running", "committing", "succeeded", "failed"}), "offset": pageOffset,
 	}),
 	tool("get_task", "tasks.read", "核对单条任务的执行结果和进度", map[string]object{"id": targetID}, "id"),
+	tool("task_alerts", "alerts.read", "查询该任务新增和复用的所有关联告警，包含终态，每页 5 条", map[string]object{"id": targetID, "offset": pageOffset}, "id"),
 	tool("list_sources", "sources.read", "按需关注程度查日志源的健康和错误码，每页 5 条", map[string]object{
 		"health": choices([]string{"pending", "disabled", "failed", "backlogged", "uncollected", "healthy"}), "offset": pageOffset,
 	}),
+	tool("get_source", "sources.read", "查询指定日志源的健康状态和最近 5 次采集、测试结果", map[string]object{"id": targetID}, "id"),
+	tool("prepare_source_test", "sources.test", "准备测试已授权日志源的连接，只生成待确认操作", map[string]object{"id": targetID}, "id"),
+	tool("prepare_source_retry", "sources.retry", "准备重试采集，可能触发告警和通知，只生成待确认操作", map[string]object{"id": targetID}, "id"),
 	tool("prepare_rerun", "tasks.rerun", "准备按原快照重跑，只生成待确认操作", map[string]object{"id": targetID}, "id"),
 	tool("prepare_alert", "alerts.act", "准备认领、备注、关闭、误报或证据调查。只生成待确认操作，comment、close 和 false_positive 要求理由", map[string]object{
 		"id": targetID, "action": choices([]string{"claim", "comment", "close", "false_positive", "explain", "related"}),
@@ -103,12 +109,30 @@ var registry = []Tool{
 }
 var pageOffset = object{"type": "integer", "minimum": 0, "maximum": 1000}
 
+// 同时约束模型引用类型和读取该对象所需的权限。
+var toolTarget = map[string]string{
+	"get_alert": "alert", "alert_history": "alert", "prepare_alert": "alert",
+	"get_task": "task", "task_alerts": "task", "prepare_rerun": "task",
+	"get_source": "source", "prepare_source_test": "source", "prepare_source_retry": "source",
+}
+
 func (w Workspace) Tools() []Tool {
 	var out []Tool
 	for _, t := range registry {
-		if slices.Contains(w.permissions, t.permission) && (t.Name != "list_sources" || w.sources != nil) {
-			out = append(out, t)
+		if !slices.Contains(w.permissions, t.permission) {
+			continue
 		}
+		kind := toolTarget[t.Name]
+		if kind != "" && !slices.Contains(w.permissions, kind+"s.read") {
+			continue
+		}
+		if (kind == "source" || t.Name == "list_sources") && w.sources == nil {
+			continue
+		}
+		if kind == "source" && t.permission != "sources.read" && w.user.Role != auth.Admin {
+			continue
+		}
+		out = append(out, t)
 	}
 	return out
 }
@@ -140,6 +164,8 @@ var (
 
 type parameters struct {
 	ID       string `json:"id"`
+	Owner    string `json:"owner"`
+	RuleID   string `json:"rule_id"`
 	Status   string `json:"status"`
 	Severity string `json:"severity"`
 	Health   string `json:"health"`
@@ -178,7 +204,7 @@ func (w Workspace) parse(name string, raw []byte) (parameters, error) {
 			}
 		}
 	}
-	if fields["id"] != nil && !identifier.MatchString(p.ID) || p.Offset < 0 || p.Offset > 1000 {
+	if fields["id"] != nil && !identifier.MatchString(p.ID) || fields["rule_id"] != nil && !identifier.MatchString(p.RuleID) || p.Offset < 0 || p.Offset > 1000 {
 		return p, ErrParameters
 	}
 	p.Reason = strings.TrimSpace(p.Reason)
@@ -216,6 +242,8 @@ var labels = map[string]string{
 	"open": "待处置", "acknowledged": "已认领", "closed": "已关闭", "false_positive": "误报",
 	"queued": "排队中", "running": "运行中", "committing": "正在发布", "succeeded": "已完成", "failed": "失败",
 	"pending": "待授权", "disabled": "已停用", "backlogged": "积压", "uncollected": "未采集", "healthy": "正常",
+	"claim": "认领", "assign": "转派", "comment": "备注", "close": "关闭",
+	"scheduled": "定时采集", "test": "连接测试", "retry": "重试采集",
 }
 
 func taskItem(t analysis.Task) Item {
@@ -248,7 +276,22 @@ func (w Workspace) run(parent context.Context, name string, p parameters) (Obser
 			return out, ErrQuery
 		}
 		out.Summary = fmt.Sprintf("全部 %d 条告警中，%d 条待处置。共 %d 个数据集，%d 行解析异常。分析任务成功 %d 个，失败 %d 个。", m.Alerts, m.Active, m.Datasets, m.ErrorLines, m.Succeeded, m.Failed)
-	case "list_alerts":
+	case "list_alerts", "task_alerts":
+		f.RuleID = p.RuleID
+		if p.Owner == "me" {
+			f.AssigneeID = w.user.ID
+		}
+		if name == "task_alerts" {
+			task, err := a.Task(ctx, p.ID)
+			if err != nil {
+				return out, lookupError(err)
+			}
+			if task.Deleted {
+				return out, analysis.ErrNotFound
+			}
+			f.TaskID = task.ID
+			p.Status = "all"
+		}
 		switch p.Status {
 		case "":
 			f.Status = "active"
@@ -264,6 +307,17 @@ func (w Workspace) run(parent context.Context, name string, p parameters) (Obser
 		for _, v := range page.Items {
 			out.Items = append(out.Items, Item{Target{"alert", v.ID}, fmt.Sprintf("%s v%d · %s · %s", v.Finding.RuleID, v.Finding.RuleVersion, labels[v.Finding.Severity], labels[v.Status])})
 		}
+	case "alert_history":
+		page, err := a.AlertActions(ctx, p.ID, f.Limit, f.Offset)
+		if err != nil {
+			return out, lookupError(err)
+		}
+		out.More = page.HasMore
+		out.Summary = fmt.Sprintf("本页有 %d 条处置记录，按版本倒序排列。", len(page.Items))
+		for _, v := range page.Items {
+			out.Summary += fmt.Sprintf("\nv%d · %s · %s → %s · %s UTC", v.RowVersion, labels[v.Action], labels[v.FromStatus], labels[v.ToStatus], time.UnixMicro(v.CreatedAt).UTC().Format("2006-01-02 15:04"))
+		}
+		out.Items = []Item{{Target{"alert", p.ID}, "查看完整处置记录"}}
 	case "get_alert", "prepare_alert":
 		v, err := a.Alert(ctx, p.ID)
 		if err != nil {
@@ -319,12 +373,10 @@ func (w Workspace) run(parent context.Context, name string, p parameters) (Obser
 		out.More = page.HasMore
 		out.Summary = fmt.Sprintf("本页有 %d 个日志源，优先显示失败和积压的来源。", len(page.Items))
 		for _, src := range page.Items {
-			label := labels[src.Health]
-			if src.LastError != nil {
-				label += " · " + src.LastError.Code
-			}
-			out.Items = append(out.Items, Item{Target{"source", src.ID}, label})
+			out.Items = append(out.Items, sourceItem(src))
 		}
+	case "get_source", "prepare_source_test", "prepare_source_retry":
+		return w.sourceObservation(ctx, name, p.ID)
 	default:
 		return out, ErrTool
 	}
@@ -332,10 +384,65 @@ func (w Workspace) run(parent context.Context, name string, p parameters) (Obser
 }
 
 func lookupError(err error) error {
-	if errors.Is(err, analysis.ErrNotFound) {
+	if errors.Is(err, analysis.ErrNotFound) || errors.Is(err, collection.ErrNotFound) {
 		return analysis.ErrNotFound
 	}
 	return ErrQuery
+}
+
+func sourceItem(src collection.Source) Item {
+	label := labels[src.Health]
+	if src.LastError != nil {
+		label += " · " + src.LastError.Code
+	}
+	return Item{Target{"source", src.ID}, label}
+}
+
+func (w Workspace) sourceObservation(ctx context.Context, name, id string) (Observation, error) {
+	src, err := w.sources.Get(ctx, id)
+	if err != nil {
+		return Observation{}, lookupError(err)
+	}
+	if src.Health == "deleted" {
+		return Observation{}, analysis.ErrNotFound
+	}
+	item := sourceItem(src)
+	out := Observation{Items: []Item{item}}
+	page, err := w.sources.Attempts(ctx, id, 5, 0, collection.AttemptFilter{})
+	if err != nil {
+		return Observation{}, lookupError(err)
+	}
+	if name != "get_source" {
+		if src.Health == "pending" {
+			return Observation{}, collection.ErrPending
+		}
+		if slices.ContainsFunc(page.Items, func(attempt collection.Attempt) bool {
+			return attempt.Status == "queued" || attempt.Status == "running"
+		}) {
+			return Observation{}, collection.ErrBusy
+		}
+		action := strings.TrimPrefix(name, "prepare_source_")
+		out.Summary = "确认后将测试已配置的日志源连接，不推进采集断点。"
+		if action == "retry" {
+			if !src.Enabled {
+				return Observation{}, collection.ErrDisabled
+			}
+			out.Summary = "确认后将排队读取新增日志，可能触发分析、告警和通知。"
+		}
+		out.Proposal = &Proposal{Target: item.Target, Action: action, Version: src.Version}
+		return out, nil
+	}
+	out.More = page.HasMore
+	out.Summary = fmt.Sprintf("当前状态为%s，采集间隔 %d 秒。最近有 %d 条执行记录。", labels[src.Health], src.Interval, len(page.Items))
+	for _, attempt := range page.Items {
+		out.Summary += fmt.Sprintf("\n%s UTC · %s · %s", time.UnixMicro(attempt.CreatedAt).UTC().Format("2006-01-02 15:04"), labels[attempt.Kind], labels[attempt.Status])
+		if attempt.Error != nil {
+			out.Summary += " · " + attempt.Error.Code
+		} else if attempt.Status == "succeeded" && attempt.Kind != "test" {
+			out.Summary += fmt.Sprintf(" · 有效 %d 行，异常 %d 行", attempt.Valid, attempt.Invalid)
+		}
+	}
+	return out, nil
 }
 
 func (w Workspace) checkAction(v analysis.Alert, action string) error {
