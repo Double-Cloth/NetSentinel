@@ -1,4 +1,9 @@
 .alert-group-compact, .alert-time-compact { display: none; margin: 0; }
+.alert-time-full { word-break: keep-all; }
+.my-alert-status { gap: 4px clamp(12px, 4vw, 28px); margin-bottom: 16px; }
+.my-alert-status a { min-height: 44px; }
+.my-alert-status [aria-current] { font-weight: 600; }
+.state[data-tone="active"]::before { background: var(--primary); }
 @container (width < 820px) {
   .alert-group-full, .alert-time-full { display: none; }
   .alert-group-compact, .alert-time-compact { display: block; }

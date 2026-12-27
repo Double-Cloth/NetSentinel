@@ -267,7 +267,9 @@ MCP 工具 `prepare_alert_batch` 与助手共用校验。仅接受 1–20 个互
 
 摘要含 `id,alert_id,actor_id,goal,status,reason,created_at_us` 和可选 `finished_at_us`。状态为 `queued,running,succeeded,inconclusive,failed,cancelled`。步骤含 `tool,purpose,count,summary,elapsed_ms`。`facts` 按本次引用索引，事件使用 `dataset_id,line_no` 定位原文，`origins` 标识出处，查询 `scope` 标明起止微秒、首末事件、偏移、结果引用及是否截断。报告含 `decision,summary,refs,timeline,hypothesis,alternative,missing,check,draft`。只有显式调用原处置接口才提交备注。
 
-权限或会话错误沿用通用约定。未知对象 404，状态或同键异参冲突 409，参数错误 422，活动上限 429，未启用或服务不可用 503。受理后模型错误、撤权、超时、重复和预算耗尽进入 failed，原因见 `reason`。证据不足可返回 inconclusive 和有限报告。
+权限或会话错误沿用通用约定。未知对象 404，状态或同键异参冲突 409，参数错误 422，活动上限 429，未启用或服务不可用 503。受理后模型服务故障、撤权、超时、数据一致性错误和持续重复查询进入 `failed`，原因见 `reason`。证据不足可返回 `inconclusive` 和有限报告。
+
+请求次数或上下文长度达到上限且模型未提交有效报告时，若已有可核对的事实，服务返回 `status=inconclusive`、`report.partial=true` 和 `report.decision=inconclusive`。引用和时间线由服务端从本次已读事实生成，`reason` 说明遇到的上限。没有可核对记录时仍为 `failed`。其他报告及旧记录省略 `partial`。
 
 ## 飞书配置与投递
 

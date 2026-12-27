@@ -23,6 +23,7 @@ type Record struct {
 
 const maxRequests = 8
 const maxTools = 12
+const reportRounds = 2
 
 func encoded(value any) string {
 	raw, _ := json.Marshal(value)
@@ -33,7 +34,9 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 	m := newMemory(s.analysis, run.AlertID)
 	out.Facts = m.facts
 	goal := map[string]string{"explain": "解释本次命中", "related": "核查关联行为，重点核查失败后的同组成功登录"}[run.Goal]
-	msgs := []message{{Role: "system", Content: prompt}, {Role: "user", Content: encoded(object{"goal": goal, "alert": m.root, "requests": maxRequests, "queries": maxTools})}}
+	msgs := []message{{Role: "system", Content: prompt}, {Role: "user", Content: encoded(object{
+		"goal": goal, "alert": m.root, "requests": maxRequests, "queries": min(maxTools, maxRequests-reportRounds),
+	})}}
 	tools := investigationSchemas(run.Goal)
 	repeats := map[string]int{}
 	ids := map[string]bool{}
@@ -46,18 +49,20 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 		one, cancel := context.WithTimeout(ctx, 25*time.Second)
 		c, err := s.model.next(one, msgs, tools)
 		cancel()
+		if !s.authorized(ctx, run) {
+			return "failed", "权限已撤销或调查已停止"
+		}
 		if err != nil {
 			switch {
 			case errors.Is(err, context.DeadlineExceeded):
 				return "failed", "模型请求超时"
-			case errors.Is(err, ErrChat), errors.Is(err, errBudget):
+			case errors.Is(err, errBudget):
+				return m.partialReport(run.Goal, out, "调查上下文已达长度上限")
+			case errors.Is(err, ErrChat):
 				return "failed", err.Error()
 			default:
 				return "failed", errModel.Error()
 			}
-		}
-		if !s.authorized(ctx, run) {
-			return "failed", "权限已撤销或调查已停止"
 		}
 		if ids[c.ID] {
 			return "failed", errProtocol.Error()
@@ -71,25 +76,22 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 		offered := slices.ContainsFunc(tools, func(tool object) bool {
 			return tool["function"].(object)["name"] == fn.Name
 		})
-		if !ok || !offered {
+		if !offered && len(tools) == 1 {
+			problem = "查询已结束，请用 finish_investigation 提交报告，缺证时选择 inconclusive"
+		} else if !ok || !offered {
 			problem = "未知工具或参数不符合 Schema，检查字段、类型及范围"
-			// 不回显任意参数或自由文本，保留协议配对。
-			c.Function.Arguments = "{}"
 		} else {
 			step.Tool, step.Purpose = fn.Name, a.Purpose
 			if fn.Name == "finish_investigation" {
 				out.Report, problem = m.verify(run.Goal, a)
 			} else {
-				if queries >= maxTools {
-					return "failed", errBudget.Error()
-				}
-				queries++
 				keyArgs := a
 				keyArgs.Purpose = ""
 				key := fn.Name + encoded(keyArgs)
 				repeats[key]++
 				switch repeats[key] {
 				case 1:
+					queries++
 					read, stop := context.WithTimeout(ctx, 4*time.Second)
 					data, step.Count, err = m.query(read, fn.Name, a)
 					stop()
@@ -123,11 +125,17 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 		}
 		step.Elapsed = time.Since(start).Milliseconds()
 		out.Steps = append(out.Steps, step)
+		if errors.Is(err, errRead) {
+			return "failed", errRead.Error()
+		}
 		if out.Report != nil {
 			if a.Decision == "inconclusive" || a.Decision == "no_success_in_scope" {
 				return "inconclusive", "证据不足"
 			}
 			return "succeeded", "报告已核验"
+		}
+		if round == maxRequests {
+			break
 		}
 		if err := s.progress(ctx, run.ID, out); err != nil {
 			return "failed", "步骤保存失败"
@@ -145,12 +153,18 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 		}
 		slices.Sort(refs)
 		gaps := m.gaps(run.Goal)
-		// 解释只需锚点、规则和命中证据。关联调查保留探索空间，接近上限时预留报告和纠错轮次。
-		if len(gaps) == 0 && (run.Goal == "explain" || round >= maxRequests-2) {
+		reportRefs, ready := m.reportRefs(run.Goal)
+		// 单轮只执行一个调用。无论还缺哪些事实，都为报告和一次纠错留出请求。
+		remaining := max(0, min(maxTools-queries, maxRequests-round-reportRounds))
+		if remaining == 0 || (ready && len(gaps) == 0) {
+			remaining = 0
 			tools = []object{finishSchema}
 		}
-		observation := object{"data": data, "error": problem, "available": refs, "gaps": gaps, "remaining_requests": maxRequests - round, "remaining_queries": maxTools - queries, "remaining_seconds": int(time.Until(run.deadline).Seconds())}
+		observation := object{
+			"data": data, "error": problem, "available": refs, "report_refs": reportRefs, "gaps": gaps,
+			"remaining_requests": maxRequests - round, "remaining_queries": remaining, "remaining_seconds": int(time.Until(run.deadline).Seconds()),
+		}
 		msgs = append(msgs, message{Role: "assistant", Calls: []call{c}}, message{Role: "tool", CallID: c.ID, Content: encoded(observation)})
 	}
-	return "failed", errBudget.Error()
+	return m.partialReport(run.Goal, out, "调查已达请求次数上限")
 }

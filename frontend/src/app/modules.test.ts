@@ -3,9 +3,19 @@ import { detailReturn, matchRoute, navigationGroups, settingsLinks } from './mod
 
 it('导航优先展示工作台和告警，再分组展示采集分析与系统管理', () => {
   expect(navigationGroups.map(group => group.items.map(item => item.path))).toEqual([
-    ['/', '/alerts'], ['/tasks', '/rules'], ['/sources', '/datasets'], ['/audit', '/settings'],
+    ['/', '/alerts', '/me'], ['/tasks', '/rules'], ['/sources', '/datasets'], ['/audit', '/settings'],
   ])
   expect(matchRoute('/alerts/A1').page?.path).toBe('/alerts')
+})
+
+it('我的告警可返回原状态和页码，不接受 URL 指定负责人、未认领或重复条件', () => {
+  const href = '/me?status=acknowledged&severity=high&offset=25'
+  expect(matchRoute(href)).toMatchObject({ title: '我的', kind: '/me', valid: true })
+  expect(detailReturn('/alerts', null, new URLSearchParams({ back: href }).toString())).toEqual({ href, label: '我的告警' })
+  for (const back of ['/me?assignee_id=other', '/me?status=open', '/me?status=closed&status=false_positive']) {
+    expect(matchRoute(back).valid).toBe(false)
+    expect(detailReturn('/alerts', null, new URLSearchParams({ back }).toString()).href).toBe('/alerts')
+  }
 })
 
 it('审计深链接独立高亮，保留原筛选条件', () => {

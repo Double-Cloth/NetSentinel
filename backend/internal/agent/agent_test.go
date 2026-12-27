@@ -118,10 +118,6 @@ func TestInvestigationProtocol(t *testing.T) {
 					t.Error("请求无效")
 					return
 				}
-				if len(req.Tools) != 6 && (len(req.Messages) < 2*(maxRequests-1) || encoded(req.Tools) != encoded([]object{finishSchema})) {
-					t.Error("未按调查进度提供可用工具")
-					return
-				}
 				var initial struct{ Alert string }
 				json.Unmarshal([]byte(req.Messages[1].Content), &initial)
 				root := initial.Alert
@@ -198,15 +194,27 @@ func TestInvestigationProtocol(t *testing.T) {
 				}
 				last := req.Messages[len(req.Messages)-1]
 				if success != "" || empty != "" {
+					if encoded(req.Tools) != encoded([]object{finishSchema}) {
+						t.Error("已查证后续成功或空首页，应只提供报告工具")
+					}
 					name = "finish_investigation"
 					ref, decision := success, "later_success"
 					if empty != "" {
 						ref, decision = empty, "no_success_in_scope"
 					}
+					var final struct {
+						Refs []string `json:"report_refs"`
+					}
+					if json.Unmarshal([]byte(last.Content), &final) != nil || !slices.Contains(final.Refs, ref) ||
+						slices.Contains(final.Refs, "E_foreign") {
+						t.Error("候选引用应包含实际成功事件或成功查询空首页，排除无效引用")
+					}
 					if !strings.Contains(last.Content, "无效的引用") {
 						ref = "E_foreign"
 					}
 					args = object{"purpose": "提交报告", "refs": []string{root, evidence, ref}, "decision": decision, "hypothesis": "暂无法判断", "check": "核实账户操作人"}
+				} else if len(req.Tools) != 6 {
+					t.Error("查证尚未完成时不应提前收尾")
 				}
 				response := message{Role: "assistant", Content: "private thought", Calls: []call{{fmt.Sprint(len(req.Messages) / 2), "function", function{name, encoded(args)}}}}
 				json.NewEncoder(w).Encode(object{"choices": []object{{"message": response}}})
@@ -266,9 +274,87 @@ type script func(context.Context, []message) (call, error)
 
 func (f script) next(ctx context.Context, m []message, _ []object) (call, error) { return f(ctx, m) }
 
+func TestInvestigationFinalRound(t *testing.T) {
+	for _, tc := range []struct{ mode, status, reason string }{
+		{"缺少规则", "succeeded", "已核验"},
+		{"错误引用", "inconclusive", "请求次数"},
+		{"继续查询", "inconclusive", "请求次数"},
+		{"上下文过长", "inconclusive", "长度"},
+		{"限流", "failed", "频繁"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			s, _, id := fixture(t, "A")
+			s.model = script(func(_ context.Context, msgs []message) (call, error) {
+				round := len(msgs) / 2
+				var initial struct{ Alert string }
+				json.Unmarshal([]byte(msgs[1].Content), &initial)
+				makeCall := func(name string, args object) (call, error) {
+					return call{fmt.Sprint(round), "function", function{name, encoded(args)}}, nil
+				}
+				args := object{"purpose": "核对事件", "alert": initial.Alert, "offset": 0}
+				if round == 1 {
+					return makeCall("list_evidence", args)
+				}
+				switch tc.mode {
+				case "上下文过长":
+					return call{}, errBudget
+				case "限流":
+					return call{}, errModelRate
+				}
+				var obs struct {
+					Remaining int      `json:"remaining_queries"`
+					Refs      []string `json:"report_refs"`
+				}
+				json.Unmarshal([]byte(msgs[len(msgs)-1].Content), &obs)
+				if round == 2 {
+					args["mode"] = "later_success"
+					return makeCall("search_context_events", args)
+				}
+				if obs.Remaining > 0 || tc.mode == "继续查询" {
+					// 故意一直翻页，不读规则。最后一轮必须保留给报告。
+					args["offset"] = 10 * (round - 2)
+					return makeCall("find_related_alerts", args)
+				}
+				refs := obs.Refs
+				if tc.mode == "错误引用" {
+					refs = []string{"E_foreign"}
+				}
+				return makeCall("finish_investigation", object{"purpose": "提交报告", "decision": "later_success",
+					"refs": refs, "hypothesis": "暂无法判断", "check": "核实账户操作人"})
+			})
+			run, err := s.Start(t.Context(), "admin", "req", "bounded-run", id, "related")
+			must(t, err)
+			startWorker(t, s)
+			run = waitRun(t, s, run.ID)
+			if run.Status != tc.status || !strings.Contains(run.Reason, tc.reason) || len(run.Steps) > maxRequests {
+				t.Fatal(run.Status, run.Reason, run.Steps)
+			}
+			switch tc.status {
+			case "succeeded":
+				if run.Report == nil || run.Report.Decision != "later_success" || !strings.Contains(run.Report.Summary, "11 秒") {
+					t.Fatal(run.Report)
+				}
+			case "inconclusive":
+				if run.Report == nil || !run.Report.Partial || run.Report.Decision != "inconclusive" || len(run.Report.Timeline) < 5 ||
+					len(run.Report.Refs) == 0 || strings.Contains(encoded(run), "E_foreign") || !strings.Contains(run.Report.Draft, tc.reason) {
+					t.Fatal(run.Report)
+				}
+				if tc.mode == "继续查询" && (len(run.Steps) != maxRequests || run.Steps[maxRequests-reportRounds].Tool != "invalid" ||
+					!strings.Contains(run.Steps[maxRequests-1].Summary, "查询已结束")) {
+					t.Fatal("收尾时仍在执行查询", run.Steps)
+				}
+			case "failed":
+				if run.Report != nil {
+					t.Fatal("模型服务故障不应被当成证据不足")
+				}
+			}
+		})
+	}
+}
+
 func TestLimits(t *testing.T) {
 	s, _, id := fixture(t, "A")
-	for _, tc := range []struct{ mode, want string }{{"timeout", "超时"}, {"repeat", "重复"}, {"invalid", "预算"}, {"unsupported", "Function Calling"}} {
+	for _, tc := range []struct{ mode, want string }{{"timeout", "超时"}, {"repeat", "重复"}, {"invalid", "未获得可核验的记录"}, {"unsupported", "Function Calling"}} {
 		s.model = script(func(ctx context.Context, msg []message) (call, error) {
 			if tc.mode == "timeout" {
 				return call{}, context.DeadlineExceeded
@@ -468,6 +554,14 @@ func TestBoundaries(t *testing.T) {
 	}
 	if report, _ := m.verify("related", arguments{Decision: "inconclusive", Refs: []string{observation["ref"].(string)}}); report != nil {
 		t.Fatal("跨组引用")
+	}
+	if refs, ready := m.reportRefs("related"); ready || slices.Contains(refs, observation["ref"].(string)) {
+		t.Fatal("跨组事件不得作为报告依据或提前结束调查")
+	}
+	if refs, ready := m.reportRefs("explain"); !ready {
+		t.Fatal("已读齐解释所需的事实")
+	} else if report, why := m.verify("explain", arguments{Decision: "explained", Refs: refs}); report == nil {
+		t.Fatal(why)
 	}
 }
 

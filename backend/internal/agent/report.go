@@ -3,11 +3,13 @@ package agent
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
 
 type Report struct {
+	Partial     bool     `json:"partial,omitempty"`
 	Decision    string   `json:"decision"`
 	Summary     string   `json:"summary"`
 	Refs        []string `json:"refs"`
@@ -40,6 +42,69 @@ func (m *memory) gaps(goal string) []string {
 		gaps = append(gaps, "未查同实体上下文")
 	}
 	return gaps
+}
+
+// 可继续查询的告警不一定已经读过。只提示能用于报告的少量引用，提交时仍由 verify 独立核验。
+func (m *memory) reportRefs(goal string) ([]string, bool) {
+	refs := []string{}
+	var evidence, related, success, empty string
+	for _, ref := range slices.Sorted(maps.Keys(m.facts)) {
+		f := m.facts[ref]
+		if ref == m.root || (f.RuleHash != "" && f.AlertID == m.anchor.ID) {
+			refs = append(refs, ref)
+		}
+		if c := f.Scope; c != nil && c.Mode == "later_success" && c.Offset == 0 && !c.More && len(c.Results) == 0 {
+			empty = ref
+		}
+		e, ok := m.events[ref]
+		if !ok || goal == "related" && !sameEntity(e, m.trigger) {
+			continue
+		}
+		if slices.Contains(f.Origins, m.root) {
+			if evidence == "" || e.ID == m.trigger.ID {
+				evidence = ref
+			}
+		} else if goal == "related" && e.TimeUS != m.trigger.TimeUS {
+			if related == "" {
+				related = ref
+			}
+			if e.Kind == "ssh.auth_success" && e.TimeUS > m.trigger.TimeUS && (success == "" || e.TimeUS < m.events[success].TimeUS) {
+				success = ref
+			}
+		}
+	}
+	if evidence != "" {
+		refs = append(refs, evidence)
+	}
+	if goal == "related" {
+		if extra := cmp.Or(success, empty, related); extra != "" {
+			refs = append(refs, extra)
+		}
+	}
+	// 只有实际查到同组后续成功，或核对过空的成功查询首页，才可提前结束失败认证的查证。
+	ready := evidence != "" && (goal == "explain" || m.trigger.Kind == "ssh.auth_failed" && (success != "" || empty != ""))
+	return refs, ready
+}
+
+// 本地上限不抹去已查事实，也不把未通过核验的模型判断写成成功结论。
+func (m *memory) partialReport(goal string, out *Record, reason string) (string, string) {
+	refs, _ := m.reportRefs(goal)
+	report, _ := m.verify(goal, arguments{
+		Decision: "inconclusive", Refs: refs, Hypothesis: "暂无法判断", Check: "复核规则与业务基线",
+	})
+	if report == nil {
+		return "failed", reason + "，未获得可核验的记录，请检查模型的工具调用配置"
+	}
+	report.Partial = true
+	report.Summary = "调查未完成，仅展示已核对的记录"
+	report.Alternative = ""
+	report.Missing = "模型未提交可核验的结论。"
+	if gaps := m.gaps(goal); len(gaps) > 0 {
+		report.Missing += strings.Join(gaps, "、") + "。"
+	}
+	report.Draft = reason + "。" + report.Missing + "请人工复核。"
+	out.Report = report
+	return "inconclusive", reason
 }
 
 func (m *memory) verify(goal string, a arguments) (*Report, string) {

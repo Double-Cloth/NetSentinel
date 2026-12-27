@@ -18,10 +18,16 @@ class TestModel(BaseHTTPRequestHandler):
         if body.get('tool_choice') == 'auto':
             self.workspace(messages)
             return
-        root = json.loads(messages[1]['content'])['alert']
+        initial = json.loads(messages[1]['content'])
+        root = initial['alert']
         args = {'alert': root, 'purpose': '核对事件', 'offset': 0}
         name = 'list_evidence'
-        if len(messages) > 2:
+        if len(messages) > 2 and initial['goal'] == '解释本次命中':
+            # 模拟读到命中证据后始终提交无效引用，核对上限和部分结果。
+            name = 'finish_investigation'
+            args = {'purpose': '提交报告', 'hypothesis': '暂无法判断', 'check': '复核规则与业务基线',
+                    'refs': ['E_foreign'], 'decision': 'explained'}
+        elif len(messages) > 2:
             observed = json.loads(messages[-1]['content'])['data']
             if 'scope' not in observed:
                 name = 'search_context_events'

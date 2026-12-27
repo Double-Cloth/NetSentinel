@@ -4,6 +4,7 @@ export const navigationGroups = [
   { label: '监控与处置', items: [
     { path: '/', label: '工作台', icon: 'home' },
     { path: '/alerts', label: '告警', icon: 'bell' },
+    { path: '/me', label: '我的', icon: 'user' },
   ] },
   { label: '检测分析', items: [
     { path: '/tasks', label: '分析任务', icon: 'task' },
@@ -38,9 +39,11 @@ const details = [
   ['sandbox', /^\/rules\/sandbox\/([\w-]+)$/, '/rules', '试跑结果'],
 ] as const
 
+const alertFilters = 'limit offset source_host status dataset_id severity rule_id src_ip task_id from_us to_us'
 const filters: Record<string, string> = {
   '/': 'from_us to_us',
-  '/alerts': 'limit offset source_host status dataset_id severity rule_id src_ip task_id assignee_id from_us to_us view',
+  '/alerts': alertFilters + ' assignee_id view',
+  '/me': alertFilters,
   '/tasks': 'limit offset dataset_id source_host status q origin from_us to_us',
   '/rules': 'q source type severity enabled deleted draft_offset draft_q',
   '/datasets': 'limit offset source log_source_id q status origin from_us to_us',
@@ -63,6 +66,7 @@ function validSearch(kind: string, search: string) {
     if (!keys.delete(key) || value.includes('\ufffd')) return false
     if (key.endsWith('offset') && (!/^\d+$/.test(value) || Number(value) > 1000000)) return false
     if (key === 'limit' && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 100)) return false
+    if (kind === '/me' && key === 'status' && !['acknowledged', 'closed', 'false_positive'].includes(value)) return false
     if ((key === 'line' || key === 'compare') && !/^[1-9]\d*$/.test(value)) return false
     if (key.endsWith('_us') && !/^-?\d{1,19}$/.test(value)) return false
     if (key === 'attempt' && !/^[\w-]+$/.test(value)) return false
@@ -87,7 +91,7 @@ export function matchRoute(url: string) {
 }
 
 const labels: Record<string, string> = {
-  '/alerts': '告警列表', '/datasets': '数据集列表', '/rules': '规则库', '/tasks': '任务列表',
+  '/alerts': '告警列表', '/me': '我的告警', '/datasets': '数据集列表', '/rules': '规则库', '/tasks': '任务列表',
   '/sources': '日志源列表', [settingsPath]: '投递记录', '/': '工作台',
 }
 
@@ -97,7 +101,7 @@ export function detailReturn(parent: string, from: unknown, search: string) {
     const back = new URLSearchParams(search).get('back')
     if (back) {
       const route = matchRoute(back)
-      if (route.valid && ['/alerts', settingsPath, '/'].includes(route.path)) return { href: back, label: labels[route.path] }
+      if (route.valid && ['/alerts', '/me', settingsPath, '/'].includes(route.path)) return { href: back, label: labels[route.path] }
     }
   }
   if (typeof from === 'string') {

@@ -1,4 +1,5 @@
 const paths = {
+  message: 'M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-6 4V5a1 1 0 0 1 1-1ZM7 9h10M7 13h6',
   expand: 'M14 4h6v6M20 4l-7 7M10 20H4v-6m0 6 7-7',
   shrink: 'M20 4l-6 6m0-6v6h6M4 20l6-6m0 6v-6H4',
   history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2',

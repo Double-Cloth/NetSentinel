@@ -6,7 +6,9 @@ import { ApiError } from '../../shared/api/client'
 import { errorMessage, formatTime, requestAPI, useAPI, type Page } from '../../shared/api/business'
 import { roleNames, type Session } from '../../shared/api/session'
 import { PageControls, QueryState, RefreshButton } from '../../shared/ui/QueryState'
+import { Icon } from '../../shared/ui/Icon'
 import { alertStatus, type Alert as AlertRecord, type AlertAction, type Assignee } from './types'
+import './disposition.css'
 
 const actionNames: Record<string, string> = { claim: '认领', assign: '转派', comment: '追加备注', close: '关闭告警', false_positive: '标记误报' }
 
@@ -105,7 +107,7 @@ export function DispositionPanel({ ref, alert, session, loading, readError, read
     void send(action)
   }
 
-  return <section className="panel" aria-labelledby="disposition-heading">
+  const form = <section className="panel" aria-labelledby="disposition-heading">
     <div className="section-heading"><h2 id="disposition-heading" tabIndex={-1}>告警处置</h2><RefreshButton disabled={pending} loading={loading} onClick={canAct || recovery || refreshRequest ? refresh : onRefresh}>{canAct || recovery || refreshRequest ? '刷新状态并保留输入' : '刷新状态'}</RefreshButton></div>
     <p>状态：{alertStatus[alert.status]} · 负责人：{alert.assignee_username || '未认领'}</p>
     {claimable && <Button type="primary" disabled={disabled} onClick={() => void send('claim')}>{pending ? '正在提交…' : '认领此告警'}</Button>}
@@ -133,8 +135,11 @@ export function DispositionPanel({ ref, alert, session, loading, readError, read
     {recovery === 'permission' && <p>请点击“刷新状态并保留输入”，核对当前负责人和处置权限。只有管理员或当前负责人可以继续处置。</p>}
     {recovery === 'conflict' && <p>请先点击“刷新状态并保留输入”，核对最新状态后再决定操作。</p>}
     {message && <Alert showIcon type="info" title={message} />}
-    <ActionHistory key={`${alert.id}:${alert.row_version}`} id={alert.id} />
   </section>
+  return <div>
+    {form}
+    <ActionHistory key={`${alert.id}:${alert.row_version}`} id={alert.id} />
+  </div>
 }
 
 function AssigneeSelector({ selected, current, disabled, onSelect }: { selected?: Assignee; current: string; disabled: boolean; onSelect: (user?: Assignee) => void }) {
@@ -152,14 +157,51 @@ function AssigneeSelector({ selected, current, disabled, onSelect }: { selected?
 
 function ActionHistory({ id }: { id: string }) {
   const [offset, setOffset] = useState(0)
-  const query = useAPI<Page<AlertAction>>(`/alerts/${id}/actions?limit=25&offset=${offset}`)
-  return <div className="action-history-section"><h3>处置历史</h3><QueryState {...query} />
-    {query.data && <>{query.data.items.length ? <ol className="action-history">{query.data.items.map(item => <li key={item.id}>
-      <p><strong>{actionNames[item.action]}</strong> · {item.actor_username} · {formatTime(item.created_at_us)}</p>
-      <p>{alertStatus[item.from_status]} → {alertStatus[item.to_status]} · 负责人：{item.from_assignee_username || '未认领'} → {item.to_assignee_username || '未认领'}</p>
-      {item.reason && <p className="action-reason">{item.reason}</p>}
-    </li>)}</ol> : <p>暂无人工处置记录。</p>}
-      <PageControls page={query.data} onPage={setOffset} />
+  const heading = useRef<HTMLHeadingElement>(null)
+  const query = useAPI<Page<AlertAction>>(`/alerts/${id}/actions?limit=10&offset=${offset}`, { refreshAfterPurge: true })
+  return <section className="panel disposition-history" aria-labelledby="history-heading">
+    <div className="section-heading">
+      <h2 id="history-heading" tabIndex={-1} ref={heading}>处置历史</h2>
+      {!!query.data?.items.length && <span className="muted">最新在前 · 本地时间</span>}
+    </div>
+    <QueryState {...query} />
+    {query.data && <>{query.data.items.length ? <ol className="disposition-timeline">
+      {query.data.items.map(item => <HistoryEntry key={item.id} item={item} />)}
+    </ol> : <p className="muted">{offset ? '当前页没有记录。' : '暂无人工处置记录。'}</p>}
+      <PageControls page={query.data} onPage={next => {
+        setOffset(next)
+        heading.current?.focus()
+      }} />
     </>}
-  </div>
+  </section>
+}
+
+const historyIcons = { claim: 'user', assign: 'switch', comment: 'message', close: 'check', false_positive: 'archive' } as const
+
+function HistoryEntry({ item }: { item: AlertAction }) {
+  const [expanded, setExpanded] = useState(false)
+  const long = item.reason.length > 160 || item.reason.split('\n').length > 4
+  const time = formatTime(item.created_at_us)
+  const icon = historyIcons[item.action as keyof typeof historyIcons] ?? 'history'
+  return <li data-action={item.action}>
+    <span className="disposition-icon"><Icon name={icon} size={16} /></span>
+    <div className="disposition-actor"><strong>{actionNames[item.action] ?? item.action}</strong>
+      <span>{item.actor_username || item.actor_id}</span>
+    </div>
+    <time title={time}>{time.replace(' 本地时间', '')}</time>
+    {(item.from_status !== item.to_status || item.from_assignee_id !== item.to_assignee_id) && <dl>
+      {item.from_status !== item.to_status && <div><dt>状态</dt>
+        <dd>{alertStatus[item.from_status] ?? item.from_status} → {alertStatus[item.to_status] ?? item.to_status}</dd>
+      </div>}
+      {item.from_assignee_id !== item.to_assignee_id && <div><dt>负责人</dt>
+        <dd>{item.from_assignee_username || item.from_assignee_id || '未认领'} → {item.to_assignee_username || item.to_assignee_id || '未认领'}</dd>
+      </div>}
+    </dl>}
+    {item.reason && <div className="disposition-note">
+      <p className={long && !expanded ? 'collapsed-note' : undefined}>{item.reason}</p>
+      {long && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? '收起' : '展开全文'}<Icon name="down" size={14} />
+      </button>}
+    </div>}
+  </li>
 }
