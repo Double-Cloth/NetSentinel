@@ -2,7 +2,6 @@ package agent
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ type Report struct {
 	Partial     bool     `json:"partial,omitempty"`
 	Decision    string   `json:"decision"`
 	Summary     string   `json:"summary"`
+	Impact      string   `json:"impact,omitempty"`
 	Refs        []string `json:"refs"`
 	Timeline    []string `json:"timeline"`
 	Hypothesis  string   `json:"hypothesis"`
@@ -24,7 +24,7 @@ type Report struct {
 func (m *memory) gaps(goal string) []string {
 	gaps := []string{}
 	if m.facts[m.root] == nil {
-		gaps = append(gaps, "未读锚点详情")
+		gaps = append(gaps, "尚未读取告警详情")
 	}
 	evidence, rule, context := false, false, false
 	for ref, f := range m.facts {
@@ -36,24 +36,37 @@ func (m *memory) gaps(goal string) []string {
 		gaps = append(gaps, "未核对历史规则")
 	}
 	if !evidence {
-		gaps = append(gaps, "未读命中证据")
+		gaps = append(gaps, "尚未核对触发告警的事件")
 	}
 	if goal == "related" && !context {
-		gaps = append(gaps, "未查同实体上下文")
+		gaps = append(gaps, "尚未查询同一来源的前后活动")
 	}
 	return gaps
 }
 
-// 可继续查询的告警不一定已经读过。只提示能用于报告的少量引用，提交时仍由 verify 独立核验。
-func (m *memory) reportRefs(goal string) ([]string, bool) {
+func (c *coverage) emptySuccess() bool {
+	return c != nil && c.Mode == "later_success" && c.Offset == 0 && !c.More && len(c.Results) == 0
+}
+
+// 成功本身可能就是序列的完成事件，此时此前的失败也属于原告警。
+func (m *memory) sequenceFailure(ref string) bool {
+	e := m.events[ref]
+	return m.trigger.Kind == "ssh.auth_success" && e.Kind == "ssh.auth_failed" && sameEntity(e, m.trigger) &&
+		m.facts[ref].Stages[m.root] == "start" && e.TimeUS <= m.trigger.TimeUS
+}
+
+// 只从已读事实选择候选结论，提交时仍由 verify 独立核验。空字符串表示需要继续查证。
+func (m *memory) reportRefs(goal string) ([]string, string) {
 	refs := []string{}
-	var evidence, related, success, empty string
+	var evidence, related, success, empty, start string
+	rule := false
 	for _, ref := range slices.Sorted(maps.Keys(m.facts)) {
 		f := m.facts[ref]
 		if ref == m.root || (f.RuleHash != "" && f.AlertID == m.anchor.ID) {
 			refs = append(refs, ref)
+			rule = rule || f.RuleHash != ""
 		}
-		if c := f.Scope; c != nil && c.Mode == "later_success" && c.Offset == 0 && !c.More && len(c.Results) == 0 {
+		if f.Scope.emptySuccess() {
 			empty = ref
 		}
 		e, ok := m.events[ref]
@@ -64,8 +77,11 @@ func (m *memory) reportRefs(goal string) ([]string, bool) {
 			if evidence == "" || e.ID == m.trigger.ID {
 				evidence = ref
 			}
+			if m.sequenceFailure(ref) {
+				start = ref
+			}
 		} else if goal == "related" && e.TimeUS != m.trigger.TimeUS {
-			if related == "" {
+			if related == "" || (e.TimeUS > m.trigger.TimeUS && m.events[related].TimeUS < m.trigger.TimeUS) {
 				related = ref
 			}
 			if e.Kind == "ssh.auth_success" && e.TimeUS > m.trigger.TimeUS && (success == "" || e.TimeUS < m.events[success].TimeUS) {
@@ -73,36 +89,75 @@ func (m *memory) reportRefs(goal string) ([]string, bool) {
 			}
 		}
 	}
-	if evidence != "" {
-		refs = append(refs, evidence)
+	if evidence == "" {
+		return refs, ""
 	}
-	if goal == "related" {
-		if extra := cmp.Or(success, empty, related); extra != "" {
-			refs = append(refs, extra)
+	refs = append(refs, evidence)
+	if goal == "explain" {
+		if rule && m.facts[m.root] != nil {
+			return refs, "explained"
+		}
+		return refs, ""
+	}
+	if m.trigger.Kind == "ssh.auth_failed" {
+		if success != "" {
+			return append(refs, success), "later_success"
+		}
+		if empty != "" {
+			return append(refs, empty), "no_success_in_scope"
+		}
+		return refs, ""
+	}
+	if start != "" && m.facts[evidence].Stages[m.root] == "finish" && m.events[evidence].ID == m.trigger.ID {
+		refs = append(refs, start)
+		if related != "" {
+			refs = append(refs, related)
+		}
+		return refs, "related"
+	}
+	if related != "" {
+		return append(refs, related), "related"
+	}
+	return refs, ""
+}
+
+// 模型可能因为无法判断操作人是否获授权而放弃报告。先检查原引用，再独立校验可证实的事件。
+func (m *memory) finish(goal string, a arguments, canQuery bool) (*Report, string) {
+	r, problem := m.verify(goal, a)
+	if r == nil || a.Decision != "inconclusive" {
+		return r, problem
+	}
+	refs, decision := m.reportRefs(goal)
+	if decision != "" {
+		a.Decision, a.Refs = decision, refs
+		return m.verify(goal, a)
+	}
+	if canQuery {
+		if goal == "related" {
+			if !slices.ContainsFunc(refs, func(ref string) bool { return m.events[ref].ID != "" }) {
+				return nil, "请用 list_evidence 核对触发事件所在页的命中证据"
+			}
+			if m.trigger.Kind == "ssh.auth_failed" {
+				return nil, "请用 search_context_events 的 later_success 首页核对后续成功登录"
+			}
+		}
+		if gaps := m.gaps(goal); len(gaps) > 0 {
+			return nil, strings.Join(gaps, "、") + "，请先补查"
 		}
 	}
-	// 只有实际查到同组后续成功，或核对过空的成功查询首页，才可提前结束失败认证的查证。
-	ready := evidence != "" && (goal == "explain" || m.trigger.Kind == "ssh.auth_failed" && (success != "" || empty != ""))
-	return refs, ready
+	return r, ""
 }
 
 // 本地上限不抹去已查事实，也不把未通过核验的模型判断写成成功结论。
 func (m *memory) partialReport(goal string, out *Record, reason string) (string, string) {
 	refs, _ := m.reportRefs(goal)
-	report, _ := m.verify(goal, arguments{
-		Decision: "inconclusive", Refs: refs, Hypothesis: "暂无法判断", Check: "复核规则与业务基线",
-	})
+	report, _ := m.verify(goal, arguments{Decision: "inconclusive", Refs: refs})
 	if report == nil {
 		return "failed", reason + "，未获得可核验的记录，请检查模型的工具调用配置"
 	}
 	report.Partial = true
-	report.Summary = "调查未完成，仅展示已核对的记录"
-	report.Alternative = ""
-	report.Missing = "模型未提交可核验的结论。"
-	if gaps := m.gaps(goal); len(gaps) > 0 {
-		report.Missing += strings.Join(gaps, "、") + "。"
-	}
-	report.Draft = reason + "。" + report.Missing + "请人工复核。"
+	report.Missing = reason + "，本次调查未完成。" + report.Missing
+	report.Draft = report.Summary + report.Missing + report.Check
 	out.Report = report
 	return "inconclusive", reason
 }
@@ -111,12 +166,11 @@ func (m *memory) verify(goal string, a arguments) (*Report, string) {
 	if len(m.facts) == 0 {
 		return nil, "尚无真实查询，请先查证"
 	}
-	r := &Report{Decision: a.Decision, Refs: a.Refs, Hypothesis: a.Hypothesis, Alternative: "也可能与自动任务或正常重试有关", Check: a.Check, Missing: "现有日志无法确认操作人及其授权。"}
-	if a.Hypothesis == "自动任务或配置错误" {
-		r.Alternative = "也可能来自人工操作"
-	}
+	r := &Report{Decision: a.Decision, Refs: a.Refs, Hypothesis: a.Hypothesis, Check: a.Check}
 	r.Timeline = []string{}
-	anchor, rule, evidence, related, empty := false, false, false, false, false
+	anchor, rule, evidence, start, finish := false, false, false, false, false
+	var related string
+	var empty *coverage
 	seen := map[string]bool{}
 	for _, ref := range a.Refs {
 		f := m.facts[ref]
@@ -126,8 +180,8 @@ func (m *memory) verify(goal string, a arguments) (*Report, string) {
 		seen[ref] = true
 		anchor = anchor || ref == m.root
 		rule = rule || strings.HasPrefix(ref, "R") && f.AlertID == m.anchor.ID
-		if c := f.Scope; c != nil && c.Mode == "later_success" && c.Offset == 0 && !c.More && len(c.Results) == 0 {
-			empty = true
+		if f.Scope.emptySuccess() {
+			empty = f.Scope
 		}
 		if goal == "explain" && (f.Scope != nil || f.AlertID != "" && f.AlertID != m.anchor.ID) {
 			return nil, "解释仅引用当前告警和命中时的规则、证据"
@@ -135,8 +189,10 @@ func (m *memory) verify(goal string, a arguments) (*Report, string) {
 		if e, ok := m.events[ref]; ok {
 			if slices.Contains(f.Origins, m.root) {
 				evidence = true
+				start = start || m.sequenceFailure(ref)
+				finish = finish || e.ID == m.trigger.ID && f.Stages[m.root] == "finish"
 			} else if sameEntity(e, m.trigger) && e.TimeUS != m.trigger.TimeUS {
-				related = true
+				related = ref
 			}
 		}
 	}
@@ -151,7 +207,6 @@ func (m *memory) verify(goal string, a arguments) (*Report, string) {
 		return nil, "请按解释目标提交"
 	}
 	// 关联计数仅包含与触发事件严格同组的已读事件。把共享事件折叠为一个时间点。
-	failed, success := 0, 0
 	var first *Fact
 	for ref, e := range m.events {
 		f := m.facts[ref]
@@ -167,11 +222,7 @@ func (m *memory) verify(goal string, a arguments) (*Report, string) {
 			}
 			continue
 		}
-		if e.Kind == "ssh.auth_failed" {
-			failed++
-		}
 		if e.Kind == "ssh.auth_success" && e.TimeUS > m.trigger.TimeUS {
-			success++
 			if first == nil || first.Time > e.TimeUS || first.Time == e.TimeUS && seen[ref] {
 				first = f
 			}
@@ -182,29 +233,27 @@ func (m *memory) verify(goal string, a arguments) (*Report, string) {
 		x, y := m.facts[a], m.facts[b]
 		return cmp.Or(cmp.Compare(x.Time, y.Time), cmp.Compare(x.DatasetID, y.DatasetID), cmp.Compare(x.Line, y.Line))
 	})
+	if empty != nil && first != nil {
+		return nil, "成功登录查询为空的引用与已查到的后续成功登录矛盾"
+	}
 	switch a.Decision {
-	case "explained":
-		r.Summary = m.facts[m.root].Text
 	case "related":
-		if !related || m.trigger.Kind == "ssh.auth_failed" {
+		if related == "" && !(start && finish) || m.trigger.Kind == "ssh.auth_failed" {
 			return nil, "需关联事件引用。失败认证须核查后续成功或明确缺证"
 		}
-		r.Summary = "发现同一实体的关联活动"
 	case "later_success":
-		if m.trigger.Source != "ssh" || first == nil || !seen[first.Ref] || empty {
+		if m.trigger.Kind != "ssh.auth_failed" || first == nil || !seen[first.Ref] {
 			return nil, "请引用最早查到的同组后续成功事件，不能同时引用空结果"
 		}
-		r.Summary = fmt.Sprintf("已读同组事件去重后，认证失败 %d 次，触发后认证成功 %d 次。首条已查成功晚 %g 秒，不能据此认定入侵", failed, success, float64(first.Time-m.trigger.TimeUS)/1e6)
+		related = first.Ref
 	case "no_success_in_scope":
-		if !empty || success > 0 {
+		if m.trigger.Kind != "ssh.auth_failed" || empty == nil {
 			return nil, "未见成功须引用从首页查起且为空的 later_success 查询，且不能与已读事件矛盾"
 		}
-		r.Summary = "仅在已查范围内未见同组后续成功认证"
-		r.Missing = "后续时间覆盖可能不足，无法排除风险。需补充日志。"
-	case "inconclusive":
-		r.Summary = "证据不足，暂不能得出结论"
-		r.Missing = "缺少支持目标结论的可靠证据。" + strings.Join(m.gaps(goal), "、")
+	case "inconclusive", "explained":
+	default:
+		return nil, "未知调查结论"
 	}
-	r.Draft = r.Summary + "。" + r.Missing + "建议" + r.Check + "。"
+	m.summarize(r, goal, related, empty)
 	return r, ""
 }

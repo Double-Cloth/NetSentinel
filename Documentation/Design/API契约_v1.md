@@ -267,6 +267,10 @@ MCP 工具 `prepare_alert_batch` 与助手共用校验。仅接受 1–20 个互
 
 摘要含 `id,alert_id,actor_id,goal,status,reason,created_at_us` 和可选 `finished_at_us`。状态为 `queued,running,succeeded,inconclusive,failed,cancelled`。步骤含 `tool,purpose,count,summary,elapsed_ms`。`facts` 按本次引用索引，事件使用 `dataset_id,line_no` 定位原文，`origins` 标识出处，查询 `scope` 标明起止微秒、首末事件、偏移、结果引用及是否截断。报告含 `decision,summary,refs,timeline,hypothesis,alternative,missing,check,draft`。只有显式调用原处置接口才提交备注。
 
+新报告的 `summary` 说明事件经过，新增可选字段 `impact` 说明可能原因和影响，`missing` 记录范围限制，`check` 给出处置或补查建议。`draft` 汇总上述内容。旧记录保留原字段。未完成的报告省略 `impact`。
+
+`succeeded` 只核验事件事实或限定范围的查询结果。SSH 失败后查询成功登录的首页为空且没有已读反例时，`decision=no_success_in_scope`。若来源末条记录早于查询窗口末端，返回 `inconclusive` 并提示补充日志。否则返回 `succeeded`，仅说明已查范围内未见后续成功。两者均不能推断日志连续或没有风险。
+
 权限或会话错误沿用通用约定。未知对象 404，状态或同键异参冲突 409，参数错误 422，活动上限 429，未启用或服务不可用 503。受理后模型服务故障、撤权、超时、数据一致性错误和持续重复查询进入 `failed`，原因见 `reason`。证据不足可返回 `inconclusive` 和有限报告。
 
 请求次数或上下文长度达到上限且模型未提交有效报告时，若已有可核对的事实，服务返回 `status=inconclusive`、`report.partial=true` 和 `report.decision=inconclusive`。引用和时间线由服务端从本次已读事实生成，`reason` 说明遇到的上限。没有可核对记录时仍为 `failed`。其他报告及旧记录省略 `partial`。

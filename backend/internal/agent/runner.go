@@ -33,7 +33,7 @@ func encoded(value any) string {
 func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string, string) {
 	m := newMemory(s.analysis, run.AlertID)
 	out.Facts = m.facts
-	goal := map[string]string{"explain": "解释本次命中", "related": "核查关联行为，重点核查失败后的同组成功登录"}[run.Goal]
+	goal := map[string]string{"explain": "解释本次命中", "related": "核查关联行为，按触发事件核实前因和后续活动"}[run.Goal]
 	msgs := []message{{Role: "system", Content: prompt}, {Role: "user", Content: encoded(object{
 		"goal": goal, "alert": m.root, "requests": maxRequests, "queries": min(maxTools, maxRequests-reportRounds),
 	})}}
@@ -83,7 +83,7 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 		} else {
 			step.Tool, step.Purpose = fn.Name, a.Purpose
 			if fn.Name == "finish_investigation" {
-				out.Report, problem = m.verify(run.Goal, a)
+				out.Report, problem = m.finish(run.Goal, a, round < maxRequests-reportRounds && queries < maxTools)
 			} else {
 				keyArgs := a
 				keyArgs.Purpose = ""
@@ -129,10 +129,7 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 			return "failed", errRead.Error()
 		}
 		if out.Report != nil {
-			if a.Decision == "inconclusive" || a.Decision == "no_success_in_scope" {
-				return "inconclusive", "证据不足"
-			}
-			return "succeeded", "报告已核验"
+			return m.outcome(out.Report)
 		}
 		if round == maxRequests {
 			break
@@ -153,15 +150,15 @@ func (s *Service) investigate(ctx context.Context, run Run, out *Record) (string
 		}
 		slices.Sort(refs)
 		gaps := m.gaps(run.Goal)
-		reportRefs, ready := m.reportRefs(run.Goal)
+		reportRefs, decision := m.reportRefs(run.Goal)
 		// 单轮只执行一个调用。无论还缺哪些事实，都为报告和一次纠错留出请求。
 		remaining := max(0, min(maxTools-queries, maxRequests-round-reportRounds))
-		if remaining == 0 || (ready && len(gaps) == 0) {
+		if remaining == 0 || (decision != "" && len(gaps) == 0) {
 			remaining = 0
 			tools = []object{finishSchema}
 		}
 		observation := object{
-			"data": data, "error": problem, "available": refs, "report_refs": reportRefs, "gaps": gaps,
+			"data": data, "error": problem, "available": refs, "report_refs": reportRefs, "suggested_decision": decision, "gaps": gaps,
 			"remaining_requests": maxRequests - round, "remaining_queries": remaining, "remaining_seconds": int(time.Until(run.deadline).Seconds()),
 		}
 		msgs = append(msgs, message{Role: "assistant", Calls: []call{c}}, message{Role: "tool", CallID: c.ID, Content: encoded(observation)})
