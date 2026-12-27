@@ -44,7 +44,8 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
   const info = capabilities.data
   const last = entries.at(-1)
   const pending = last?.proposal && !last.outcome
-  const disabled = !!asking || writing || !!pending || resetting || !info || !!capabilities.error
+  const unavailable = !info || !!capabilities.error
+  const disabled = !!asking || writing || !!pending || resetting || unavailable
   const canAct = session.permissions.includes('alerts.act')
   const localAction = context?.kind === 'alert' ? '认领当前告警' : '重跑当前任务'
   const example = context?.kind === 'alert' ? '这条告警为什么触发？'
@@ -69,7 +70,7 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
     } else {
       view.scrollTop = entries.length || asking || error || capabilities.error ? view.scrollHeight : 0
     }
-  }, [open, entries.length, asking, error, pending, last, capabilities.error, !!info])
+  }, [open, entries.length, asking, error, pending, last, capabilities.error, unavailable])
 
   useEffect(() => () => current.current?.abort(), [])
   useLogPurge(entries.length > 0 || !!asking || writing, clear)
@@ -272,13 +273,14 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
         {!!entries.length && info && !pending && <div className="agent-shortcuts">{info.skills.map(skillButton)}</div>}
         {context && <small>当前{kinds[context.kind]} · <code>{context.id.slice(0, 8)}</code></small>}
         <div className="agent-input">
-          <textarea ref={input} aria-label="发消息给工作台助手" aria-describedby="agent-privacy" rows={1} maxLength={1000} readOnly={!!asking || !!pending || resetting}
-            placeholder={pending ? '请先处理待确认操作' : info?.model_available ? '询问告警、任务或日志源…' : '输入技能名称，如“值班概览”'}
+          <textarea ref={input} aria-label="发消息给工作台助手" aria-describedby="agent-privacy" rows={1} maxLength={1000} readOnly={disabled}
+            placeholder={pending ? '请先处理待确认操作' : capabilities.error ? '请重新加载可用技能' : !info ? '正在读取可用技能…'
+              : info.model_available ? '询问告警、任务或日志源…' : '输入技能名称，如“值班概览”'}
             value={draft} onChange={event => { setDraft(event.target.value); setRetry(undefined); setError('') }}
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
+                if (!disabled) event.currentTarget.form?.requestSubmit()
               }
             }} />
           {asking ? <Button onClick={stop}>停止</Button>

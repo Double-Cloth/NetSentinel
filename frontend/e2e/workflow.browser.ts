@@ -139,8 +139,22 @@ async function verifyWorkspaceAgent(page: Page) {
   await panel.getByRole('link', { name: /R-003/ }).click()
   await expect(page).toHaveURL(/\/alerts\//)
   await expect(trigger).toBeVisible()
+  // 模拟切页后权限和技能迟于历史记录返回，避免输入框提前接受追问。
+  let release!: () => void
+  const ready = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/agent', async route => {
+    await ready
+    await route.continue()
+  }, { times: 1 })
   await trigger.click()
-  await expect(panel.getByText(/查到 1 条高危告警/)).toBeVisible()
+  try {
+    await expect(panel.getByText(/查到 1 条高危告警/)).toBeVisible()
+    await expect(input).toHaveAttribute('placeholder', '正在读取可用技能…')
+    await expect(input).not.toBeEditable()
+  } finally {
+    release()
+  }
+  await expect(input).toBeEditable()
   await input.fill('帮我认领这条')
   await input.press('Enter')
   const confirm = panel.getByRole('button', { name: '确认认领告警' })
