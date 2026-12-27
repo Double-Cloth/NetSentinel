@@ -52,10 +52,39 @@ func fixture(t *testing.T, variant string) (*Service, *dataset.Service, string) 
 	must(t, err)
 	raw, err := os.ReadFile("../../../Documentation/Testing/ManualBrowserTests/01-shift-ssh.log")
 	must(t, err)
-	if variant == "B" {
+	if variant == "B" || variant == "观察期结束" {
 		raw = []byte(strings.Join(strings.Split(string(raw), "\n")[:9], "\n") + "\n")
+		if variant == "观察期结束" {
+			raw = append(raw, []byte("2026-12-14T09:19:51+08:00 lab-gateway sshd[30520]: Accepted publickey for backup from 203.0.113.8 port 38422 ssh2\n")...)
+		}
 	}
-	_, err = d.Import(ctx, dataset.Input{SourceHost: "lab-gateway", Format: "ssh_rfc3339"}, raw, "admin", "fixture")
+	input := dataset.Input{SourceHost: "lab-gateway", Format: "ssh_rfc3339"}
+	target := "R-001"
+	if variant == "多账户" || variant == "无效账户" {
+		var log strings.Builder
+		target = "R-004"
+		for i := range 10 {
+			user := fmt.Sprintf("user%d", i)
+			if variant == "无效账户" {
+				target, user = "R-005", "invalid user retired"
+			}
+			fmt.Fprintf(&log, "2026-12-14T09:00:%02d+08:00 lab-gateway sshd[30002]: Failed password for %s from 192.0.2.42 port 51218 ssh2\n", i, user)
+		}
+		raw = []byte(log.String())
+	}
+	if variant == "HTTP" {
+		target = "R-002"
+		spec, err := os.ReadFile("../../../engine/testdata/rules/R-002.json")
+		must(t, err)
+		_, err = a.SaveDraft(ctx, target, 0, spec, "admin", "draft")
+		must(t, err)
+		_, err = a.Publish(ctx, target, 1, 0, "admin", "publish")
+		must(t, err)
+		input = dataset.Input{SourceHost: "course-web", Format: "nginx_combined"}
+		raw, err = os.ReadFile("../../../Documentation/Testing/ManualBrowserTests/03-course-nginx.log")
+		must(t, err)
+	}
+	_, err = d.Import(ctx, input, raw, "admin", "fixture")
 	must(t, err)
 	worker, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
@@ -63,7 +92,7 @@ func fixture(t *testing.T, variant string) (*Service, *dataset.Service, string) 
 	defer func() { stop(); <-done }()
 	var id string
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		if store.DB.QueryRow("SELECT id FROM alerts WHERE rule_id='R-001'").Scan(&id) == nil {
+		if store.DB.QueryRow("SELECT id FROM alerts WHERE rule_id=?", target).Scan(&id) == nil {
 			return New(store.DB, a, Config{}), d, id
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -533,7 +562,7 @@ func TestBoundaries(t *testing.T) {
 			refs = append(refs, data["items"].([]object)[0]["ref"].(string))
 		}
 	}
-	if len(m.gaps("explain")) != 0 || !slices.Contains(m.gaps("related"), "未查同实体上下文") {
+	if len(m.gaps("explain")) != 0 || !slices.Contains(m.gaps("related"), "尚未查询同一来源的前后活动") {
 		t.Fatal("调查缺口与目标不符")
 	}
 	if report, why := m.verify("explain", arguments{Decision: "explained", Refs: refs}); report == nil {
@@ -555,10 +584,10 @@ func TestBoundaries(t *testing.T) {
 	if report, _ := m.verify("related", arguments{Decision: "inconclusive", Refs: []string{observation["ref"].(string)}}); report != nil {
 		t.Fatal("跨组引用")
 	}
-	if refs, ready := m.reportRefs("related"); ready || slices.Contains(refs, observation["ref"].(string)) {
+	if refs, decision := m.reportRefs("related"); decision != "" || slices.Contains(refs, observation["ref"].(string)) {
 		t.Fatal("跨组事件不得作为报告依据或提前结束调查")
 	}
-	if refs, ready := m.reportRefs("explain"); !ready {
+	if refs, decision := m.reportRefs("explain"); decision != "explained" {
 		t.Fatal("已读齐解释所需的事实")
 	} else if report, why := m.verify("explain", arguments{Decision: "explained", Refs: refs}); report == nil {
 		t.Fatal(why)

@@ -44,15 +44,16 @@ type coverage struct {
 
 // 只在本轮调查内保留原对象。模型看到别名，持久化记录只保留核对所需的引用。
 type memory struct {
-	service   *analysis.Service
-	root, tag string
-	aliases   map[string]string
-	counters  map[string]int
-	allowed   map[string]string
-	facts     map[string]*Fact
-	anchor    analysis.Alert
-	trigger   event.Event
-	events    map[string]event.Event
+	service       *analysis.Service
+	root, tag     string
+	aliases       map[string]string
+	counters      map[string]int
+	allowed       map[string]string
+	facts         map[string]*Fact
+	anchor        analysis.Alert
+	trigger       event.Event
+	triggerOffset int
+	events        map[string]event.Event
 }
 
 func newMemory(s *analysis.Service, id string) *memory {
@@ -92,7 +93,7 @@ func (m *memory) load(ctx context.Context) error {
 		if trigger.Validate() != nil || trigger.SourceHost != a.SourceHost || trigger.TimeUS != a.Finding.TriggerTimeUS {
 			return errRead
 		}
-		m.anchor, m.trigger = a, trigger
+		m.anchor, m.trigger, m.triggerOffset = a, trigger, i/10*10
 		return nil
 	}
 	return errRead
@@ -199,7 +200,14 @@ func (m *memory) query(ctx context.Context, name string, a arguments) (object, i
 			}
 			items = append(items, m.event(x.Event, a.Alert, x.StageID))
 		}
-		return object{"items": items, "offset": page.Offset, "has_more": page.HasMore, "alert": a.Alert}, len(items), nil
+		data := object{"items": items, "offset": page.Offset, "has_more": page.HasMore, "alert": a.Alert}
+		if a.Alert == m.root {
+			data["trigger_kind"] = m.trigger.Kind
+			if m.triggerOffset <= maxInvestigationOffset {
+				data["trigger_offset"] = m.triggerOffset
+			}
+		}
+		return data, len(items), nil
 	}
 	return nil, 0, errRef
 }
