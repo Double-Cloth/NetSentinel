@@ -23,7 +23,8 @@
   inset: 0; margin: auto; width: min(1100px, 100vw - 64px); height: min(880px, 100dvh - 64px);
   border: 0; box-shadow: 0 16px 64px #0003;
 }
-body:has(.agent-panel:modal) { overflow: hidden; }
+.agent-panel:has(.agent-delete-title) { z-index: 102; }
+body:has(.agent-panel:modal, .agent-delete-title) { overflow: hidden; }
 .agent-body, .agent-chat:not([hidden]), .agent-history {
   display: flex; flex: 1; min-width: 0; min-height: 0;
 }
@@ -51,8 +52,10 @@ body:has(.agent-panel:modal) { overflow: hidden; }
 .agent-history-row:hover { background: var(--subtle); }
 .agent-history-row[data-active="true"] { background: var(--accent-soft); color: var(--accent); }
 .agent-history-row .ant-btn:enabled:hover { color: var(--danger); background: var(--danger-soft); }
-.agent-delete { display: grid; gap: 6px; padding: 12px; margin-bottom: 8px; background: var(--danger-soft); border-radius: var(--radius); }
-.agent-delete .actions { justify-content: end; }
+.agent-delete-title { display: flex; align-items: center; gap: 8px; }
+.agent-delete-title svg { color: var(--danger); }
+.agent-delete-message { color: var(--muted); line-height: 1.7; overflow-wrap: anywhere; margin-bottom: 20px; }
+.agent-delete-message strong { color: var(--text); }
 .agent-header, .agent-steps, .agent-link, .agent-input, .agent-skills button, .agent-examples button,
 .agent-tools summary, .agent-proposal > strong, .agent-failure, #agent-privacy {
   display: flex; align-items: center; gap: 8px; min-width: 0;

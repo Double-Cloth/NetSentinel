@@ -324,7 +324,7 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
         <span className="agent-logo"><Icon name="assistant" size={22} /></span>
         <div className="agent-heading">
           <h2 id="agent-title">工作台助手</h2>
-          {info && <small>{info.model_available ? info.provider || '智能对话' : '本地技能'}</small>}
+          {info && !info.model_available && <small>本地技能</small>}
         </div>
         {!wide && <Button type="text" icon={<Icon name="history" />} aria-label={overlay ? '返回对话' : '历史对话'}
           title={overlay ? '返回对话' : '历史对话'} aria-expanded={overlay} disabled={busy}

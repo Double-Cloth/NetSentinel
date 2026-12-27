@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button } from 'antd'
+import { Button, Modal } from 'antd'
 import { formatTime, useLogPurge, type Page } from '../../shared/api/business'
 import { Icon } from '../../shared/ui/Icon'
 import type { ConversationInfo } from './conversation'
@@ -24,13 +24,19 @@ export function ConversationHistory({ active, overlay, page, loading, disabled, 
   const title = useRef<HTMLHeadingElement>(null)
   useLogPurge(true, () => setReview(undefined))
   useEffect(() => {
-    if (review) cancel.current?.focus()
-    else if (back.current?.isConnected) back.current.focus()
-    else if (overlay || back.current) title.current?.focus()
-  }, [review, overlay])
+    if (overlay) title.current?.focus()
+  }, [overlay])
+
+  async function confirmDelete() {
+    if (!review || disabled) return
+    if (await onDelete(review)) {
+      back.current = null
+      setReview(undefined)
+    }
+  }
 
   return <aside className="agent-history" aria-label="历史对话" onKeyDown={event => {
-    if (review && event.key === 'Escape') {
+    if (review && event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
       event.stopPropagation()
       if (!disabled) setReview(undefined)
@@ -41,17 +47,24 @@ export function ConversationHistory({ active, overlay, page, loading, disabled, 
       <Button type="text" aria-label="刷新历史对话" title="刷新历史对话" icon={<Icon name="refresh" size={16} />}
         onClick={reload} disabled={loading || disabled} />
     </div>
-    {error && <div className="agent-failure" role="alert">{error}</div>}
-    {review && <div className="agent-delete">
-      <strong>删除「{review.title}」？</strong>
-      <small>删除后无法恢复。</small>
-      <div className="actions">
+    {!review && error && <div className="agent-failure" role="alert">{error}</div>}
+    {/* 展开和手机模式的助手在浏览器顶层，确认框须挂在同一个原生 dialog 内。 */}
+    <Modal centered width={420} open={!!review} getContainer={false} destroyOnHidden
+      title={<span className="agent-delete-title"><Icon name="trash" size={20} />删除对话？</span>}
+      closable={false} mask={{ closable: !disabled }} keyboard={!disabled}
+      onCancel={() => setReview(undefined)}
+      afterOpenChange={visible => { if (visible) cancel.current?.focus() }}
+      afterClose={() => {
+        if (back.current?.isConnected && !error) back.current.focus()
+        else title.current?.focus()
+      }}
+      footer={<>
         <Button ref={cancel} disabled={disabled} onClick={() => setReview(undefined)}>取消</Button>
-        <Button danger disabled={disabled} onClick={async () => {
-          if (await onDelete(review)) setReview(undefined)
-        }}>确认删除</Button>
-      </div>
-    </div>}
+        <Button type="primary" danger disabled={disabled} loading={disabled} onClick={confirmDelete}>确认删除</Button>
+      </>}>
+      <p className="agent-delete-message">删除后，「<strong>{review?.title}</strong>」中的所有消息将无法恢复。</p>
+      {error && <div className="agent-failure" role="alert">{error}</div>}
+    </Modal>
     <div className="agent-history-list">
       {loading && !page && <small role="status">正在读取历史对话…</small>}
       {page && !page.items.length && !page.offset && <p className="agent-empty">发送消息后，对话会保存在这里。</p>}
