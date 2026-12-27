@@ -120,7 +120,8 @@ func TestSavedChatModelIsolation(t *testing.T) {
 	must(t, err)
 	s.model = deepSeekClient(t, func(writer http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		if !strings.Contains(string(body), "高危告警") || strings.Contains(string(body), "失败任务") ||
+		// 技能说明本身也会提到失败任务，只匹配独立的历史消息。
+		if !strings.Contains(string(body), `"content":"高危告警"`) || strings.Contains(string(body), `"content":"失败任务"`) ||
 			strings.Contains(string(body), first.ID) || strings.Contains(string(body), start.Items[0].ID) {
 			t.Error("其他对话或真实编号进入模型请求")
 		}
@@ -196,10 +197,12 @@ func TestWorkspaceContextTools(t *testing.T) {
 			}
 		}
 		admin.permissions = append(admin.permissions, "sources."+action)
-		if _, err := admin.observe(ctx, references{"A1": {"alert", id}}, function{name, `{"id":"A1"}`}); err != ErrParameters {
+		if _, err := admin.resolve(references{"A1": {"alert", id}}, function{name, `{"id":"A1"}`}); err != ErrParameters {
 			t.Fatal(err)
 		}
-		preview, err := admin.observe(ctx, references{"S1": target}, function{name, `{"id":"S1"}`})
+		params, err := admin.resolve(references{"S1": target}, function{name, `{"id":"S1"}`})
+		must(t, err)
+		preview, err := admin.run(ctx, name, params)
 		must(t, err)
 		if preview.Proposal == nil || preview.Proposal.Action != action || preview.Proposal.Version != 2 {
 			t.Fatal(preview)

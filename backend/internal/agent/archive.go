@@ -143,7 +143,7 @@ func (w Workspace) SavedChat(ctx context.Context, in ChatInput, ref Conversation
 	}
 	c.Updated = time.Now().UnixMicro()
 	entry := Exchange{question, reply.Answer, reply.Steps, reply.Items, c.Updated}
-	if reply.Proposal != nil {
+	if reply.Proposal != nil || reply.Batch != nil {
 		entry.Answer += "\n本轮曾生成操作预览，提交结果请以业务详情为准。"
 	}
 	c.Entries = append(c.Entries[max(0, len(c.Entries)-29):], entry)

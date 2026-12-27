@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { canConfirm, commit, restore, type Exchange, type Proposal } from './conversation'
+import { batchSummary, canConfirm, canConfirmBatch, commit, commitBatch, restore, type AlertBatch, type Exchange, type Proposal, type Reply } from './conversation'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -8,10 +8,58 @@ it('历史只恢复展示字段，不恢复预览、回执和原幂等键', () =
     question: '认领这条', answer: '待核对', steps: ['prepare_alert'], key: 'private-key', created_at_us: 12345,
     items: [{ kind: 'alert', id: 'a', label: '实际详情' }],
     proposal: { kind: 'alert', id: 'a', action: 'claim', row_version: 3 },
+    batch: { action: 'claim', targets: [{ id: 'a', row_version: 3 }] },
+    results: [{ id: 'a', state: 'retry', text: '请求中断' }],
     outcome: { text: '已认领', target: { kind: 'alert', id: 'a' } },
   }
   const [entry] = restore({ id: 'chat', title: '认领这条', updated_at_us: 0, row_version: 1, entries: [turn] })
   expect(entry).toEqual({ question: turn.question, answer: turn.answer, items: turn.items, steps: turn.steps, created_at_us: 12345, key: 'chat-0' })
+})
+
+const targets = ['a', 'b', 'c', 'd'].map((id, index) => ({ id, row_version: index + 2 }))
+const batch: AlertBatch = { action: 'claim', targets }
+const ok = () => new Response(JSON.stringify({ data: { id: 'record' } }))
+
+it('批量确认只允许权限完整、编号不重复且能在卡片核对的告警', () => {
+  const info = { model_available: false, unavailable: '', skills: [], tools: [{ name: 'prepare_alert_batch', description: '' }] }
+  const permissions = ['alerts.claim', 'alerts.act', 'alerts.read']
+  const reply: Reply = { items: targets.map(t => ({ kind: 'alert', id: t.id, label: '可认领' })), answer: '', steps: [], batch }
+  expect(canConfirmBatch(reply, permissions, info)).toBe(true)
+  expect(canConfirmBatch(reply, permissions.slice(1), info)).toBe(false)
+  expect(canConfirmBatch(reply, permissions, { ...info, tools: [] })).toBe(false)
+  expect(canConfirmBatch({ ...reply, items: [] }, permissions, info)).toBe(false)
+  expect(canConfirmBatch({ ...reply, batch: { ...batch, targets: [...targets, targets[0]] } }, permissions, info)).toBe(false)
+  expect(canConfirmBatch({ ...reply, batch: { ...batch, action: 'close' } }, permissions, info)).toBe(false)
+})
+
+it('冲突不阻塞其他告警，断网停止后续写入，重试仅重放未收到回执的原请求', async () => {
+  const send = vi.fn().mockResolvedValueOnce(ok())
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'ALERT_VERSION_CONFLICT' } }), { status: 409 }))
+    .mockRejectedValueOnce(new Error('断网')).mockResolvedValueOnce(ok())
+  vi.stubGlobal('fetch', send)
+  const signal = new AbortController().signal
+  const ids = targets.map(t => t.id)
+  const initial = await commitBatch(batch, ids, [], 'unique-key', 'csrf', signal)
+  expect(initial.map(row => row.state)).toEqual(['done', 'failed', 'retry', 'skipped'])
+  expect(initial[1].text).toContain('已更新')
+  expect(batchSummary(initial)).toContain('待核对 1 条')
+  const retry = await commitBatch(batch, ids, initial, 'unique-key', 'csrf', signal)
+  expect(retry.map(row => row.state)).toEqual(['done', 'failed', 'done', 'skipped'])
+  expect(send.mock.calls.map(([url]) => url)).toEqual(['a', 'b', 'c', 'c'].map(id => '/api/v1/alerts/' + id + '/claim'))
+  expect(send.mock.calls.map(([, init]) => init.headers.get('Idempotency-Key'))).toEqual(['unique-key-0', 'unique-key-1', 'unique-key-2', 'unique-key-2'])
+  expect(send.mock.calls.map(([, init]) => JSON.parse(init.body).row_version)).toEqual([2, 3, 4, 4])
+})
+
+it.each(['comment', 'close', 'false_positive'] as const)('批量 %s 仅提交勾选的告警和已核对理由，权限变化后停止', async action => {
+  const send = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 403 }))
+  vi.stubGlobal('fetch', send)
+  const res = await commitBatch({ action, reason: '统一说明', targets }, ['b', 'c'], [], 'unique-key', 'csrf', new AbortController().signal)
+  expect(res.map(row => [row.id, row.state])).toEqual([['b', 'failed'], ['c', 'skipped']])
+  expect(send).toHaveBeenCalledTimes(1)
+  const [url, options] = send.mock.calls[0]
+  expect(url).toBe('/api/v1/alerts/b/actions')
+  expect(JSON.parse(options.body)).toEqual({ action, reason: '统一说明', row_version: 3 })
+  expect(options.headers.get('X-CSRF-Token')).toBe('csrf')
 })
 
 it('确认按钮同时要求当前账号权限和助手可用工具', () => {

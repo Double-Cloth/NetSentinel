@@ -6,7 +6,8 @@ import { ApiError } from '../../shared/api/client'
 import type { Session } from '../../shared/api/session'
 import { Icon } from '../../shared/ui/Icon'
 import type { Navigation } from '../../shared/ui/navigation'
-import { actionLabels, canConfirm, commit, linkTo, restore, type Capabilities, type Context, type Conversation, type ConversationInfo, type Exchange, type Reply, type Skill } from './conversation'
+import { actionLabels, batchSummary, canConfirm, canConfirmBatch, commit, commitBatch, linkTo, restore, type Capabilities, type Context, type Conversation, type ConversationInfo, type Exchange, type Reply, type Skill } from './conversation'
+import { AlertBatchCard } from './AlertBatchCard'
 import { ConversationHistory } from './ConversationHistory'
 import './agent.css'
 
@@ -17,6 +18,7 @@ const skillViews = {
   'alert-triage': { icon: 'bell', hint: '排查待处置告警' },
   'task-review': { icon: 'task', hint: '核对任务进度' },
   'source-health': { icon: 'server', hint: '检查日志源状态' },
+  'alert-batch': { icon: 'layers', hint: '勾选最近 5 条待认领告警' },
 } as const
 const kinds = { alert: '告警', task: '任务', source: '日志源' }
 const archivePath = '/agent/conversations'
@@ -28,6 +30,7 @@ const steps: Record<string, string> = {
   get_task: '核对分析结果', list_sources: '查询日志源', prepare_alert: '核对告警与权限', prepare_rerun: '核对重跑条件',
   alert_history: '查询处置历史', task_alerts: '查询关联告警', get_source: '核对采集记录',
   prepare_source_retry: '核对采集条件', prepare_source_test: '核对连接测试权限',
+  prepare_alert_batch: '核对批量处置条件',
 }
 
 export function WorkspaceAgent({ session, context, onNavigate }: Props) {
@@ -69,11 +72,13 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
   const loadError = detailID ? detail.error : loadID === undefined ? list.error : undefined
   const info = capabilities.data
   const last = entries.at(-1)
-  const pending = last?.proposal && !last.outcome
+  const pending = !!(last?.proposal || last?.batch) && !last.outcome
   const unavailable = !info || !!capabilities.error
   const busy = !!asking || writing || !!pending || deleting
   const disabled = busy || restoring || unavailable || conflict
-  const confirmable = !!last?.proposal && !!info && !unavailable && canConfirm(last.proposal, session.permissions, info)
+  const confirmable = !!last && !!info && !unavailable && (last.batch
+    ? canConfirmBatch(last, session.permissions, info)
+    : !!last.proposal && canConfirm(last.proposal, session.permissions, info))
   const can = (name: string) => info?.tools.some(tool => tool.name === name)
   const canAct = can('prepare_alert')
   const commands = context?.kind === 'source'
@@ -115,7 +120,7 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
     if (!open || !view) return
     // 长回复从开头阅读，确认、回执和失败时优先显示可操作区域。
     const answer = latest.current
-    if (answer && !asking && !error && !pending && !last?.outcome && !capabilities.error) {
+    if (answer && !asking && !error && (!pending || last?.batch && !last.results) && !last?.outcome && !capabilities.error) {
       view.scrollTop += answer.getBoundingClientRect().top - view.getBoundingClientRect().top - 16
     } else {
       view.scrollTop = entries.length || asking || error || capabilities.error ? view.scrollHeight : 0
@@ -200,6 +205,8 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
   }
 
   function escape() {
+    // 删除期间两个按钮都被禁用，原生 dialog 仍可能收到从外层发起的取消事件。
+    if (deleting) return
     if (overlay) setShowHistory(false)
     else if (wide) setExpanded(false)
     else collapse()
@@ -263,16 +270,24 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
     setError('')
   }
 
-  async function confirm(entry: Exchange) {
-    if (current.current || !confirmable || !entry.proposal || entry.outcome || entry !== last) return
+  async function confirm(entry: Exchange, selected: string[] = []) {
+    if (current.current || !confirmable || entry.outcome || entry !== last) return
     const controller = new AbortController()
     current.current = controller
     setError('')
     setWriting(true)
     try {
-      const outcome = await commit(entry.proposal, entry.key, session.csrf_token, controller.signal)
-      if (controller.signal.aborted) return
-      resolve(entry, outcome)
+      if (entry.batch) {
+        if (!selected.length) return
+        const results = await commitBatch(entry.batch, selected, entry.results ?? [], entry.key, session.csrf_token, controller.signal)
+        if (controller.signal.aborted) return
+        const outcome = results.some(row => row.state === 'retry') ? undefined : { text: batchSummary(results) }
+        setEntries(previous => previous.map(item => item.key === entry.key ? { ...item, results, outcome } : item))
+      } else if (entry.proposal) {
+        const outcome = await commit(entry.proposal, entry.key, session.csrf_token, controller.signal)
+        if (controller.signal.aborted) return
+        resolve(entry, outcome)
+      }
       window.dispatchEvent(new Event(dataChanged))
     } catch (failure) {
       if (controller.signal.aborted) return
@@ -374,10 +389,19 @@ export function WorkspaceAgent({ session, context, onNavigate }: Props) {
                   <time title={formatTime(entry.created_at_us)}>{formatTime(entry.created_at_us).slice(5, 16)}</time>
                 </div>
                 <div className="agent-text">{entry.answer}</div>
-                {entry.items?.map(item => <a className="agent-link" key={item.kind + item.id} href={linkTo(item)}
+                {entry.batch ? <AlertBatchCard entry={entry} batch={entry.batch} writing={writing} enabled={entry === last && confirmable}
+                  onNavigate={follow} onSubmit={selected => void confirm(entry, selected)} onCancel={() => resolve(entry, {
+                    text: entry.results ? batchSummary(entry.results) + '已停止重试，请核对详情。' : '已取消，未提交操作。',
+                  })} /> : entry.items?.map(item => <a className="agent-link" key={item.kind + item.id} href={linkTo(item)}
                   onClick={event => follow(event, linkTo(item))}>
                   <span><strong>{kinds[item.kind]} · <code>{item.id.slice(0, 8)}</code></strong>{item.label}</span><Icon name="right" size={15} />
                 </a>)}
+                {entry === last && !entry.batch && !entry.proposal && can('prepare_alert_batch') &&
+                  !!entry.items?.length && entry.items.every(item => item.kind === 'alert') &&
+                  entry.steps.some(step => step === 'list_alerts' || step === 'task_alerts') &&
+                  !entry.steps.includes('prepare_alert_batch') &&
+                  <Button className="agent-batch-shortcut" disabled={disabled}
+                    onClick={() => void ask({ question: '认领这些告警', shortcut: true })}>认领这些告警</Button>}
                 {entry.proposal && !entry.outcome && <section className="agent-proposal" aria-label="待确认操作">
                   <strong><Icon name="info" />待确认 · {actionLabels[entry.proposal.action]}</strong>
                   <code>{entry.proposal.id}</code>

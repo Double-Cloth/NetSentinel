@@ -1,4 +1,4 @@
-import { jsonRequest, requestAPI } from '../../shared/api/business'
+import { errorMessage, jsonRequest, requestAPI, transientFailure } from '../../shared/api/business'
 import { ApiError } from '../../shared/api/client'
 
 export type Target = { kind: 'alert' | 'task' | 'source'; id: string }
@@ -18,12 +18,19 @@ export const actionLabels = {
   test: '测试连接', retry: '重试采集',
 }
 export type Proposal = Context & { action: keyof typeof actionLabels; row_version?: number; reason?: string }
+export interface AlertBatch {
+  action: 'claim' | 'comment' | 'close' | 'false_positive'
+  reason?: string
+  targets: { id: string; row_version: number }[]
+}
+export type BatchResult = { id: string; state: 'done' | 'failed' | 'retry' | 'skipped'; text: string }
 
 export interface Reply {
   answer: string
   items: (Target & { label: string })[] | null
   steps: string[]
   proposal?: Proposal
+  batch?: AlertBatch
 }
 
 export interface Exchange extends Reply {
@@ -31,6 +38,7 @@ export interface Exchange extends Reply {
   key: string
   created_at_us: number
   outcome?: { text: string; target?: Target }
+  results?: BatchResult[]
 }
 
 export interface ConversationInfo {
@@ -41,7 +49,7 @@ export interface ConversationInfo {
 }
 
 export interface Conversation extends ConversationInfo {
-  entries: Omit<Exchange, 'key' | 'proposal' | 'outcome'>[]
+  entries: Omit<Exchange, 'key' | 'proposal' | 'batch' | 'outcome' | 'results'>[]
 }
 
 // 从历史中只恢复展示字段。任何操作都需要由当前会话重新生成预览。
@@ -57,6 +65,55 @@ export function canConfirm(proposal: Proposal, permissions: string[], info: Capa
   const permission = kind === 'source' ? 'sources.' + action : kind === 'task' ? 'tasks.rerun'
     : action === 'claim' ? 'alerts.claim' : 'alerts.act'
   return permissions.includes(permission) && info.tools.some(item => item.name === tool)
+}
+
+export function canConfirmBatch(reply: Reply, permissions: string[], info: Capabilities) {
+  const batch = reply.batch
+  if (!batch || reply.proposal || !['claim', 'comment', 'close', 'false_positive'].includes(batch.action)
+    || !info.tools.some(tool => tool.name === 'prepare_alert_batch')
+    || !['alerts.read', 'alerts.act', 'alerts.claim'].every(p => permissions.includes(p))) return false
+  const { targets, reason } = batch
+  return Array.isArray(targets) && targets.length > 0 && targets.length <= 20
+    && (batch.action === 'claim' ? reason === undefined : !!reason?.trim())
+    && new Set(targets.map(t => t.id)).size === targets.length
+    && targets.every(t => /^[\w-]{1,128}$/.test(t.id) && Number.isSafeInteger(t.row_version) && t.row_version > 0
+      && reply.items?.some(item => item.kind === 'alert' && item.id === t.id))
+}
+
+// 按原预览的序号派生独立幂等键，重试即使只剩一条也不改变版本、请求体或键。
+export async function commitBatch(batch: AlertBatch, selected: string[], previous: BatchResult[], key: string,
+  csrf: string, signal: AbortSignal) {
+  const results = new Map(previous.map(result => [result.id, result]))
+  let stopped = false
+  for (const [index, target] of batch.targets.entries()) {
+    signal.throwIfAborted()
+    const { id } = target
+    if (previous.length ? results.get(id)?.state !== 'retry' : !selected.includes(id)) continue
+    if (stopped) {
+      results.set(id, { id, state: 'skipped', text: '未提交，请重新查询' })
+      continue
+    }
+    try {
+      await commit({ kind: 'alert', id, row_version: target.row_version, action: batch.action, reason: batch.reason },
+        key + '-' + index, csrf, signal)
+      results.set(id, { id, state: 'done', text: '已完成' })
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof DOMException && error.name === 'AbortError') throw error
+      const status = error instanceof ApiError ? error.status : undefined
+      const retry = transientFailure(error) || status === 200
+      const ref = error instanceof ApiError && error.requestId ? ' · 请求标识 ' + error.requestId : ''
+      results.set(id, { id, state: retry ? 'retry' : 'failed', text: errorMessage(error) + ref })
+      stopped = retry || status === 401 || status === 403 || status === undefined
+    }
+  }
+  return Array.from(results.values())
+}
+
+export function batchSummary(results: BatchResult[]) {
+  const count = (state: BatchResult['state']) => results.filter(row => row.state === state).length
+  return '已完成 ' + count('done') + ' 条，失败 ' + count('failed') + ' 条，未提交 ' + count('skipped') + ' 条'
+    + (count('retry') ? '，待核对 ' + count('retry') + ' 条。' : '。')
 }
 
 export function linkTo(target: Target) {
