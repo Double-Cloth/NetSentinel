@@ -679,12 +679,13 @@ test('转派后的 403 刷新仅恢复最新只读状态', async ({ page, browse
   const context = await browser.newContext({ baseURL: process.env.NETSENTINEL_E2E_ORIGIN })
   try {
     const analyst = await context.newPage()
+    // 登录后立即建立长轮询，须提前拦截首个订阅，才能用转派前的页面验证真实 403。
+    await analyst.route('**/api/v1/changes*', () => {})
     await analyst.goto('/')
     await analyst.getByRole('textbox', { name: '用户名', exact: true }).fill('browser_analyst')
     await analyst.getByRole('textbox', { name: '密码', exact: true }).fill(password)
     await analyst.getByRole('button', { name: '登录', exact: true }).click()
     await expect(analyst.getByRole('heading', { name: '工作台', exact: true })).toBeVisible()
-    await analyst.route('**/api/v1/changes*', () => {})
     await analyst.getByRole('link', { name: '我负责的', exact: true }).click()
     await expect(analyst).toHaveURL('/me?status=acknowledged')
     await analyst.getByRole('link', { name: '查看告警证据' }).click()
@@ -698,6 +699,7 @@ test('转派后的 403 刷新仅恢复最新只读状态', async ({ page, browse
       response.request().method() === 'POST')
     await submit.click()
     expect((await rejected).status()).toBe(403)
+    await expect(analyst.getByText(/请点击“刷新状态并保留输入”，核对当前负责人和处置权限/)).toBeVisible()
     await expect(submit).toBeDisabled()
     await expect(input).toHaveValue('browser-forbidden-comment')
     await analyst.getByRole('button', { name: '刷新状态并保留输入', exact: true }).click()
